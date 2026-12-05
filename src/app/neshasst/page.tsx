@@ -274,7 +274,12 @@ export default function NeshasstCallPage() {
                 // Camera Turned Off Avatar View
                 <div className="flex flex-col items-center justify-center gap-3">
                   <div className="relative w-20 h-20 sm:w-28 sm:h-28 rounded-full overflow-hidden border-2 border-slate-700 shadow-xl">
-                    <Image src={p.avatar} alt={p.name} fill className="object-cover" />
+                    <Image
+                      src={p.avatar || "https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&w=600&q=80"}
+                      alt={p.name}
+                      fill
+                      className="object-cover"
+                    />
                   </div>
                   <span className="text-xs text-slate-400 font-medium">دوربین خاموش است</span>
                 </div>
@@ -282,7 +287,7 @@ export default function NeshasstCallPage() {
                 // Participant Video Mock Background Stream
                 <div className="relative w-full h-full">
                   <Image
-                    src={p.avatar}
+                    src={p.avatar || "https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&w=600&q=80"}
                     alt={p.name}
                     fill
                     className="object-cover brightness-95"

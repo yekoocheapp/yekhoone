@@ -18,6 +18,7 @@ export const metadata: Metadata = {
 };
 
 import { UserProvider } from "@/context/UserContext";
+import PersianFormValidation from "@/components/PersianFormValidation";
 
 export default function RootLayout({
   children,
@@ -25,12 +26,17 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="fa" dir="rtl" className={`${vazirmatn.variable} h-full antialiased`}>
+    <html lang="fa" dir="ltr" className={`${vazirmatn.variable} h-full antialiased`} suppressHydrationWarning>
       <head>
         <link rel="icon" href="/logo.jpg" />
         <meta name="theme-color" content="#1e1b4b" />
       </head>
-      <body className="min-h-full flex flex-col font-sans bg-slate-950 text-slate-100 selection:bg-amber-500 selection:text-slate-950">
+      <body
+        dir="rtl"
+        suppressHydrationWarning
+        className="min-h-full flex flex-col font-sans bg-slate-950 text-slate-100 selection:bg-amber-500 selection:text-slate-950"
+      >
+        <PersianFormValidation />
         <UserProvider>{children}</UserProvider>
       </body>
     </html>

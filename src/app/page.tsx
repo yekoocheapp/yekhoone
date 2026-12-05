@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   initialProperties,
   Property,
@@ -34,12 +35,14 @@ import {
   Layers,
   User,
   Heart,
-  LogOut
+  LogOut,
+  Bookmark,
+  BookmarkCheck
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
-import AuthModal from "@/components/AuthModal";
 
 export default function HomePage() {
+  const router = useRouter();
   const {
     currentRole,
     baseUser,
@@ -63,19 +66,105 @@ export default function HomePage() {
         }
       })
       .catch((err) => console.error("Properties API sync error:", err));
+
+    // Restore filters from URL search params (e.g. from Saved Searches)
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const urlDealType = params.get("dealType") as any;
+      if (urlDealType && ["all", "rent", "sale", "barter", "partnership"].includes(urlDealType)) {
+        setDealType(urlDealType);
+      }
+      const urlCategory = params.get("category") || params.get("propertyType");
+      if (urlCategory) {
+        setSelectedCategory(urlCategory);
+      }
+      const urlDistrict = params.get("district");
+      if (urlDistrict) {
+        setSelectedDistrict(urlDistrict);
+      }
+      const urlSearch = params.get("search") || params.get("q");
+      if (urlSearch) {
+        setSearchQuery(urlSearch);
+      }
+      if (params.get("virtualTour") === "true") {
+        setOnlyVirtualTour(true);
+      }
+    }
   }, []);
-  const [dealType, setDealType] = useState<"all" | "rent" | "sale" | "barter" | "partnership">("all");
+  const [dealType, setDealType] = useState<"all" | "rent" | "sale" | "barter" | "partnership" | "demand">("all");
   const [selectedCategory, setSelectedCategory] = useState<string>("همه");
   const [selectedDistrict, setSelectedDistrict] = useState<string>("همه");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [onlyVirtualTour, setOnlyVirtualTour] = useState<boolean>(false);
   const [calculatorOpen, setCalculatorOpen] = useState<boolean>(false);
-  const [submitModalOpen, setSubmitModalOpen] = useState<boolean>(false);
   const [contactModalProperty, setContactModalProperty] = useState<Property | null>(null);
 
-  // Auth modal states
-  const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
-  const [authNotice, setAuthNotice] = useState<string | undefined>(undefined);
+  // Saved Search Modal states
+  const [saveSearchModalOpen, setSaveSearchModalOpen] = useState<boolean>(false);
+  const [saveSearchTitle, setSaveSearchTitle] = useState<string>("");
+  const [saveSearchLoading, setSaveSearchLoading] = useState<boolean>(false);
+  const [saveSearchSuccess, setSaveSearchSuccess] = useState<boolean>(false);
+  const [saveSearchError, setSaveSearchError] = useState<string | null>(null);
+
+  const handleOpenSaveSearch = () => {
+    if (currentRole === "guest") {
+      router.push("/auth?notice=" + encodeURIComponent("برای ذخیره و پیگیری جستجو، لطفاً ابتدا وارد حساب کاربری خود شوید.") + "&next=/");
+      return;
+    }
+    const parts: string[] = [];
+    if (selectedDistrict !== "همه") parts.push(selectedDistrict);
+    if (selectedCategory !== "همه") parts.push(selectedCategory);
+    if (dealType !== "all") {
+      const dealNames: Record<string, string> = {
+        buy: "خرید",
+        sale: "فروش",
+        rent: "رهن و اجاره",
+        barter: "تهاتر",
+        partnership: "مشارکت"
+      };
+      parts.push(dealNames[dealType] || dealType);
+    }
+    if (searchQuery.trim()) parts.push(`«${searchQuery.trim()}»`);
+    setSaveSearchTitle(parts.length > 0 ? parts.join(" - ") : "جستجوی املاک تهران");
+    setSaveSearchSuccess(false);
+    setSaveSearchError(null);
+    setSaveSearchModalOpen(true);
+  };
+
+  const handleSaveSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaveSearchLoading(true);
+    setSaveSearchError(null);
+    try {
+      const res = await fetch("/api/saved-searches", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: saveSearchTitle,
+          filters: {
+            dealType,
+            propertyType: selectedCategory,
+            district: selectedDistrict,
+            search: searchQuery.trim(),
+            virtualTour: onlyVirtualTour
+          }
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "خطا در ذخیره جستجو");
+      }
+      setSaveSearchSuccess(true);
+      setTimeout(() => {
+        setSaveSearchModalOpen(false);
+        setSaveSearchSuccess(false);
+      }, 2000);
+    } catch (err: any) {
+      setSaveSearchError(err.message || "خطا در برقراری ارتباط با سرور");
+    } finally {
+      setSaveSearchLoading(false);
+    }
+  };
 
   // Rahn-Ejareh Calculator states
   const [calcDeposit, setCalcDeposit] = useState<number>(500); // 500 million
@@ -91,7 +180,14 @@ export default function HomePage() {
   const categories = ["همه", "آپارتمان", "ویلایی", "زمین", "باغ", "کلنگی"];
 
   const filteredProperties = properties.filter((item) => {
-    if (dealType === "barter") {
+    const isBuyerDemand =
+      item.agentRole === "متقاضی" ||
+      item.agencyName === "درخواست متقاضی" ||
+      (Array.isArray(item.tags) && item.tags.includes("درخواست متقاضی"));
+
+    if (dealType === "demand") {
+      if (!isBuyerDemand) return false;
+    } else if (dealType === "barter") {
       if (!item.isBarter && item.type !== "barter") return false;
     } else if (dealType === "partnership") {
       if (!item.isPartnership && item.type !== "partnership") return false;
@@ -124,18 +220,14 @@ export default function HomePage() {
           <div className="flex items-center gap-2.5 sm:gap-3 shrink-0 z-10">
             {/* Sign in / Profile Pill */}
             {currentRole === "guest" ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthNotice(undefined);
-                  setAuthModalOpen(true);
-                }}
+              <Link
+                href="/auth"
                 className="flex items-center gap-2 px-3 sm:px-3.5 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-xs text-slate-300 hover:text-white transition-all shadow-sm group"
                 title="ورود و ثبت‌نام در سامانه"
               >
                 <User className="w-3.5 h-3.5 text-amber-400 group-hover:scale-110 transition-transform" />
                 <span className="font-semibold">ورود / ثبت‌نام</span>
-              </button>
+              </Link>
             ) : (
               <div className="flex items-center gap-1.5">
                 <Link
@@ -168,22 +260,18 @@ export default function HomePage() {
               </div>
             )}
 
-            {/* Register Property Button */}
-            <button
-              onClick={() => {
-                if (currentRole === "guest") {
-                  setAuthNotice("برای ثبت فایل یا ملک جدید در سامانه یه خونه، لطفاً ابتدا ثبت‌نام فرمایید.");
-                  setAuthModalOpen(true);
-                
-                } else {
-                  setSubmitModalOpen(true);
-                }
-              }}
-              className="flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl bg-gradient-to-l from-amber-500 to-amber-600 hover:from-amber-400 text-slate-950 font-bold text-xs sm:text-sm shadow-md shadow-amber-500/20 transition-all hover:scale-105"
+            {/* Register Property / Buyer Request Button */}
+            <Link
+              href="/submit-property"
+              className={`flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl font-bold text-xs sm:text-sm shadow-md transition-all hover:scale-105 ${
+                currentRole === "buyer"
+                  ? "bg-gradient-to-l from-violet-500 to-purple-600 hover:from-violet-400 hover:to-purple-500 text-white shadow-violet-500/25 border border-violet-400/30"
+                  : "bg-gradient-to-l from-amber-500 to-amber-600 hover:from-amber-400 text-slate-950 shadow-amber-500/20"
+              }`}
             >
               <PlusCircle className="w-4 h-4" />
-              <span>ثبت ملک</span>
-            </button>
+              <span>{currentRole === "buyer" ? "ثبت درخواست" : "ثبت ملک"}</span>
+            </Link>
           </div>
 
           {/* Middle: Brand Name [یه خونه] & Introduction in One Single Line */}
@@ -313,6 +401,17 @@ export default function HomePage() {
                     <Building2 className="w-3.5 h-3.5" />
                     <span>مشارکت در ساخت</span>
                   </button>
+                  <button
+                    onClick={() => setDealType("demand")}
+                    className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
+                      dealType === "demand"
+                        ? "bg-violet-500 text-white font-extrabold shadow-md shadow-violet-500/20"
+                        : "text-violet-300 hover:text-violet-200 hover:bg-violet-950/30 border border-violet-500/30"
+                    }`}
+                  >
+                    <User className="w-3.5 h-3.5" />
+                    <span>درخواست متقاضیان</span>
+                  </button>
                 </div>
 
                 {/* Category Chips */}
@@ -380,6 +479,16 @@ export default function HomePage() {
                     >
                       <Eye className="w-3.5 h-3.5 text-indigo-400" />
                       <span className="hidden sm:inline">تور ۳۶۰°</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleOpenSaveSearch}
+                      title="ذخیره این ترکیب جستجو در پروفایل"
+                      className="flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-bold border border-amber-500/30 transition-all shadow-sm"
+                    >
+                      <Bookmark className="w-3.5 h-3.5 text-amber-400" />
+                      <span className="hidden sm:inline">ذخیره جستجو</span>
                     </button>
                   </div>
                 </div>
@@ -530,27 +639,73 @@ export default function HomePage() {
             </p>
           </div>
 
-          <div className="flex items-center gap-2 text-xs font-medium text-slate-400">
-            <span>مرتب‌سازی: جدیدترین‌ها</span>
+          <div className="flex items-center gap-2.5 text-xs font-medium">
+            <button
+              type="button"
+              onClick={handleOpenSaveSearch}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-400 border border-amber-500/30 font-bold transition-all shadow-sm"
+            >
+              <Bookmark className="w-3.5 h-3.5" />
+              <span>ذخیره این فیلترها</span>
+            </button>
+            <span className="text-slate-400 hidden sm:inline">مرتب‌سازی: جدیدترین‌ها</span>
           </div>
         </div>
 
         {/* Grid of Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredProperties.map((prop) => (
-            <div
-              key={prop.id}
-              className="bg-slate-900/70 border border-slate-800/80 hover:border-amber-500/50 rounded-2xl overflow-hidden transition-all duration-300 hover:shadow-2xl hover:shadow-slate-950/90 flex flex-col group relative"
-            >
-              {/* Photo Box & Link to Detail */}
-              <Link href={`/property/${prop.id}`} className="block relative h-56 w-full overflow-hidden bg-slate-950">
-                <Image
-                  src={prop.images[0]}
-                  alt={prop.title}
-                  fill
-                  className="object-cover group-hover:scale-105 transition-transform duration-500"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-black/30" />
+          {filteredProperties.map((prop) => {
+            const isBuyerDemand =
+              prop.agentRole === "متقاضی" ||
+              prop.agencyName === "درخواست متقاضی" ||
+              (Array.isArray(prop.tags) && prop.tags.includes("درخواست متقاضی"));
+
+            const cardCover = isBuyerDemand
+              ? "/buyer-request-search.jpg"
+              : (Array.isArray(prop.images) &&
+                  prop.images.find(
+                    (img) => typeof img === "string" && img.trim().length > 0
+                  )) ||
+                "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80";
+
+            return (
+              <div
+                key={prop.id}
+                className={`rounded-2xl overflow-hidden transition-all duration-300 hover:shadow-2xl flex flex-col group relative border ${
+                  isBuyerDemand
+                    ? "bg-gradient-to-b from-violet-950/35 via-slate-900/85 to-slate-950 border-violet-500/40 hover:border-violet-400/75 shadow-lg shadow-violet-950/20"
+                    : "bg-slate-900/70 border-slate-800/80 hover:border-amber-500/50 hover:shadow-slate-950/90"
+                }`}
+              >
+                {/* Photo Box & Link to Detail */}
+                <div className="relative h-56 w-full overflow-hidden bg-slate-950">
+                  <Link href={`/property/${prop.id}`} className="block relative w-full h-full">
+                    <Image
+                      src={cardCover}
+                      alt={prop.title}
+                      fill
+                      className="object-cover group-hover:scale-105 transition-transform duration-500"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-black/30" />
+                  </Link>
+
+                {/* Favorite Heart Button */}
+                <button
+                  type="button"
+                  aria-label={isFavorite(prop.id) ? "حذف از نشان‌شده‌ها" : "افزودن به نشان‌شده‌ها"}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    toggleFavorite(prop.id);
+                  }}
+                  className={`absolute top-3 left-3 z-10 w-8 h-8 rounded-full flex items-center justify-center backdrop-blur-md border transition-all ${
+                    isFavorite(prop.id)
+                      ? "bg-rose-500 text-white border-rose-400 shadow-lg shadow-rose-500/30 scale-105"
+                      : "bg-slate-950/70 text-slate-300 border-white/20 hover:text-white hover:bg-slate-950/90"
+                  }`}
+                >
+                  <Heart className={`w-4 h-4 ${isFavorite(prop.id) ? "fill-current text-white" : ""}`} />
+                </button>
 
                 {/* Deal Tag & Virtual Tour Badge */}
                 <div className="absolute top-3 right-3 flex items-center gap-1.5 flex-wrap">
@@ -576,6 +731,13 @@ export default function HomePage() {
                   <span className="px-2 py-1 rounded-lg text-xs font-semibold bg-slate-950/70 backdrop-blur-md text-slate-300 border border-white/10">
                     {prop.district}
                   </span>
+                  {(prop.agentRole === "متقاضی" ||
+                    prop.agencyName === "درخواست متقاضی" ||
+                    (Array.isArray(prop.tags) && prop.tags.includes("درخواست متقاضی"))) && (
+                    <span className="px-2 py-1 rounded-lg text-xs font-bold bg-violet-600/95 text-white shadow-lg border border-violet-400/40">
+                      درخواست متقاضی
+                    </span>
+                  )}
                   {prop.hasVirtualTour && (
                     <span className="px-2 py-1 rounded-lg text-xs font-bold bg-gradient-to-l from-indigo-500 to-purple-600 text-white shadow-lg flex items-center gap-1 border border-indigo-400/40">
                       <Eye className="w-3 h-3 text-amber-300" />
@@ -584,11 +746,15 @@ export default function HomePage() {
                   )}
                 </div>
 
-                {/* Verified Agency Badge & Algorithmic Bump indicator */}
+                {/* Verified Agency / Buyer Demand Badge & Algorithmic Bump indicator */}
                 <div className="absolute bottom-3 right-3 left-3 flex items-center justify-between text-xs text-white">
-                  <div className="flex items-center gap-1.5 bg-slate-950/80 backdrop-blur-md px-2.5 py-1 rounded-lg border border-emerald-500/30">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    <span className="text-[11px] font-medium text-emerald-300">
+                  <div
+                    className={`flex items-center gap-1.5 bg-slate-950/80 backdrop-blur-md px-2.5 py-1 rounded-lg border ${
+                      isBuyerDemand ? "border-violet-500/40" : "border-emerald-500/30"
+                    }`}
+                  >
+                    <CheckCircle2 className={`w-3.5 h-3.5 ${isBuyerDemand ? "text-violet-400" : "text-emerald-400"}`} />
+                    <span className={`text-[11px] font-medium ${isBuyerDemand ? "text-violet-300" : "text-emerald-300"}`}>
                       {prop.agencyName}
                     </span>
                   </div>
@@ -600,7 +766,7 @@ export default function HomePage() {
                     </div>
                   )}
                 </div>
-              </Link>
+              </div>
 
               {/* Card Details */}
               <div className="p-4 flex-1 flex flex-col justify-between">
@@ -709,14 +875,18 @@ export default function HomePage() {
                   {prop.type === "rent" ? (
                     <div className="space-y-1 mb-4">
                       <div className="flex items-center justify-between text-xs">
-                        <span className="text-slate-400">ودیعه (رهن):</span>
+                        <span className="text-slate-400">
+                          {isBuyerDemand ? "حداکثر ودیعه (رهن):" : "ودیعه (رهن):"}
+                        </span>
                         <span className="font-bold text-white text-sm">
                           {formatPersianNumber(prop.deposit)} تومان
                         </span>
                       </div>
                       <div className="flex items-center justify-between text-xs">
-                        <span className="text-slate-400">اجاره ماهانه:</span>
-                        <span className="font-extrabold text-amber-400 text-sm">
+                        <span className="text-slate-400">
+                          {isBuyerDemand ? "حداکثر اجاره ماهانه:" : "اجاره ماهانه:"}
+                        </span>
+                        <span className={`font-extrabold text-sm ${isBuyerDemand ? "text-violet-300" : "text-amber-400"}`}>
                           {prop.rent === 0 ? "رهن کامل" : `${formatPersianNumber(prop.rent)} تومان`}
                         </span>
                       </div>
@@ -724,8 +894,10 @@ export default function HomePage() {
                   ) : prop.type === "barter" ? (
                     <div className="space-y-1 mb-4">
                       <div className="flex items-center justify-between text-xs">
-                        <span className="text-slate-400">ارزش کارشناسی تهاتر:</span>
-                        <span className="font-extrabold text-sky-400 text-base">
+                        <span className="text-slate-400">
+                          {isBuyerDemand ? "بودجه / ارزش تهاتر:" : "ارزش کارشناسی تهاتر:"}
+                        </span>
+                        <span className={`font-extrabold text-base ${isBuyerDemand ? "text-violet-300" : "text-sky-400"}`}>
                           {formatPersianNumber(prop.totalPrice || 0)} تومان
                         </span>
                       </div>
@@ -755,34 +927,46 @@ export default function HomePage() {
                     </div>
                   ) : (
                     <div className="flex items-center justify-between mb-4">
-                      <span className="text-xs text-slate-400">قیمت کل:</span>
-                      <span className="font-extrabold text-amber-400 text-base">
+                      <span className="text-xs text-slate-400">
+                        {isBuyerDemand ? "بودجه:" : "قیمت کل:"}
+                      </span>
+                      <span className={`font-extrabold text-base ${isBuyerDemand ? "text-violet-300" : "text-amber-400"}`}>
                         {formatPersianNumber(prop.totalPrice || 0)} تومان
                       </span>
                     </div>
                   )}
 
-                  {/* 3D Map Shortcut */}
-                  <Link
-                    href={`/map?propertyId=${prop.id}`}
-                    className="flex items-center justify-center gap-1.5 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-amber-400 font-bold text-[11px] border border-amber-500/20 mb-2.5 transition-all hover:border-amber-500/50"
-                  >
-                    <Compass className="w-3.5 h-3.5" />
-                    <span>نمایش پلاک این ساختمان در نقشه ۳ بعدی</span>
-                  </Link>
+                  {/* 3D Map Shortcut (Only for actual property listings, not buyer requests) */}
+                  {!isBuyerDemand && (
+                    <Link
+                      href={`/map?propertyId=${prop.id}`}
+                      className="flex items-center justify-center gap-1.5 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-amber-400 font-bold text-[11px] border border-amber-500/20 mb-2.5 transition-all hover:border-amber-500/50"
+                    >
+                      <Compass className="w-3.5 h-3.5" />
+                      <span>نمایش پلاک این ساختمان در نقشه ۳ بعدی</span>
+                    </Link>
+                  )}
 
                   {/* Action Buttons */}
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       onClick={() => setContactModalProperty(prop)}
-                      className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs transition-colors border border-slate-700"
+                      className={`flex items-center justify-center gap-1.5 py-2.5 rounded-xl font-bold text-xs transition-colors border ${
+                        isBuyerDemand
+                          ? "bg-violet-950/50 hover:bg-violet-900/60 text-violet-100 border-violet-500/30"
+                          : "bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700"
+                      }`}
                     >
-                      <Phone className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>تماس مشاور</span>
+                      <Phone className={`w-3.5 h-3.5 ${isBuyerDemand ? "text-violet-400" : "text-emerald-400"}`} />
+                      <span>{isBuyerDemand ? "تماس با متقاضی" : "تماس مشاور"}</span>
                     </button>
                     <Link
                       href={`/property/${prop.id}`}
-                      className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-gradient-to-l from-amber-500 to-orange-500 hover:from-amber-400 text-slate-950 font-bold text-xs shadow-md shadow-amber-500/20 transition-all"
+                      className={`flex items-center justify-center gap-1.5 py-2.5 rounded-xl font-bold text-xs shadow-md transition-all ${
+                        isBuyerDemand
+                          ? "bg-gradient-to-l from-violet-500 to-purple-600 hover:from-violet-400 text-white shadow-violet-500/20"
+                          : "bg-gradient-to-l from-amber-500 to-orange-500 hover:from-amber-400 text-slate-950 shadow-amber-500/20"
+                      }`}
                     >
                       <span>مشاهده کامل</span>
                       <ExternalLink className="w-3.5 h-3.5" />
@@ -791,7 +975,8 @@ export default function HomePage() {
                 </div>
               </div>
             </div>
-          ))}
+          );
+        })}
         </div>
 
         {/* ==================== AGENCY & AGENT PARTNERSHIP SECTION ==================== */}
@@ -820,12 +1005,12 @@ export default function HomePage() {
                 <Building2 className="w-4 h-4" />
                 <span>ورود به پنل آژانس و مدیریت همکاران</span>
               </Link>
-              <button
-                onClick={() => setSubmitModalOpen(true)}
-                className="px-6 py-3 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-white font-semibold text-sm border border-slate-700 transition-colors"
+              <Link
+                href="/submit-property"
+                className="px-6 py-3 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-white font-semibold text-sm border border-slate-700 transition-colors inline-block"
               >
                 + ثبت مستقیم فایل ملکی
-              </button>
+              </Link>
             </div>
           </div>
         </section>
@@ -942,138 +1127,6 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* ==================== MODAL 2: FREE PROPERTY SUBMISSION ==================== */}
-      {submitModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 max-w-lg w-full relative shadow-2xl animate-in fade-in zoom-in-95 max-h-[90vh] overflow-y-auto">
-            <button
-              onClick={() => setSubmitModalOpen(false)}
-              className="absolute top-5 left-5 p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            <div className="flex items-center gap-3 mb-6">
-              <div className="w-10 h-10 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
-                <PlusCircle className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="text-lg font-bold text-white">ثبت مستقیم فایل ملکی در سامانه</h3>
-                <p className="text-xs text-slate-400">انتشار روی نقشه هوشمند تهران و دسترسی مستقیم متقاضیان</p>
-              </div>
-            </div>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                alert("فایل شما با موفقیت در سامانه یه خونه ثبت و منتشر شد.");
-                setSubmitModalOpen(false);
-              }}
-              className="space-y-4 text-xs"
-            >
-              <div>
-                <label className="block text-slate-300 font-semibold mb-1.5">عنوان آگهی</label>
-                <input
-                  required
-                  type="text"
-                  placeholder="مثال: آپارتمان ۱۱۰ متری نوساز، علامه شمالی"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-300 font-semibold mb-1.5">محله در تهران</label>
-                  <select className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-white focus:outline-none focus:border-amber-500">
-                    {districts.filter(d => d !== "همه").map((d) => (
-                      <option key={d} value={d}>{d}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-slate-300 font-semibold mb-1.5">نوع معامله</label>
-                  <select className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-white focus:outline-none focus:border-amber-500">
-                    <option value="rent">رهن و اجاره</option>
-                    <option value="sale">خرید و فروش</option>
-                    <option value="barter">تهاتر و معاوضه</option>
-                    <option value="partnership">مشارکت در ساخت</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-300 font-semibold mb-1.5">متراژ (متر مربع)</label>
-                  <input
-                    required
-                    type="number"
-                    placeholder="مثال: ۹۵"
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-300 font-semibold mb-1.5">تعداد خواب</label>
-                  <input
-                    required
-                    type="number"
-                    placeholder="مثال: ۲"
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-300 font-semibold mb-1.5">مبلغ ودیعه / ارزش کل (تومان)</label>
-                  <input
-                    type="text"
-                    placeholder="مثال: ۵۰۰,۰۰۰,۰۰۰"
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-300 font-semibold mb-1.5">اجاره ماهانه / بلاعوض (تومان)</label>
-                  <input
-                    type="text"
-                    placeholder="مثال: ۲۰,۰۰۰,۰۰۰"
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-slate-300 font-semibold mb-1.5">نام آژانس املاک یا مشاور</label>
-                <input
-                  required
-                  type="text"
-                  placeholder="مثال: دپارتمان املاک سرمایه‌گذاری سعادت‌آباد - مشاور رسمی"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-slate-300 font-semibold mb-1.5">شماره تماس مستقیم مشاور</label>
-                <input
-                  required
-                  type="tel"
-                  placeholder="۰۹۱۲..."
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-amber-500 text-left"
-                  dir="ltr"
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="w-full mt-4 py-3 rounded-xl bg-gradient-to-l from-amber-500 to-amber-600 hover:from-amber-400 text-slate-950 font-bold text-sm shadow-lg shadow-amber-500/20 transition-all"
-              >
-                ثبت نهایی و انتشار فایل در «یه خونه»
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
-
       {/* ==================== MODAL 3: AGENT CONTACT DETAILS ==================== */}
       {contactModalProperty && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
@@ -1090,7 +1143,9 @@ export default function HomePage() {
             </div>
 
             <h3 className="text-lg font-bold text-white mb-1">
-              اطلاعات مشاور املاک تایید شده
+              {contactModalProperty.agentRole === "متقاضی" || contactModalProperty.agencyName === "درخواست متقاضی"
+                ? "اطلاعات تماس با متقاضی"
+                : "اطلاعات مشاور املاک تایید شده"}
             </h3>
             <p className="text-xs text-slate-400 mb-4">
               {contactModalProperty.agencyName}
@@ -1098,11 +1153,19 @@ export default function HomePage() {
 
             <div className="p-4 bg-slate-950 rounded-2xl border border-slate-800 mb-6 text-right space-y-2 text-xs">
               <div className="flex justify-between">
-                <span className="text-slate-400">نام مشاور:</span>
+                <span className="text-slate-400">
+                  {contactModalProperty.agentRole === "متقاضی" || contactModalProperty.agencyName === "درخواست متقاضی"
+                    ? "نام متقاضی:"
+                    : "نام مشاور:"}
+                </span>
                 <span className="font-bold text-white">{contactModalProperty.agentName}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-400">فایل مورد نظر:</span>
+                <span className="text-slate-400">
+                  {contactModalProperty.agentRole === "متقاضی" || contactModalProperty.agencyName === "درخواست متقاضی"
+                    ? "درخواست مورد نظر:"
+                    : "فایل مورد نظر:"}
+                </span>
                 <span className="font-semibold text-amber-400 line-clamp-1">{contactModalProperty.title}</span>
               </div>
               <div className="flex justify-between items-center pt-2 border-t border-slate-800">
@@ -1130,12 +1193,123 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* ==================== AUTHENTICATION MODAL ==================== */}
-      <AuthModal
-        isOpen={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
-        notice={authNotice}
-      />
+      {/* ==================== SAVE SEARCH MODAL ==================== */}
+      {saveSearchModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200">
+          <div className="fixed inset-0" onClick={() => !saveSearchLoading && setSaveSearchModalOpen(false)} />
+          <div className="relative w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-7 shadow-2xl z-10 animate-in zoom-in-95 duration-200">
+            <div className="flex items-center justify-between border-b border-slate-800/80 pb-4 mb-4">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 flex items-center justify-center">
+                  <Bookmark className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-white">ذخیره این جستجو</h3>
+                  <p className="text-[11px] text-slate-400">ذخیره فیلترها برای دسترسی سریع در پروفایل</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSaveSearchModalOpen(false)}
+                className="p-1.5 rounded-xl bg-slate-800 text-slate-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {saveSearchSuccess ? (
+              <div className="text-center py-6 space-y-3">
+                <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 flex items-center justify-center mx-auto">
+                  <CheckCircle2 className="w-7 h-7" />
+                </div>
+                <h4 className="text-base font-bold text-white">جستجوی شما با موفقیت ذخیره شد!</h4>
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  می‌توانید در هر زمان از طریق میز کار کاربری خود این فیلترها را دوباره مشاهده یا اجرا نمایید.
+                </p>
+                <div className="pt-2 flex items-center gap-2 justify-center">
+                  <Link
+                    href="/profile"
+                    className="px-4 py-2 rounded-xl bg-amber-500 text-slate-950 font-bold text-xs hover:bg-amber-400 transition-all"
+                  >
+                    مشاهده در میز کار
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setSaveSearchModalOpen(false)}
+                    className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 font-semibold text-xs hover:bg-slate-700 transition-all"
+                  >
+                    بستن
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleSaveSearch} className="space-y-4">
+                {saveSearchError && (
+                  <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs">
+                    {saveSearchError}
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-200 mb-1.5">عنوان جستجو</label>
+                  <input
+                    type="text"
+                    required
+                    value={saveSearchTitle}
+                    onChange={(e) => setSaveSearchTitle(e.target.value)}
+                    placeholder="مثلاً: خرید آپارتمان در سعادت‌آباد"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs sm:text-sm focus:outline-none focus:border-amber-500 font-semibold"
+                  />
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-2 text-xs">
+                  <span className="block text-[11px] font-bold text-slate-400">معیارهای ذخیره‌شده این جستجو:</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    <span className="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-slate-300 text-[11px]">
+                      نوع معامله: {dealType === "all" ? "همه انواع" : dealType === "rent" ? "رهن و اجاره" : dealType === "barter" ? "تهاتر" : dealType === "partnership" ? "مشارکت" : "فروش"}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-slate-300 text-[11px]">
+                      محله: {selectedDistrict === "همه" ? "کل تهران" : selectedDistrict}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-slate-300 text-[11px]">
+                      دسته ملک: {selectedCategory}
+                    </span>
+                    {searchQuery.trim() && (
+                      <span className="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-amber-300 text-[11px]">
+                        متن: «{searchQuery.trim()}»
+                      </span>
+                    )}
+                    {onlyVirtualTour && (
+                      <span className="px-2 py-0.5 rounded-md bg-indigo-950 border border-indigo-800 text-indigo-300 text-[11px]">
+                        تور ۳۶۰° فعال
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setSaveSearchModalOpen(false)}
+                    className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition-all"
+                  >
+                    انصراف
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={saveSearchLoading}
+                    className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-l from-amber-500 to-amber-600 hover:from-amber-400 text-slate-950 font-bold text-xs shadow-md shadow-amber-500/20 transition-all disabled:opacity-50"
+                  >
+                    <BookmarkCheck className="w-4 h-4" />
+                    <span>{saveSearchLoading ? "در حال ذخیره..." : "ذخیره در پروفایل"}</span>
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }

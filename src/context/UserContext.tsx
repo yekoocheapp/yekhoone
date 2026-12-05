@@ -44,6 +44,7 @@ interface UserContextType {
   signUpSeller: (data: { name: string; phone: string; nationalId?: string; propertyType?: string; district?: string }) => void;
   signUpAgent: (data: { name: string; phone: string; licenseCode?: string; agencyName?: string; specialtyDistrict?: string }) => void;
   signUpAgency: (data: { name: string; managerName: string; supervisorName: string; phone: string; officePhone?: string; licenseNumber?: string; address?: string }) => void;
+  updateBaseUser: (updates: Partial<BaseUserProfile>) => void;
   logout: () => Promise<void>;
 }
 
@@ -138,15 +139,25 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
             const dbUser = data.user;
             const uRole = (dbUser.role as UserRole) || "buyer";
             const names = (dbUser.fullName || "").trim().split(" ");
+            let formattedDate = "عضو پایگاه داده";
+            if (dbUser.createdAt) {
+              try {
+                formattedDate = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium" }).format(new Date(dbUser.createdAt));
+              } catch {
+                formattedDate = "عضو پایگاه داده";
+              }
+            }
             const updatedBase: BaseUserProfile = {
               id: dbUser.id,
               firstName: dbUser.firstName || names[0] || "",
               lastName: dbUser.lastName || names.slice(1).join(" ") || "",
               fullName: dbUser.fullName,
               contact: dbUser.contact,
-              email: dbUser.contact.includes("@") ? dbUser.contact : undefined,
-              phone: !dbUser.contact.includes("@") ? dbUser.contact : undefined,
-              registeredAt: "پایگاه داده",
+              email: dbUser.email || (dbUser.contact.includes("@") ? dbUser.contact : undefined),
+              phone: dbUser.phone || (!dbUser.contact.includes("@") ? dbUser.contact : undefined),
+              registeredAt: formattedDate,
+              isVerified: Boolean(dbUser.isVerified),
+              createdAt: dbUser.createdAt,
               isCategoryCompleted: true,
               selectedCategory: (uRole === "buyer" || uRole === "seller" || uRole === "agent" || uRole === "agency") ? uRole : undefined
             };
@@ -154,6 +165,19 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
             setCurrentRole(uRole);
             localStorage.setItem("yekhoone_base_user", JSON.stringify(updatedBase));
             localStorage.setItem("yekhoone_user_role", uRole);
+
+            // Fetch live database favorites
+            fetch("/api/favorites")
+              .then((r) => (r.ok ? r.json() : null))
+              .then((favData) => {
+                if (favData?.success && Array.isArray(favData.propertyIds)) {
+                  setBuyerProfile((prev) => ({
+                    ...prev,
+                    favoritePropertyIds: favData.propertyIds
+                  }));
+                }
+              })
+              .catch(() => {});
           } else {
             // Deleted in database or unauthenticated: wipe stale session
             setBaseUser(null);
@@ -177,6 +201,17 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     if (typeof window !== "undefined") {
       localStorage.setItem("yekhoone_user_role", role);
     }
+  };
+
+  const updateBaseUser = (updates: Partial<BaseUserProfile>) => {
+    setBaseUser((prev) => {
+      if (!prev) return null;
+      const next: BaseUserProfile = { ...prev, ...updates };
+      if (typeof window !== "undefined") {
+        localStorage.setItem("yekhoone_base_user", JSON.stringify(next));
+      }
+      return next;
+    });
   };
 
   const logout = async () => {
@@ -557,17 +592,46 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   };
 
   const toggleFavorite = (propertyId: number) => {
+    const isCurrentlyFav = buyerProfile.favoritePropertyIds.includes(propertyId);
+    const nextFavorites = isCurrentlyFav
+      ? buyerProfile.favoritePropertyIds.filter((id) => id !== propertyId)
+      : [...buyerProfile.favoritePropertyIds, propertyId];
+
+    // Optimistic state update
     setBuyerProfile((prev) => {
-      const exists = prev.favoritePropertyIds.includes(propertyId);
-      const nextFavorites = exists
-        ? prev.favoritePropertyIds.filter((id) => id !== propertyId)
-        : [...prev.favoritePropertyIds, propertyId];
       const updated = { ...prev, favoritePropertyIds: nextFavorites };
       if (typeof window !== "undefined") {
         localStorage.setItem("yekhoone_buyer_profile", JSON.stringify(updated));
       }
       return updated;
     });
+
+    // If authenticated, sync with SQLite DB
+    if (baseUser) {
+      const method = isCurrentlyFav ? "DELETE" : "POST";
+      fetch("/api/favorites", {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ propertyId })
+      })
+        .then((res) => {
+          if (!res.ok) throw new Error("Failed to sync favorite with server");
+        })
+        .catch((err) => {
+          console.error("Favorite sync error, rolling back:", err);
+          // Rollback on network/server error
+          setBuyerProfile((prev) => {
+            const rollback = isCurrentlyFav
+              ? [...prev.favoritePropertyIds, propertyId]
+              : prev.favoritePropertyIds.filter((id) => id !== propertyId);
+            const reverted = { ...prev, favoritePropertyIds: rollback };
+            if (typeof window !== "undefined") {
+              localStorage.setItem("yekhoone_buyer_profile", JSON.stringify(reverted));
+            }
+            return reverted;
+          });
+        });
+    }
   };
 
   const isFavorite = (propertyId: number) => {
@@ -598,6 +662,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         signUpSeller,
         signUpAgent,
         signUpAgency,
+        updateBaseUser,
         logout
       }}
     >

@@ -1,6 +1,6 @@
 import { Property, initialProperties } from "./properties";
 
-export type UserRole = "buyer" | "seller" | "agent" | "agency" | "member" | "guest";
+export type UserRole = "buyer" | "seller" | "agent" | "agency" | "admin" | "member" | "guest";
 
 export interface BaseUserProfile {
   id: string;
@@ -11,8 +11,10 @@ export interface BaseUserProfile {
   email?: string;
   phone?: string;
   registeredAt: string;
+  isVerified?: boolean;
+  createdAt?: string;
   isCategoryCompleted: boolean;
-  selectedCategory?: "buyer" | "seller" | "agent" | "agency";
+  selectedCategory?: "buyer" | "seller" | "agent" | "agency" | "admin";
 }
 
 export interface BuyerProfile {

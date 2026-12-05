@@ -1,38 +1,27 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import {
-  Building,
   Building2,
   Users,
   Calendar,
   ShieldCheck,
   CheckCircle2,
-  AlertCircle,
   Save,
   Plus,
-  Trash2,
-  MapPin,
-  BedDouble,
-  Maximize2,
-  Phone,
-  Mail,
-  Award,
-  Clock,
   Sparkles,
   ArrowRightLeft,
-  ExternalLink,
-  Search,
-  Briefcase,
-  Rocket,
   RefreshCw,
-  SlidersHorizontal,
-  ChevronLeft,
   UserCheck,
-  FileText,
-  UserPlus
+  UserPlus,
+  X,
+  Trash2,
+  ArrowUpCircle,
+  Search,
+  AlertTriangle,
+  Phone
 } from "lucide-react";
 import { formatPersianNumber } from "@/data/properties";
 
@@ -53,15 +42,91 @@ const TEHRAN_DISTRICTS = [
   "تهرانپارس"
 ];
 
+interface AgencyProperty {
+  id: number;
+  title: string;
+  address: string;
+  district: string;
+  meters: number;
+  bedrooms: number;
+  totalPrice?: string | null;
+  deposit?: string | null;
+  rent?: string | null;
+  images?: string | string[];
+  isBarter?: boolean;
+  isPartnership?: boolean;
+  type?: string;
+  agentName?: string;
+  agentPhone?: string;
+  lastAlgorithmicBump?: string | null;
+}
+
+interface AgentListItem {
+  id: string;
+  userId: string;
+  name: string;
+  phone: string;
+  email?: string | null;
+  role: string;
+  specialtyDistrict: string;
+  rating: number;
+  dealsCount: number;
+  activeListingsCount: number;
+  isVerifiedByAgency?: boolean;
+}
+
+interface AgencyNeshasstSession {
+  id: string;
+  title?: string;
+  status: string;
+  scheduledDate: string;
+  scheduledTime: string;
+  propertyAddress?: string;
+  hostAgentName?: string;
+  hostAgencyName?: string;
+  buyerName?: string;
+  sellerName?: string;
+  contractDraft?: string;
+}
+
+interface AgencyData {
+  id?: string;
+  name?: string;
+  licenseNumber?: string | null;
+  managerName?: string;
+  supervisorName?: string | null;
+  phone?: string;
+  officePhone?: string | null;
+  address?: string | null;
+  description?: string | null;
+  districtsCovered?: string | null;
+  isVerified?: boolean;
+}
+
+interface AgencyMetrics {
+  totalAgents: number;
+  totalListings: number;
+  saleCount: number;
+  rentCount: number;
+  barterCount: number;
+  partnershipCount: number;
+  totalSessions: number;
+  activeSessions: number;
+  concludedSessions: number;
+  pendingInvitationsCount: number;
+  acceptedInvitationsCount: number;
+}
+
 export default function AgencyDashboardView() {
   const [activeTab, setActiveTab] = useState<"listings" | "agents" | "neshasst" | "barter_jv" | "legal_settings">("listings");
-  const [loading, setLoading] = useState(true);
+  const [, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [successToast, setSuccessToast] = useState<string | null>(null);
 
   // Agency Data
-  const [agency, setAgency] = useState<any>(null);
+  const [agency, setAgency] = useState<AgencyData | null>(null);
   const [name, setName] = useState("دپارتمان املاک سرمایه‌گذاری سعادت‌آباد");
   const [licenseNumber, setLicenseNumber] = useState("۸۴۹۲۰۱");
   const [managerName, setManagerName] = useState("دکتر مهران حیدری");
@@ -73,20 +138,46 @@ export default function AgencyDashboardView() {
   const [districtsCovered, setDistrictsCovered] = useState<string[]>(["سعادت‌آباد", "شهرک غرب", "پونک", "نیاوران", "فرمانیه"]);
 
   // Master lists
-  const [agencyProperties, setAgencyProperties] = useState<any[]>([]);
-  const [agentsList, setAgentsList] = useState<any[]>([]);
-  const [neshasstSessions, setNeshasstSessions] = useState<any[]>([]);
+  const [agencyProperties, setAgencyProperties] = useState<AgencyProperty[]>([]);
+  const [agentsList, setAgentsList] = useState<AgentListItem[]>([]);
+  const [neshasstSessions, setNeshasstSessions] = useState<AgencyNeshasstSession[]>([]);
+  const [metrics, setMetrics] = useState<AgencyMetrics | null>(null);
 
-  // Filter
+  // Filters & Search
   const [propertyFilter, setPropertyFilter] = useState("all");
+  const [propertySearchQuery, setPropertySearchQuery] = useState("");
+  const [agentSearchQuery, setAgentSearchQuery] = useState("");
 
-  // Invite Agent Modal
+  // Modals & Action States
   const [isInvitingAgent, setIsInvitingAgent] = useState(false);
-  const [newAgentName, setNewAgentName] = useState("");
   const [newAgentPhone, setNewAgentPhone] = useState("");
-  const [newAgentRole, setNewAgentRole] = useState("مشاور رنج فروش مسکونی");
-  const [newAgentDistrict, setNewAgentDistrict] = useState("سعادت‌آباد");
-  const [inviteSuccessToast, setInviteSuccessToast] = useState<string | null>(null);
+  const [issuedTokenModal, setIssuedTokenModal] = useState<{ phone: string; token: string; agencyName: string } | null>(null);
+  const [tokenCopied, setTokenCopied] = useState(false);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
+
+  // Agent Removal
+  const [removingAgent, setRemovingAgent] = useState<AgentListItem | null>(null);
+  const [isRemovingAgentLoading, setIsRemovingAgentLoading] = useState(false);
+
+  // Property Actions (Bump & Delete)
+  const [bumpingPropertyId, setBumpingPropertyId] = useState<number | null>(null);
+  const [deletingProperty, setDeletingProperty] = useState<AgencyProperty | null>(null);
+  const [isDeletingPropertyLoading, setIsDeletingPropertyLoading] = useState(false);
+
+  // Invitations Management State
+  const [invitationsList, setInvitationsList] = useState<Array<{
+    id: string;
+    inviteePhone: string;
+    status: string;
+    expiresAt: string;
+    createdAt: string;
+    acceptedBy?: { id: string; fullName: string; phone?: string | null } | null;
+  }>>([]);
+
+  const showSuccess = (msg: string) => {
+    setSuccessToast(msg);
+    setTimeout(() => setSuccessToast(null), 5000);
+  };
 
   useEffect(() => {
     let isMounted = true;
@@ -94,7 +185,7 @@ export default function AgencyDashboardView() {
       try {
         setLoading(true);
         const res = await fetch("/api/profile/agency");
-        if (!res.ok) throw new Error("Failed to load agency profile");
+        if (!res.ok) throw new Error("خطا در بارگذاری اطلاعات دپارتمان");
         const data = await res.json();
         if (isMounted && data.success) {
           if (data.agency) {
@@ -117,8 +208,18 @@ export default function AgencyDashboardView() {
           if (data.agencyProperties) setAgencyProperties(data.agencyProperties);
           if (data.agentsList) setAgentsList(data.agentsList);
           if (data.neshasstSessions) setNeshasstSessions(data.neshasstSessions);
+          if (data.metrics) setMetrics(data.metrics);
         }
-      } catch (err: any) {
+
+        // Fetch agency issued invitations
+        const invRes = await fetch("/api/agency/invitations");
+        if (invRes.ok) {
+          const invData = await invRes.json();
+          if (isMounted && Array.isArray(invData.invitations)) {
+            setInvitationsList(invData.invitations);
+          }
+        }
+      } catch (err: unknown) {
         console.error("Agency load error:", err);
       } finally {
         if (isMounted) setLoading(false);
@@ -155,35 +256,150 @@ export default function AgencyDashboardView() {
       if (!res.ok) throw new Error(data.error || "خطا در ذخیره‌سازی");
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 4000);
-    } catch (err: any) {
-      setErrorMessage(err.message || "خطا در ارتباط با سرور");
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : "خطا در ارتباط با سرور");
     } finally {
       setSaving(false);
     }
   };
 
-  // Invite / Add Agent
-  const handleInviteAgent = (e: React.FormEvent) => {
+  // Issue Agency Invitation (POST /api/agency/invitations)
+  const handleInviteAgent = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newAgentName.trim() || !newAgentPhone.trim()) return;
+    const cleanPhone = newAgentPhone.trim();
+    if (!cleanPhone) return;
 
-    const newAgent = {
-      id: `ag-${Date.now()}`,
-      name: newAgentName.trim(),
-      phone: newAgentPhone.trim(),
-      role: newAgentRole,
-      specialtyDistrict: newAgentDistrict,
-      rating: 5.0,
-      dealsCount: 0,
-      activeListingsCount: 0
-    };
+    setErrorMessage(null);
+    try {
+      const res = await fetch("/api/agency/invitations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ inviteePhone: cleanPhone })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "خطا در صدور دعوت‌نامه");
 
-    setAgentsList([newAgent, ...agentsList]);
-    setIsInvitingAgent(false);
-    setNewAgentName("");
-    setNewAgentPhone("");
-    setInviteSuccessToast(`مشاور «${newAgent.name}» با موفقیت به کادر دپارتمان اضافه شد.`);
-    setTimeout(() => setInviteSuccessToast(null), 5000);
+      if (data.invitation?.token) {
+        setIssuedTokenModal({
+          phone: cleanPhone,
+          token: data.invitation.token,
+          agencyName: agency?.name || "دپارتمان املاک"
+        });
+      }
+
+      const invRes = await fetch("/api/agency/invitations");
+      if (invRes.ok) {
+        const invData = await invRes.json();
+        if (Array.isArray(invData.invitations)) setInvitationsList(invData.invitations);
+      }
+
+      setIsInvitingAgent(false);
+      setNewAgentPhone("");
+      showSuccess("دعوت‌نامه رسمی برای مشاور صادر گردید.");
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : "خطا در صدور دعوت‌نامه");
+    }
+  };
+
+  // Revoke Agency Invitation (DELETE /api/agency/invitations)
+  const handleRevokeInvitation = async (invId: string) => {
+    setRevokingId(invId);
+    setErrorMessage(null);
+    try {
+      const res = await fetch(`/api/agency/invitations?id=${invId}`, {
+        method: "DELETE"
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "خطا در لغو دعوت‌نامه");
+
+      setInvitationsList(prev =>
+        prev.map(inv => (inv.id === invId ? { ...inv, status: "revoked" } : inv))
+      );
+      showSuccess("دعوت‌نامه با موفقیت لغو شد.");
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : "خطا در لغو دعوت‌نامه");
+    } finally {
+      setRevokingId(null);
+    }
+  };
+
+  // Remove Agent from Agency Roster (POST /api/agency/agents/remove)
+  const handleConfirmRemoveAgent = async () => {
+    if (!removingAgent) return;
+    setIsRemovingAgentLoading(true);
+    setErrorMessage(null);
+    try {
+      const res = await fetch("/api/agency/agents/remove", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          agentUserId: removingAgent.userId,
+          agentId: removingAgent.id
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "خطا در خروج مشاور از کادر");
+
+      setAgentsList(prev => prev.filter(a => a.id !== removingAgent.id && a.userId !== removingAgent.userId));
+      setRemovingAgent(null);
+      showSuccess(data.message || "مشاور با موفقیت از کادر دپارتمان خارج گردید.");
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : "خطا در برقراری ارتباط با سرور");
+    } finally {
+      setIsRemovingAgentLoading(false);
+    }
+  };
+
+  // Bump Property Listing (POST /api/properties/bump)
+  const handleBumpProperty = async (propertyId: number) => {
+    setBumpingPropertyId(propertyId);
+    setErrorMessage(null);
+    try {
+      const res = await fetch("/api/properties/bump", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ propertyId })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "خطا در نردبان کردن فایل");
+
+      showSuccess("فایل ملکی با موفقیت نردبان شد و در صدر نتایج جستجو قرار گرفت.");
+      setAgencyProperties(prev =>
+        prev.map(p =>
+          p.id === propertyId
+            ? { ...p, lastAlgorithmicBump: new Date().toISOString() }
+            : p
+        )
+      );
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : "خطا در عملیات نردبان فایل");
+    } finally {
+      setBumpingPropertyId(null);
+    }
+  };
+
+  // Delete Property Listing (DELETE /api/properties/[id])
+  const handleConfirmDeleteProperty = async () => {
+    if (!deletingProperty) return;
+    setIsDeletingPropertyLoading(true);
+    setErrorMessage(null);
+    try {
+      const res = await fetch(`/api/properties/${deletingProperty.id}`, {
+        method: "DELETE"
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "خطا در حذف فایل ملکی");
+      }
+
+      setAgencyProperties(prev => prev.filter(p => p.id !== deletingProperty.id));
+      setDeletingProperty(null);
+      showSuccess("فایل ملکی با موفقیت حذف گردید.");
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : "خطا در حذف فایل ملکی");
+    } finally {
+      setIsDeletingPropertyLoading(false);
+    }
   };
 
   const toggleDistrict = (district: string) => {
@@ -194,20 +410,66 @@ export default function AgencyDashboardView() {
     }
   };
 
-  const filteredProperties = agencyProperties.filter(p => {
-    if (propertyFilter === "all") return true;
-    if (propertyFilter === "barter") return p.isBarter || p.type === "barter";
-    if (propertyFilter === "partnership") return p.isPartnership || p.type === "partnership";
-    return p.type === propertyFilter;
-  });
+  // Filtered Properties
+  const filteredProperties = useMemo(() => {
+    return agencyProperties.filter(p => {
+      // Type match
+      let matchesType = true;
+      if (propertyFilter === "sale") matchesType = p.type === "sale";
+      else if (propertyFilter === "rent") matchesType = p.type === "rent";
+      else if (propertyFilter === "barter") matchesType = Boolean(p.isBarter || p.type === "barter");
+      else if (propertyFilter === "partnership") matchesType = Boolean(p.isPartnership || p.type === "partnership");
+
+      if (!matchesType) return false;
+
+      // Query search match
+      if (propertySearchQuery.trim()) {
+        const q = propertySearchQuery.trim().toLowerCase();
+        const matchesTitle = p.title?.toLowerCase().includes(q);
+        const matchesAddress = p.address?.toLowerCase().includes(q);
+        const matchesDistrict = p.district?.toLowerCase().includes(q);
+        const matchesAgent = p.agentName?.toLowerCase().includes(q);
+        return matchesTitle || matchesAddress || matchesDistrict || matchesAgent;
+      }
+
+      return true;
+    });
+  }, [agencyProperties, propertyFilter, propertySearchQuery]);
+
+  // Filtered Agents
+  const filteredAgents = useMemo(() => {
+    if (!agentSearchQuery.trim()) return agentsList;
+    const q = agentSearchQuery.trim().toLowerCase();
+    return agentsList.filter(a =>
+      a.name?.toLowerCase().includes(q) ||
+      a.phone?.includes(q) ||
+      a.specialtyDistrict?.toLowerCase().includes(q) ||
+      a.role?.toLowerCase().includes(q)
+    );
+  }, [agentsList, agentSearchQuery]);
+
+  // Barter and JV Properties
+  const barterAndJvProperties = useMemo(() => {
+    return agencyProperties.filter(p => p.isBarter || p.isPartnership || p.type === "barter" || p.type === "partnership");
+  }, [agencyProperties]);
+
+  const totalAgentsCount = metrics?.totalAgents ?? agentsList.length;
+  const totalListingsCount = metrics?.totalListings ?? agencyProperties.length;
+  const activeSessionsCount = metrics?.activeSessions ?? neshasstSessions.filter(s => s.status === "live" || s.status === "scheduled").length;
+  const pendingInvitationsCount = metrics?.pendingInvitationsCount ?? invitationsList.filter(i => i.status === "pending").length;
 
   return (
     <div className="space-y-6">
       {/* Toast Feedbacks */}
-      {inviteSuccessToast && (
-        <div className="p-4 rounded-2xl bg-purple-500/10 border border-purple-500/40 text-purple-300 flex items-center gap-3 text-xs sm:text-sm animate-in fade-in">
-          <CheckCircle2 className="w-5 h-5 text-purple-400 shrink-0" />
-          <span>{inviteSuccessToast}</span>
+      {successToast && (
+        <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/40 text-emerald-300 flex items-center justify-between gap-3 text-xs sm:text-sm animate-in fade-in">
+          <div className="flex items-center gap-2.5">
+            <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+            <span>{successToast}</span>
+          </div>
+          <button type="button" onClick={() => setSuccessToast(null)} className="text-emerald-400 hover:text-white">
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 
@@ -218,34 +480,236 @@ export default function AgencyDashboardView() {
         </div>
       )}
 
-      {/* Enterprise KPI Bar */}
+      {errorMessage && (
+        <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/40 text-rose-300 flex items-center justify-between gap-3 text-xs sm:text-sm animate-in fade-in">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0" />
+            <span>{errorMessage}</span>
+          </div>
+          <button type="button" onClick={() => setErrorMessage(null)} className="text-rose-400 hover:text-white">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* One-Time Invitation Token Display Modal */}
+      {issuedTokenModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-3xl bg-slate-900 border border-purple-500/40 p-6 space-y-5 shadow-2xl animate-in zoom-in-95">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-purple-500/20 text-purple-400 flex items-center justify-center">
+                  <UserPlus className="w-5 h-5" />
+                </div>
+                <h3 className="text-sm font-bold text-white">صدور موفقیت‌آمیز دعوت‌نامه رسمی</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIssuedTokenModal(null)}
+                className="text-slate-400 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <p className="text-xs text-slate-300 leading-relaxed">
+                دعوت‌نامه رسمی دپارتمان برای شماره همراه <strong className="text-white font-mono">{issuedTokenModal.phone}</strong> با موفقیت صادر شد.
+              </p>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-400 mb-1">
+                  کد اختصاصی امنیتی جهت ارائه به مشاور (۶۴ کاراکتر):
+                </label>
+                <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 font-mono text-purple-300 text-xs break-all select-all">
+                  {issuedTokenModal.token}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard.writeText(issuedTokenModal.token);
+                  setTokenCopied(true);
+                  setTimeout(() => setTokenCopied(false), 3000);
+                }}
+                className="w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-md shadow-purple-500/20"
+              >
+                {tokenCopied ? (
+                  <>
+                    <CheckCircle2 className="w-4 h-4 text-emerald-300" />
+                    <span>کد امنیتی کپی شد!</span>
+                  </>
+                ) : (
+                  <span>کپی کد اختصاصی دعوت‌نامه</span>
+                )}
+              </button>
+
+              <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-300 leading-relaxed">
+                <strong>توجه امنیتی:</strong> به منظور حفاظت از محرمانگی اطلاعات، این کد اختصاصی تنها <strong>یک‌بار</strong> در این پنجره نمایش داده می‌شود و در سرور به صورت هش یک‌طرفه (SHA-256) نگهداری می‌گردد. لطفاً این کد را کپی کرده و در اختیار مشاور قرار دهید.
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-slate-800 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setIssuedTokenModal(null)}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-medium"
+              >
+                بستن پنجره
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Remove Agent Confirmation Modal */}
+      {removingAgent && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-3xl bg-slate-900 border border-rose-500/40 p-6 space-y-5 shadow-2xl animate-in zoom-in-95">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-rose-500/20 text-rose-400 flex items-center justify-center">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <h3 className="text-sm font-bold text-white">تأیید خروج مشاور از کادر دپارتمان</h3>
+              </div>
+              <button
+                type="button"
+                disabled={isRemovingAgentLoading}
+                onClick={() => setRemovingAgent(null)}
+                className="text-slate-400 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <p className="text-xs text-slate-300 leading-relaxed">
+                آیا از خروج مشاور <strong className="text-white">{removingAgent.name}</strong> ({removingAgent.phone}) از کادر رسمی دپارتمان اطمینان دارید؟
+              </p>
+              <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 text-[11px] text-slate-400 space-y-1.5 leading-relaxed">
+                <p>• حساب کاربری و پرونده‌های شخصی مشاور محفوظ می‌ماند و حذف نخواهد شد.</p>
+                <p>• وضعیت مشاور به «مشاور مستقل» تغییر یافته و دسترسی به فایل‌ها، مذاکرات و جلسات قرارداد این دپارتمان به صورت بلادرنگ قطع می‌گردد.</p>
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-slate-800 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                disabled={isRemovingAgentLoading}
+                onClick={() => setRemovingAgent(null)}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-medium"
+              >
+                انصراف
+              </button>
+              <button
+                type="button"
+                disabled={isRemovingAgentLoading}
+                onClick={handleConfirmRemoveAgent}
+                className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs flex items-center gap-2 transition-all disabled:opacity-50"
+              >
+                {isRemovingAgentLoading ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    <span>در حال خروج...</span>
+                  </>
+                ) : (
+                  <span>تأیید و خروج از دپارتمان</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Property Confirmation Modal */}
+      {deletingProperty && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-3xl bg-slate-900 border border-rose-500/40 p-6 space-y-5 shadow-2xl animate-in zoom-in-95">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-rose-500/20 text-rose-400 flex items-center justify-center">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <h3 className="text-sm font-bold text-white">تأیید حذف فایل ملکی</h3>
+              </div>
+              <button
+                type="button"
+                disabled={isDeletingPropertyLoading}
+                onClick={() => setDeletingProperty(null)}
+                className="text-slate-400 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <p className="text-xs text-slate-300 leading-relaxed">
+                آیا از حذف دائمی فایل ملکی <strong className="text-white">{deletingProperty.title}</strong> از سامانه یک‌خونه اطمینان دارید؟
+              </p>
+              <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-300 leading-relaxed">
+                <strong>حفاظت از قرارداد:</strong> چنانچه برای این فایل جلسه نشست یا قرارداد ثبت شده باشد، سامانه از حذف آن جلوگیری خواهد کرد.
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-slate-800 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                disabled={isDeletingPropertyLoading}
+                onClick={() => setDeletingProperty(null)}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-medium"
+              >
+                انصراف
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingPropertyLoading}
+                onClick={handleConfirmDeleteProperty}
+                className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs flex items-center gap-2 transition-all disabled:opacity-50"
+              >
+                {isDeletingPropertyLoading ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    <span>در حال حذف...</span>
+                  </>
+                ) : (
+                  <span>حذف قطعی فایل</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Database-Backed KPI Overview */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
         <div className="p-4 rounded-2xl bg-slate-900/60 border border-slate-800 text-center">
           <span className="block text-2xl font-black text-purple-400">
-            {formatPersianNumber(agencyProperties.length || 32)}
+            {formatPersianNumber(totalListingsCount)}
           </span>
           <span className="text-xs text-slate-400 font-medium mt-1">کل فایل‌های دپارتمان</span>
         </div>
 
         <div className="p-4 rounded-2xl bg-slate-900/60 border border-slate-800 text-center">
           <span className="block text-2xl font-black text-blue-400">
-            {formatPersianNumber(agentsList.length)}
+            {formatPersianNumber(totalAgentsCount)}
           </span>
           <span className="text-xs text-slate-400 font-medium mt-1">مشاوران رسمی دپارتمان</span>
         </div>
 
         <div className="p-4 rounded-2xl bg-slate-900/60 border border-slate-800 text-center">
           <span className="block text-2xl font-black text-emerald-400">
-            {formatPersianNumber(neshasstSessions.length || 3)}
+            {formatPersianNumber(activeSessionsCount)}
           </span>
           <span className="text-xs text-slate-400 font-medium mt-1">اتاق قرارداد و نشست فعال</span>
         </div>
 
         <div className="p-4 rounded-2xl bg-slate-900/60 border border-slate-800 text-center">
           <span className="block text-2xl font-black text-amber-400">
-            {formatPersianNumber(28)}
+            {formatPersianNumber(pendingInvitationsCount)}
           </span>
-          <span className="text-xs text-slate-400 font-medium mt-1">قرارداد قطعی این ماه</span>
+          <span className="text-xs text-slate-400 font-medium mt-1">دعوت‌نامه‌های معلق مشاوران</span>
         </div>
       </div>
 
@@ -261,7 +725,7 @@ export default function AgencyDashboardView() {
           }`}
         >
           <Building2 className="w-4 h-4" />
-          <span>فایلینگ جامع دپارتمان ({formatPersianNumber(agencyProperties.length || 32)})</span>
+          <span>فایلینگ جامع دپارتمان ({formatPersianNumber(totalListingsCount)})</span>
         </button>
 
         <button
@@ -274,7 +738,7 @@ export default function AgencyDashboardView() {
           }`}
         >
           <Users className="w-4 h-4" />
-          <span>مدیریت مشاوران و رنج‌ها ({formatPersianNumber(agentsList.length)})</span>
+          <span>مدیریت مشاوران و رنج‌ها ({formatPersianNumber(totalAgentsCount)})</span>
         </button>
 
         <button
@@ -287,7 +751,7 @@ export default function AgencyDashboardView() {
           }`}
         >
           <Calendar className="w-4 h-4" />
-          <span>نظارت بر اتاق‌های نشست ({formatPersianNumber(neshasstSessions.length || 3)})</span>
+          <span>نظارت بر اتاق‌های نشست ({formatPersianNumber(neshasstSessions.length)})</span>
         </button>
 
         <button
@@ -300,7 +764,7 @@ export default function AgencyDashboardView() {
           }`}
         >
           <ArrowRightLeft className="w-4 h-4" />
-          <span>میز تهاتر و مشارکت دپارتمان</span>
+          <span>میز تهاتر و مشارکت ({formatPersianNumber(barterAndJvProperties.length)})</span>
         </button>
 
         <button
@@ -320,117 +784,195 @@ export default function AgencyDashboardView() {
       {/* TAB 1: Master Agency Listings */}
       {activeTab === "listings" && (
         <div className="space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex flex-wrap gap-2">
-              {[
-                { id: "all", label: "همه فایل‌های دپارتمان" },
-                { id: "sale", label: "فروش قطعی" },
-                { id: "rent", label: "رهن و اجاره" },
-                { id: "barter", label: "معاوضه تهاتر" },
-                { id: "partnership", label: "پروژه‌های مشارکت" }
-              ].map(f => (
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            {/* Search Input */}
+            <div className="relative flex-1 max-w-md">
+              <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="جستجو در فایل‌ها (عنوان، نشانی، محله، مشاور)..."
+                value={propertySearchQuery}
+                onChange={e => setPropertySearchQuery(e.target.value)}
+                className="w-full pl-3 pr-10 py-2.5 rounded-xl bg-slate-900/80 border border-slate-800 text-white text-xs focus:outline-none focus:border-purple-500 transition-colors"
+              />
+              {propertySearchQuery && (
                 <button
-                  key={f.id}
                   type="button"
-                  onClick={() => setPropertyFilter(f.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                    propertyFilter === f.id
-                      ? "bg-purple-600 text-white shadow-sm shadow-purple-500/20"
-                      : "bg-slate-900 border border-slate-800 text-slate-400 hover:text-white"
-                  }`}
+                  onClick={() => setPropertySearchQuery("")}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
                 >
-                  {f.label}
+                  <X className="w-3.5 h-3.5" />
                 </button>
-              ))}
+              )}
             </div>
 
-            <Link
-              href="/"
-              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-l from-amber-500 to-amber-600 hover:from-amber-400 text-slate-950 font-bold text-xs shadow-md shadow-amber-500/20 transition-all shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              <span>ثبت مستقیم فایل سازمانی</span>
-            </Link>
+            <div className="flex items-center gap-3">
+              <Link
+                href="/property/new"
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-l from-amber-500 to-amber-600 hover:from-amber-400 text-slate-950 font-bold text-xs shadow-md shadow-amber-500/20 transition-all shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+                <span>ثبت مستقیم فایل سازمانی</span>
+              </Link>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {filteredProperties.map(prop => (
-              <div
-                key={prop.id}
-                className="rounded-3xl bg-slate-900/60 border border-slate-800 overflow-hidden flex flex-col justify-between hover:border-purple-500/40 transition-all group"
+          {/* Category Filter Pills */}
+          <div className="flex flex-wrap gap-2">
+            {[
+              { id: "all", label: "همه فایل‌های دپارتمان" },
+              { id: "sale", label: "فروش قطعی" },
+              { id: "rent", label: "رهن و اجاره" },
+              { id: "barter", label: "معاوضه تهاتر" },
+              { id: "partnership", label: "پروژه‌های مشارکت" }
+            ].map(f => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setPropertyFilter(f.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                  propertyFilter === f.id
+                    ? "bg-purple-600 text-white shadow-sm shadow-purple-500/20"
+                    : "bg-slate-900 border border-slate-800 text-slate-400 hover:text-white"
+                }`}
               >
-                <div className="relative h-48 w-full bg-slate-950 overflow-hidden">
-                  {prop.images ? (
-                    <Image
-                      src={typeof prop.images === "string" ? JSON.parse(prop.images)[0] : prop.images[0]}
-                      alt={prop.title}
-                      fill
-                      className="object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-slate-600">
-                      <Building2 className="w-12 h-12" />
-                    </div>
-                  )}
-
-                  <div className="absolute top-3 right-3 px-2.5 py-1 rounded-xl bg-slate-950/80 backdrop-blur-md text-[11px] font-bold text-amber-400 border border-slate-800">
-                    {prop.district}
-                  </div>
-
-                  <div className="absolute bottom-3 right-3 flex items-center gap-1.5">
-                    <span className="px-2 py-0.5 rounded-lg bg-purple-500 text-white text-[10px] font-bold">
-                      فایل دپارتمان
-                    </span>
-                    {prop.isBarter && (
-                      <span className="px-2 py-0.5 rounded-lg bg-amber-500 text-slate-950 text-[10px] font-black">
-                        تهاتر
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
-                  <div>
-                    <h4 className="text-sm font-bold text-white line-clamp-1 group-hover:text-purple-400 transition-colors">
-                      {prop.title}
-                    </h4>
-                    <p className="text-xs text-slate-400 line-clamp-1 mt-1">
-                      {prop.address}
-                    </p>
-                    <div className="flex items-center gap-1.5 text-[11px] text-purple-300 font-medium mt-1">
-                      <UserCheck className="w-3.5 h-3.5 text-purple-400" />
-                      <span>مشاور پرونده: {prop.agentName || "مهندس فرهمند"}</span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-800/60">
-                    <span className="text-slate-400">
-                      {prop.meters} متر • {prop.bedrooms} خواب
-                    </span>
-                    <span className="font-extrabold text-amber-400">
-                      {prop.totalPrice || "توافقی"}
-                    </span>
-                  </div>
-
-                  <div className="pt-2 flex items-center gap-2">
-                    <Link
-                      href={`/properties/${prop.id}`}
-                      className="flex-1 text-center py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold transition-all"
-                    >
-                      مشاهده در سایت
-                    </Link>
-                  </div>
-                </div>
-              </div>
+                {f.label}
+              </button>
             ))}
           </div>
+
+          {filteredProperties.length === 0 ? (
+            <div className="p-12 rounded-3xl bg-slate-900/40 border border-slate-800 text-center space-y-3">
+              <Building2 className="w-10 h-10 text-slate-600 mx-auto" />
+              <p className="text-sm font-bold text-slate-300">هیچ فایلی با معیارهای انتخابی یافت نشد.</p>
+              <p className="text-xs text-slate-500">می‌توانید فیلترها را تغییر داده یا فایل جدیدی ثبت نمایید.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {filteredProperties.map(prop => {
+                let firstImage: string | null = null;
+                if (prop.images) {
+                  try {
+                    const parsed = typeof prop.images === "string" ? JSON.parse(prop.images) : prop.images;
+                    if (Array.isArray(parsed)) {
+                      const valid = parsed.find(
+                        (img: unknown) => typeof img === "string" && img.trim().length > 0
+                      );
+                      if (valid) firstImage = valid.trim();
+                    } else if (typeof parsed === "string" && parsed.trim().length > 0) {
+                      firstImage = parsed.trim();
+                    }
+                  } catch {
+                    if (typeof prop.images === "string" && prop.images.trim().length > 0) {
+                      firstImage = prop.images.trim();
+                    }
+                  }
+                }
+
+                return (
+                  <div
+                    key={prop.id}
+                    className="rounded-3xl bg-slate-900/60 border border-slate-800 overflow-hidden flex flex-col justify-between hover:border-purple-500/40 transition-all group"
+                  >
+                    <div className="relative h-48 w-full bg-slate-950 overflow-hidden">
+                      {firstImage ? (
+                        <Image
+                          src={firstImage}
+                          alt={prop.title}
+                          fill
+                          className="object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-slate-600">
+                          <Building2 className="w-12 h-12" />
+                        </div>
+                      )}
+
+                      <div className="absolute top-3 right-3 px-2.5 py-1 rounded-xl bg-slate-950/80 backdrop-blur-md text-[11px] font-bold text-amber-400 border border-slate-800">
+                        {prop.district}
+                      </div>
+
+                      <div className="absolute bottom-3 right-3 flex items-center gap-1.5">
+                        <span className="px-2 py-0.5 rounded-lg bg-purple-500 text-white text-[10px] font-bold">
+                          فایل دپارتمان
+                        </span>
+                        {prop.isBarter && (
+                          <span className="px-2 py-0.5 rounded-lg bg-amber-500 text-slate-950 text-[10px] font-black">
+                            تهاتر
+                          </span>
+                        )}
+                        {prop.isPartnership && (
+                          <span className="px-2 py-0.5 rounded-lg bg-emerald-500 text-slate-950 text-[10px] font-black">
+                            مشارکت
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
+                      <div>
+                        <h4 className="text-sm font-bold text-white line-clamp-1 group-hover:text-purple-400 transition-colors">
+                          {prop.title}
+                        </h4>
+                        <p className="text-xs text-slate-400 line-clamp-1 mt-1">
+                          {prop.address}
+                        </p>
+                        <div className="flex items-center gap-1.5 text-[11px] text-purple-300 font-medium mt-1">
+                          <UserCheck className="w-3.5 h-3.5 text-purple-400" />
+                          <span>مشاور پرونده: {prop.agentName || "دپارتمان مرکزی"}</span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-800/60">
+                        <span className="text-slate-400">
+                          {prop.meters} متر • {prop.bedrooms} خواب
+                        </span>
+                        <span className="font-extrabold text-amber-400">
+                          {prop.totalPrice || (prop.rent ? `اجاره: ${prop.rent}` : "توافقی")}
+                        </span>
+                      </div>
+
+                      <div className="pt-2 flex items-center gap-2">
+                        <Link
+                          href={`/property/${prop.id}`}
+                          className="flex-1 text-center py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold transition-all"
+                        >
+                          مشاهده
+                        </Link>
+
+                        <button
+                          type="button"
+                          disabled={bumpingPropertyId === prop.id}
+                          onClick={() => handleBumpProperty(prop.id)}
+                          className="px-3 py-2 rounded-xl bg-purple-600/20 hover:bg-purple-600/40 border border-purple-500/30 text-purple-300 hover:text-white text-xs font-bold flex items-center gap-1.5 transition-all disabled:opacity-50"
+                          title="نردبان فایل در نتایج جستجو"
+                        >
+                          <ArrowUpCircle className="w-4 h-4" />
+                          <span>نردبان</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setDeletingProperty(prop)}
+                          className="p-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-400 transition-all"
+                          title="حذف فایل ملکی"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
       {/* TAB 2: Agent Roster & Team Governance */}
       {activeTab === "agents" && (
         <div className="space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
               <h2 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
                 <Users className="w-5 h-5 text-purple-400" />
@@ -441,19 +983,42 @@ export default function AgencyDashboardView() {
               </p>
             </div>
 
-            {!isInvitingAgent && (
+            <div className="flex items-center gap-3">
+              {!isInvitingAgent && (
+                <button
+                  type="button"
+                  onClick={() => setIsInvitingAgent(true)}
+                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-l from-purple-500 to-indigo-600 text-white font-bold text-xs shadow-md shadow-purple-500/20 transition-all shrink-0"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>صدور دعوت‌نامه جدید</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Search Filter for Agents */}
+          <div className="relative max-w-md">
+            <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="جستجوی مشاور بر اساس نام، شماره همراه یا محله تخصصی..."
+              value={agentSearchQuery}
+              onChange={e => setAgentSearchQuery(e.target.value)}
+              className="w-full pl-3 pr-10 py-2.5 rounded-xl bg-slate-900/80 border border-slate-800 text-white text-xs focus:outline-none focus:border-purple-500 transition-colors"
+            />
+            {agentSearchQuery && (
               <button
                 type="button"
-                onClick={() => setIsInvitingAgent(true)}
-                className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-l from-purple-500 to-indigo-600 text-white font-bold text-xs shadow-md shadow-purple-500/20 transition-all shrink-0"
+                onClick={() => setAgentSearchQuery("")}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
               >
-                <UserPlus className="w-4 h-4" />
-                <span>افزودن مشاور جدید</span>
+                <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
 
-          {/* Add Agent Form */}
+          {/* Add Agent Invitation Form */}
           {isInvitingAgent && (
             <form
               onSubmit={handleInviteAgent}
@@ -461,57 +1026,22 @@ export default function AgencyDashboardView() {
             >
               <h3 className="text-sm font-bold text-white flex items-center gap-2">
                 <UserPlus className="w-4 h-4 text-purple-400" />
-                <span>مشخصات مشاور جدید جهت عضویت در دپارتمان</span>
+                <span>صدور دعوت‌نامه عضویت سازمانی برای مشاور</span>
               </h3>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-[11px] text-slate-400 mb-1">نام و نام خانوادگی مشاور</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="مثال: مهندس رامین سلیمانی"
-                    value={newAgentName}
-                    onChange={e => setNewAgentName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-purple-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] text-slate-400 mb-1">شماره تلفن همراه مشاور</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="۰۹۱۲..."
-                    value={newAgentPhone}
-                    onChange={e => setNewAgentPhone(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-purple-500 font-mono text-left"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] text-slate-400 mb-1">رنج و سمت تخصصی</label>
-                  <select
-                    value={newAgentRole}
-                    onChange={e => setNewAgentRole(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-purple-500"
-                  >
-                    <option value="سرپرست رنج مشارکت و تهاتر">سرپرست رنج مشارکت و تهاتر</option>
-                    <option value="مشاور ارشد رنج فروش مسکونی">مشاور ارشد رنج فروش مسکونی</option>
-                    <option value="کارشناس رهن و اجاره آپارتمان">کارشناس رهن و اجاره آپارتمان</option>
-                    <option value="مشاور تخصصی املاک تجاری و اداری">مشاور تخصصی املاک تجاری و اداری</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] text-slate-400 mb-1">محله و حوزه تمرکز</label>
-                  <input
-                    type="text"
-                    value={newAgentDistrict}
-                    onChange={e => setNewAgentDistrict(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-purple-500"
-                  />
-                </div>
+              <div className="max-w-md">
+                <label className="block text-[11px] text-slate-400 mb-1">شماره تلفن همراه مشاور</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="۰۹۱۲۳۴۵۶۷۸۹"
+                  value={newAgentPhone}
+                  onChange={e => setNewAgentPhone(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-purple-500 font-mono text-left"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  پس از ثبت، یک کد امنیتی رمزنگاری‌شده صادر می‌شود که مشاور می‌تواند با وارد کردن آن در بخش پروفایل خود، به دپارتمان شما ملحق شود.
+                </p>
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-800">
@@ -526,58 +1056,175 @@ export default function AgencyDashboardView() {
                   type="submit"
                   className="px-5 py-2 rounded-xl bg-purple-600 text-white font-bold text-xs"
                 >
-                  تأیید و افزودن به کادر
+                  صدور و تولید کد اختصاصی
                 </button>
               </div>
             </form>
           )}
 
           {/* Agents Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {agentsList.map(agent => (
-              <div
-                key={agent.id}
-                className="p-5 rounded-3xl bg-slate-900/60 border border-slate-800 flex flex-col justify-between space-y-4 hover:border-purple-500/40 transition-all"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-purple-500 to-indigo-600 text-white font-bold flex items-center justify-center text-lg shrink-0">
-                    {agent.name.charAt(0)}
+          {filteredAgents.length === 0 ? (
+            <div className="p-12 rounded-3xl bg-slate-900/40 border border-slate-800 text-center space-y-3">
+              <Users className="w-10 h-10 text-slate-600 mx-auto" />
+              <p className="text-sm font-bold text-slate-300">هیچ مشاوری در این دپارتمان ثبت نشده است.</p>
+              <p className="text-xs text-slate-500">از طریق دکمه «صدور دعوت‌نامه جدید»، مشاوران مورد نظر خود را به دپارتمان ملحق نمایید.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {filteredAgents.map(agent => (
+                <div
+                  key={agent.id}
+                  className="p-5 rounded-3xl bg-slate-900/60 border border-slate-800 flex flex-col justify-between space-y-4 hover:border-purple-500/40 transition-all"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-purple-500 to-indigo-600 text-white font-bold flex items-center justify-center text-lg shrink-0">
+                        {agent.name ? agent.name.charAt(0) : "م"}
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-1.5">
+                          <h4 className="text-sm font-bold text-white">{agent.name}</h4>
+                          {agent.isVerifiedByAgency && (
+                            <span title="عضو تأییدشده کادر دپارتمان">
+                              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[11px] text-purple-400 font-semibold">{agent.role}</span>
+                      </div>
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="text-sm font-bold text-white">{agent.name}</h4>
-                    <span className="text-[11px] text-purple-400 font-semibold">{agent.role}</span>
-                  </div>
-                </div>
 
-                <div className="space-y-1.5 pt-2 border-t border-slate-800/60 text-xs">
-                  <div className="flex justify-between text-slate-400">
-                    <span>حوزه فعالیت:</span>
-                    <span className="text-white font-medium">{agent.specialtyDistrict}</span>
+                  <div className="space-y-1.5 pt-2 border-t border-slate-800/60 text-xs">
+                    <div className="flex justify-between text-slate-400">
+                      <span>حوزه تمرکز تخصصی:</span>
+                      <span className="text-white font-medium">{agent.specialtyDistrict}</span>
+                    </div>
+                    <div className="flex justify-between text-slate-400">
+                      <span>فایل‌های فعال سازمانی:</span>
+                      <span className="text-amber-400 font-bold">{formatPersianNumber(agent.activeListingsCount)} فایل</span>
+                    </div>
+                    <div className="flex justify-between text-slate-400">
+                      <span>قراردادهای به سرانجام رسیده:</span>
+                      <span className="text-emerald-400 font-bold">{formatPersianNumber(agent.dealsCount)} قرارداد</span>
+                    </div>
+                    <div className="flex justify-between text-slate-400">
+                      <span>شاخص رضایت:</span>
+                      <span className="text-yellow-400 font-bold">{agent.rating} ★</span>
+                    </div>
                   </div>
-                  <div className="flex justify-between text-slate-400">
-                    <span>قراردادهای موفق:</span>
-                    <span className="text-emerald-400 font-bold">{formatPersianNumber(agent.dealsCount)} قرارداد</span>
-                  </div>
-                  <div className="flex justify-between text-slate-400">
-                    <span>فایل‌های فعال:</span>
-                    <span className="text-amber-400 font-bold">{formatPersianNumber(agent.activeListingsCount)} فایل</span>
-                  </div>
-                  <div className="flex justify-between text-slate-400">
-                    <span>امتیاز مشتریان:</span>
-                    <span className="text-yellow-400 font-bold">{agent.rating} ★</span>
-                  </div>
-                </div>
 
-                <div className="pt-2 flex items-center gap-2">
-                  <a
-                    href={`tel:${agent.phone}`}
-                    className="flex-1 text-center py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition-all"
-                  >
-                    تماس مستقیم ({agent.phone})
-                  </a>
+                  <div className="pt-2 flex items-center gap-2">
+                    <a
+                      href={`tel:${agent.phone}`}
+                      className="flex-1 text-center py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition-all flex items-center justify-center gap-1.5"
+                    >
+                      <Phone className="w-3.5 h-3.5 text-slate-400" />
+                      <span>تماس ({agent.phone})</span>
+                    </a>
+
+                    <button
+                      type="button"
+                      onClick={() => setRemovingAgent(agent)}
+                      className="px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-400 text-xs font-bold transition-all flex items-center gap-1"
+                      title="خروج مشاور از کادر دپارتمان"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>خروج از کادر</span>
+                    </button>
+                  </div>
                 </div>
+              ))}
+            </div>
+          )}
+
+          {/* Issued Invitations Management */}
+          <div className="pt-6 border-t border-slate-800 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                  <UserPlus className="w-4 h-4 text-purple-400" />
+                  <span>دعوت‌نامه‌های رسمی صادرشده برای مشاوران</span>
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  پایش وضعیت پذیرش، اعتبار زمانی و امکان لغو دعوت‌نامه‌های معلق.
+                </p>
               </div>
-            ))}
+              <span className="text-xs text-slate-400">
+                {formatPersianNumber(invitationsList.length)} دعوت‌نامه
+              </span>
+            </div>
+
+            {invitationsList.length === 0 ? (
+              <div className="p-8 rounded-3xl bg-slate-900/40 border border-slate-800 text-center space-y-2">
+                <Users className="w-8 h-8 text-slate-600 mx-auto" />
+                <p className="text-xs text-slate-400">تاکنون دعوت‌نامه‌ای برای مشاوران صادر نشده است.</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {invitationsList.map(inv => {
+                  const isPending = inv.status === "pending";
+                  const isAccepted = inv.status === "accepted";
+                  const isRevoked = inv.status === "revoked";
+
+                  return (
+                    <div
+                      key={inv.id}
+                      className="p-5 rounded-3xl bg-slate-900/60 border border-slate-800 space-y-3 flex flex-col justify-between"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm font-mono font-bold text-white" dir="ltr">
+                            {inv.inviteePhone}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                              isPending
+                                ? "bg-amber-500/10 text-amber-400 border-amber-500/20"
+                                : isAccepted
+                                ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
+                                : isRevoked
+                                ? "bg-rose-500/10 text-rose-400 border-rose-500/20"
+                                : "bg-slate-500/10 text-slate-400 border-slate-500/20"
+                            }`}
+                          >
+                            {isPending
+                              ? "در انتظار پذیرش"
+                              : isAccepted
+                              ? "پذیرفته‌شده"
+                              : isRevoked
+                              ? "لغو شده"
+                              : "منقضی شده"}
+                          </span>
+                        </div>
+
+                        {inv.acceptedBy && (
+                          <p className="text-xs text-emerald-300">
+                            پذیرفته شده توسط: <strong>{inv.acceptedBy.fullName}</strong>
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="pt-2 border-t border-slate-800/60 flex items-center justify-between gap-3 text-xs">
+                        <span className="text-[11px] text-slate-500">
+                          {isPending ? "اعتبار: ۷ روز از زمان صدور" : "پایان چرخه دعوت‌نامه"}
+                        </span>
+                        {isPending && (
+                          <button
+                            type="button"
+                            disabled={revokingId === inv.id}
+                            onClick={() => handleRevokeInvitation(inv.id)}
+                            className="px-3 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-400 text-xs font-bold transition-all disabled:opacity-50"
+                          >
+                            {revokingId === inv.id ? "در حال لغو..." : "لغو دعوت‌نامه"}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -592,38 +1239,46 @@ export default function AgencyDashboardView() {
             </span>
           </div>
 
-          <div className="space-y-4">
-            {neshasstSessions.map(session => (
-              <div
-                key={session.id}
-                className="p-5 sm:p-6 rounded-3xl bg-slate-900/60 border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-5 hover:border-purple-500/40 transition-all"
-              >
-                <div className="space-y-2 flex-1">
-                  <div className="flex items-center gap-2.5">
-                    <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40">
-                      {session.status === "live" ? "در حال مذاکره رسمی" : "هماهنگ‌شده"}
-                    </span>
-                    <h4 className="text-sm sm:text-base font-bold text-white">{session.title}</h4>
-                  </div>
-                  <p className="text-xs text-slate-400">{session.propertyAddress}</p>
-                  <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 pt-1">
-                    <span>زمان: {session.scheduledDate} ساعت {session.scheduledTime}</span>
-                    <span>خریدار: <strong className="text-white">{session.buyerName}</strong></span>
-                    <span>مالک: <strong className="text-white">{session.sellerName}</strong></span>
-                    <span>مشاور پرونده: <strong className="text-purple-300">{session.hostAgentName}</strong></span>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  className="px-5 py-2.5 rounded-xl bg-gradient-to-l from-purple-500 to-indigo-600 hover:from-purple-400 text-white font-bold text-xs shrink-0 shadow-md shadow-purple-500/20 transition-all hover:scale-105 flex items-center gap-2"
+          {neshasstSessions.length === 0 ? (
+            <div className="p-12 rounded-3xl bg-slate-900/40 border border-slate-800 text-center space-y-3">
+              <Calendar className="w-10 h-10 text-slate-600 mx-auto" />
+              <p className="text-sm font-bold text-slate-300">در حال حاضر هیچ جلسه نشست فعالی برای این دپارتمان ثبت نشده است.</p>
+              <p className="text-xs text-slate-500">جلسات هماهنگ‌شده میان خریداران، مالکان و مشاوران در این بخش پایش می‌شوند.</p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {neshasstSessions.map(session => (
+                <div
+                  key={session.id}
+                  className="p-5 sm:p-6 rounded-3xl bg-slate-900/60 border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-5 hover:border-purple-500/40 transition-all"
                 >
-                  <ShieldCheck className="w-4 h-4" />
-                  <span>ورود به عنوان ناظر ارشد حقوقی</span>
-                </button>
-              </div>
-            ))}
-          </div>
+                  <div className="space-y-2 flex-1">
+                    <div className="flex items-center gap-2.5">
+                      <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40">
+                        {session.status === "live" ? "در حال مذاکره رسمی" : "هماهنگ‌شده"}
+                      </span>
+                      <h4 className="text-sm sm:text-base font-bold text-white">{session.title}</h4>
+                    </div>
+                    <p className="text-xs text-slate-400">{session.propertyAddress}</p>
+                    <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 pt-1">
+                      <span>زمان: {session.scheduledDate} ساعت {session.scheduledTime}</span>
+                      <span>خریدار: <strong className="text-white">{session.buyerName || "محرمانه"}</strong></span>
+                      <span>مالک: <strong className="text-white">{session.sellerName || "محرمانه"}</strong></span>
+                      <span>مشاور پرونده: <strong className="text-purple-300">{session.hostAgentName}</strong></span>
+                    </div>
+                  </div>
+
+                  <Link
+                    href={`/neshasst?sessionId=${session.id}`}
+                    className="px-5 py-2.5 rounded-xl bg-gradient-to-l from-purple-500 to-indigo-600 hover:from-purple-400 text-white font-bold text-xs shrink-0 shadow-md shadow-purple-500/20 transition-all hover:scale-105 flex items-center gap-2"
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>ورود به عنوان ناظر ارشد حقوقی</span>
+                  </Link>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -637,47 +1292,71 @@ export default function AgencyDashboardView() {
             </span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-5 rounded-3xl bg-slate-900/60 border border-slate-800 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="px-2.5 py-0.5 rounded-lg text-xs font-bold bg-amber-500/10 text-amber-400 border border-amber-500/30">
-                  تهاتر ملک با خودرو خارجی
-                </span>
-                <span className="text-[11px] text-slate-500">در حال ارزیابی کارشناسی</span>
-              </div>
-              <h4 className="text-sm font-bold text-white">آپارتمان ۲۴۰ متری سعادت‌آباد علامه</h4>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                طرف اول: آپارتمان شخصی به ارزش ۲۸ میلیارد تومان • طرف دوم: خودرو پورشه ماکان مدل ۲۰۱۷ + ۱۳ میلیارد نقدینگی.
-              </p>
-              <div className="pt-2 flex justify-between items-center text-xs border-t border-slate-800 text-slate-400">
-                <span>مشاور مسئول: مهندس فرهمند</span>
-                <span className="text-emerald-400 font-bold">جلسه نشست: فردا ساعت ۱۸</span>
-              </div>
+          {barterAndJvProperties.length === 0 ? (
+            <div className="p-12 rounded-3xl bg-slate-900/40 border border-slate-800 text-center space-y-3">
+              <ArrowRightLeft className="w-10 h-10 text-slate-600 mx-auto" />
+              <p className="text-sm font-bold text-slate-300">هیچ فایل تهاتر یا مشارکت در ساختی در این دپارتمان ثبت نشده است.</p>
+              <p className="text-xs text-slate-500">هنگام ثبت فایل‌های جدید می‌توانید گزینه‌های تهاتر و مشارکت در ساخت را فعال نمایید.</p>
             </div>
-
-            <div className="p-5 rounded-3xl bg-slate-900/60 border border-slate-800 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="px-2.5 py-0.5 rounded-lg text-xs font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-                  مشارکت در ساخت ۶۰/۴۰
-                </span>
-                <span className="text-[11px] text-slate-500">تأیید پروانه و دستور نقشه</span>
-              </div>
-              <h4 className="text-sm font-bold text-white">ملک ۶۰۰ متری کلنگی بر ۲۰ سعادت‌آباد</h4>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                مالک: ۳ نفر وراث با سند تک‌برگ • سازنده: شرکت سازه‌گستر نوین با تعهد ۱۶ میلیارد بلاعوض اسکان و تحویل ۲۴ ماهه.
-              </p>
-              <div className="pt-2 flex justify-between items-center text-xs border-t border-slate-800 text-slate-400">
-                <span>ناظر قرارداد: سرپرست دپارتمان</span>
-                <span className="text-purple-400 font-bold">پیش‌نویس قرارداد آماده شد</span>
-              </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {barterAndJvProperties.map(prop => (
+                <div key={prop.id} className="p-5 rounded-3xl bg-slate-900/60 border border-slate-800 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="px-2.5 py-0.5 rounded-lg text-xs font-bold bg-amber-500/10 text-amber-400 border border-amber-500/30">
+                      {prop.isBarter ? "تهاتر ملک" : "مشارکت در ساخت"}
+                    </span>
+                    <span className="text-[11px] text-slate-500">{prop.district}</span>
+                  </div>
+                  <h4 className="text-sm font-bold text-white">{prop.title}</h4>
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    نشانی: {prop.address} • متراژ: {prop.meters} متر مربع
+                  </p>
+                  <div className="pt-2 flex justify-between items-center text-xs border-t border-slate-800 text-slate-400">
+                    <span>مشاور مسئول: {prop.agentName || "دپارتمان مرکزی"}</span>
+                    <Link
+                      href={`/property/${prop.id}`}
+                      className="text-purple-400 font-bold hover:underline"
+                    >
+                      مشاهده جزئیات پرونده
+                    </Link>
+                  </div>
+                </div>
+              ))}
             </div>
-          </div>
+          )}
         </div>
       )}
 
       {/* TAB 5: Legal & Administrative Settings */}
       {activeTab === "legal_settings" && (
         <div className="max-w-2xl space-y-6">
+          {/* Verification Status Card */}
+          <div className={`p-5 rounded-3xl border ${
+            agency?.isVerified
+              ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+              : "bg-amber-500/10 border-amber-500/30 text-amber-300"
+          } space-y-2`}>
+            <div className="flex items-center gap-2 font-bold text-sm">
+              {agency?.isVerified ? (
+                <>
+                  <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+                  <span>دپارتمان دارای پروانه کسب و نشان رسمی تأیید شده است</span>
+                </>
+              ) : (
+                <>
+                  <ShieldCheck className="w-5 h-5 text-amber-400" />
+                  <span>نشان تأیید رسمی: در انتظار بررسی و استعلام اتحادیه املاک</span>
+                </>
+              )}
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              {agency?.isVerified
+                ? "مدارک صنفی، پروانه کسب و نشانی دفتر مرکزی این دپارتمان توسط تیم نظارت حقوقی یک‌خونه احراز گردیده است."
+                : "به منظور حفظ امنیت معاملات ملکی، نشان تأیید رسمی پس از استعلام برخط شماره پروانه کسب توسط کارشناسان حقوقی سامانه فعال می‌گردد و از این بخش قابل تغییر دستی نیست."}
+            </p>
+          </div>
+
           <div className="rounded-3xl bg-slate-900/50 border border-slate-800 p-5 sm:p-7 space-y-6">
             <div>
               <h3 className="text-base font-bold text-white flex items-center gap-2">

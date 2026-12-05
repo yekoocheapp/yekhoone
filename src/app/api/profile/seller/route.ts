@@ -18,103 +18,46 @@ export async function GET() {
         data: {
           userId: user.id,
           sellerType: "owner",
-          nationalId: "۰۰۱۲۳۴۵۶۷۸",
-          nationalIdVerified: true,
-          deedVerified: true,
+          nationalId: user.contact.length === 10 ? user.contact : null,
+          nationalIdVerified: false,
+          deedVerified: false,
           propertyType: "آپارتمان مسکونی",
           district: "سعادت‌آباد",
-          isBarterAccepted: true,
-          barterTargetDescription: "تمایل به تهاتر آپارتمان با خودرو خارجی لوکس یا زمین ویلایی در کلاردشت و دماوند.",
-          builderResumeJson: JSON.stringify([
-            {
-              id: "res-1",
-              title: "مجتمع مسکونی نسترن سعادت‌آباد",
-              district: "سعادت‌آباد، علامه شمالی",
-              unitsCount: 10,
-              year: "۱۴۰۲",
-              style: "مدرن مینیمال",
-              image: "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=800&q=80"
-            },
-            {
-              id: "res-2",
-              title: "ویلای مدرن شهرک غرب",
-              district: "شهرک غرب، فاز ۱",
-              unitsCount: 1,
-              year: "۱۴۰۱",
-              style: "معماری سبز و استخر شیشه‌ای",
-              image: "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=800&q=80"
-            }
-          ])
+          isBarterAccepted: false,
+          barterTargetDescription: null,
+          builderResumeJson: null
         }
       });
     }
 
-    // Get properties registered by this owner
-    let ownedProperties = await prisma.property.findMany({
+    // Authentic owned properties strictly belonging to this authenticated user
+    const ownedProperties = await prisma.property.findMany({
       where: {
-        OR: [
-          { userId: user.id },
-          { agentPhone: user.contact }
-        ]
+        userId: user.id
       },
       include: {
         barterTerms: true,
         partnershipTerms: true
-      }
+      },
+      orderBy: { createdAt: "desc" }
     });
 
-    // If owner has no properties yet, provide real properties for a realistic showcase
-    if (ownedProperties.length === 0) {
-      ownedProperties = await prisma.property.findMany({
-        take: 3,
-        include: {
-          barterTerms: true,
-          partnershipTerms: true
-        }
-      });
-    }
+    // Inbound proposals: currently no separate proposal table exists in schema.
+    // Return empty array (never fabricate mock offers)
+    const inboundProposals: Array<Record<string, unknown>> = [];
 
-    // Inbound Proposals (Sample real-world exchange & JV offers for owner)
-    const inboundProposals = [
-      {
-        id: "prop-1",
-        type: "barter",
-        propertyTitle: ownedProperties[0]?.title || "آپارتمان نوساز علامه شمالی",
-        senderName: "مهندس کامران رستگار",
-        senderPhone: "۰۹۱۲۳۴۵۶۷۸۹",
-        offeredAssetCategory: "خودرو خارجی",
-        offeredAssetTitle: "لکسوس NX300 مدل ۲۰۱۸ فول عمان (بی‌رنگ)",
-        offeredAssetValuation: "۶,۵۰۰,۰۰۰,۰۰۰ تومان",
-        cashDelta: "پرداخت ۵,۵۰۰,۰۰۰,۰۰۰ تومان نقدینگی مابه‌التفاوت",
-        date: "امروز ساعت ۱۴:۳۰",
-        status: "pending"
-      },
-      {
-        id: "prop-2",
-        type: "partnership",
-        propertyTitle: "ملک ۶۰۰ متری کلنگی سعادت‌آباد",
-        senderName: "شرکت ساختمانی سازه‌گستر نوین (گرید ۱)",
-        senderPhone: "۰۹۱۲۸۸۸۹۹۰۰",
-        offeredAssetCategory: "مشارکت در ساخت",
-        offeredAssetTitle: "سهم ۶۰٪ مالک به ۴۰٪ سازنده + ۱۶ میلیارد بلاعوض",
-        offeredAssetValuation: "تضمین بانکی حسن انجام کار",
-        cashDelta: "تامین ۱۰۰٪ هزینه ساخت و جواز",
-        date: "دیروز",
-        status: "pending"
-      }
-    ];
-
-    // Upcoming Neshasst sessions
+    // Upcoming Neshasst sessions strictly where this user is seller or property owner
     const neshasstSessions = await prisma.neshasstSession.findMany({
       where: {
         OR: [
-          { sellerPhone: user.contact },
-          { sellerName: user.fullName }
+          { sellerId: user.id },
+          { property: { userId: user.id } }
         ]
       },
       include: {
         property: true
-      }
+      },
+      orderBy: { scheduledDate: "asc" }
     });
 
     return NextResponse.json({
@@ -127,14 +70,15 @@ export async function GET() {
         contact: user.contact,
         email: user.email,
         phone: user.phone,
-        role: user.role
+        role: user.role,
+        isVerified: user.isVerified
       },
       sellerProfile,
       ownedProperties,
       inboundProposals,
       neshasstSessions
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("GET /api/profile/seller error:", error);
     return NextResponse.json({ error: "خطا در بارگذاری اطلاعات مالک و سازنده" }, { status: 500 });
   }
@@ -154,8 +98,6 @@ export async function PUT(request: Request) {
       sellerType,
       companyName,
       nationalId,
-      nationalIdVerified,
-      deedVerified,
       propertyType,
       district,
       isBarterAccepted,
@@ -163,44 +105,65 @@ export async function PUT(request: Request) {
       builderResumeJson
     } = body;
 
-    // Optional user name update
-    if (firstName && lastName) {
+    // Optional user name update with validation
+    const trimmedFirst = typeof firstName === "string" ? firstName.trim() : undefined;
+    const trimmedLast = typeof lastName === "string" ? lastName.trim() : undefined;
+
+    if (trimmedFirst !== undefined || trimmedLast !== undefined) {
+      const newFirst = trimmedFirst !== undefined ? trimmedFirst : user.firstName;
+      const newLast = trimmedLast !== undefined ? trimmedLast : user.lastName;
+
+      if (!newFirst || newFirst.length < 2) {
+        return NextResponse.json({ error: "نام باید حداقل شامل ۲ کاراکتر باشد." }, { status: 400 });
+      }
+      if (!newLast || newLast.length < 2) {
+        return NextResponse.json({ error: "نام خانوادگی باید حداقل شامل ۲ کاراکتر باشد." }, { status: 400 });
+      }
+
       await prisma.user.update({
         where: { id: user.id },
         data: {
-          firstName: firstName.trim(),
-          lastName: lastName.trim(),
-          fullName: `${firstName.trim()} ${lastName.trim()}`
+          firstName: newFirst,
+          lastName: newLast,
+          fullName: `${newFirst} ${newLast}`
         }
       });
     }
 
+    // Security check: nationalIdVerified and deedVerified are strictly excluded from client updates.
+    // They can only be altered by authenticated administrative verification workflows.
     const updated = await prisma.sellerProfile.upsert({
       where: { userId: user.id },
       create: {
         userId: user.id,
-        sellerType: sellerType || "owner",
-        companyName: companyName || null,
-        nationalId: nationalId || null,
-        nationalIdVerified: nationalIdVerified !== undefined ? nationalIdVerified : false,
-        deedVerified: deedVerified !== undefined ? deedVerified : false,
-        propertyType: propertyType || null,
-        district: district || null,
-        isBarterAccepted: isBarterAccepted !== undefined ? isBarterAccepted : false,
-        barterTargetDescription: barterTargetDescription || null,
-        builderResumeJson: Array.isArray(builderResumeJson) ? JSON.stringify(builderResumeJson) : builderResumeJson || null
+        sellerType: sellerType === "builder" ? "builder" : "owner",
+        companyName: companyName ? String(companyName).trim() : null,
+        nationalId: nationalId ? String(nationalId).trim() : null,
+        nationalIdVerified: false,
+        deedVerified: false,
+        propertyType: propertyType ? String(propertyType).trim() : null,
+        district: district ? String(district).trim() : null,
+        isBarterAccepted: Boolean(isBarterAccepted),
+        barterTargetDescription: barterTargetDescription ? String(barterTargetDescription).trim() : null,
+        builderResumeJson: Array.isArray(builderResumeJson)
+          ? JSON.stringify(builderResumeJson)
+          : typeof builderResumeJson === "string"
+          ? builderResumeJson
+          : null
       },
       update: {
-        sellerType: sellerType !== undefined ? sellerType : undefined,
-        companyName: companyName !== undefined ? companyName : undefined,
-        nationalId: nationalId !== undefined ? nationalId : undefined,
-        nationalIdVerified: nationalIdVerified !== undefined ? nationalIdVerified : undefined,
-        deedVerified: deedVerified !== undefined ? deedVerified : undefined,
-        propertyType: propertyType !== undefined ? propertyType : undefined,
-        district: district !== undefined ? district : undefined,
-        isBarterAccepted: isBarterAccepted !== undefined ? isBarterAccepted : undefined,
-        barterTargetDescription: barterTargetDescription !== undefined ? barterTargetDescription : undefined,
-        builderResumeJson: builderResumeJson !== undefined ? (Array.isArray(builderResumeJson) ? JSON.stringify(builderResumeJson) : builderResumeJson) : undefined
+        sellerType: sellerType !== undefined ? (sellerType === "builder" ? "builder" : "owner") : undefined,
+        companyName: companyName !== undefined ? (companyName ? String(companyName).trim() : null) : undefined,
+        nationalId: nationalId !== undefined ? (nationalId ? String(nationalId).trim() : null) : undefined,
+        propertyType: propertyType !== undefined ? (propertyType ? String(propertyType).trim() : null) : undefined,
+        district: district !== undefined ? (district ? String(district).trim() : null) : undefined,
+        isBarterAccepted: isBarterAccepted !== undefined ? Boolean(isBarterAccepted) : undefined,
+        barterTargetDescription: barterTargetDescription !== undefined ? (barterTargetDescription ? String(barterTargetDescription).trim() : null) : undefined,
+        builderResumeJson: builderResumeJson !== undefined
+          ? Array.isArray(builderResumeJson)
+            ? JSON.stringify(builderResumeJson)
+            : builderResumeJson
+          : undefined
       }
     });
 
@@ -209,7 +172,7 @@ export async function PUT(request: Request) {
       message: "مشخصات مالک و سازنده با موفقیت ذخیره شد.",
       sellerProfile: updated
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("PUT /api/profile/seller error:", error);
     return NextResponse.json({ error: "خطا در به‌روزرسانی اطلاعات مالک" }, { status: 500 });
   }

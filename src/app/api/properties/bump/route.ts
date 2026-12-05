@@ -12,15 +12,44 @@ export async function POST(request: Request) {
     const body = await request.json();
     const { propertyId } = body;
 
-    if (!propertyId) {
-      return NextResponse.json({ error: "شناسه ملک الزامی است." }, { status: 400 });
+    const parsedId = Number(propertyId);
+    if (!propertyId || isNaN(parsedId) || parsedId <= 0) {
+      return NextResponse.json({ error: "شناسه ملک الزامی و معتبر است." }, { status: 400 });
+    }
+
+    const property = await prisma.property.findUnique({
+      where: { id: parsedId }
+    });
+
+    if (!property) {
+      return NextResponse.json({ error: "فایل ملکی مورد نظر یافت نشد." }, { status: 404 });
+    }
+
+    // Authorization check: User must be the owner, an assigned agent, the agency manager, or an admin
+    const isOwner = Boolean(property.userId && property.userId === user.id);
+    const isAssignedAgent = Boolean(
+      user.role === "agent" &&
+      (property.userId === user.id ||
+       (user.phone && property.agentPhone === user.phone) ||
+       (user.contact && property.agentPhone === user.contact))
+    );
+    const isAgencyManager = Boolean(
+      user.role === "agency" && user.agencyId && property.agencyId === user.agencyId
+    );
+    const isAdmin = user.role === "admin";
+
+    if (!isOwner && !isAssignedAgent && !isAgencyManager && !isAdmin) {
+      return NextResponse.json(
+        { error: "شما تنها مجاز به نردبان کردن فایل‌های ملکی اختصاصی خود یا دپارتمان تابعه هستید." },
+        { status: 403 }
+      );
     }
 
     const updated = await prisma.property.update({
-      where: { id: Number(propertyId) },
+      where: { id: parsedId },
       data: {
-        lastAlgorithmicBump: "همین الان (به‌روزرسانی اختصاصی مشاور)",
-        nextAlgorithmicBump: "۴ ساعت دیگر"
+        lastAlgorithmicBump: "لحظاتی پیش",
+        nextAlgorithmicBump: "۶ ساعت دیگر"
       }
     });
 
@@ -29,7 +58,7 @@ export async function POST(request: Request) {
       message: `ملک «${updated.title}» با موفقیت نردبان شد و در صدر نتایج قرار گرفت.`,
       property: updated
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Bump error:", error);
     return NextResponse.json({ error: "خطا در نردبان ملک" }, { status: 500 });
   }

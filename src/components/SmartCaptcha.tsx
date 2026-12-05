@@ -7,6 +7,7 @@ interface SmartCaptchaProps {
   onVerify: (isValid: boolean) => void;
   className?: string;
   hasError?: boolean;
+  hideLabel?: boolean;
 }
 
 // Pool of unambiguous characters (excluding O, 0, I, 1, l to avoid confusion)
@@ -25,7 +26,8 @@ function normalizePersianInput(str: string): string {
 export default function SmartCaptcha({
   onVerify,
   className = "",
-  hasError = false
+  hasError = false,
+  hideLabel = false
 }: SmartCaptchaProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [captchaText, setCaptchaText] = useState<string>("");
@@ -191,41 +193,43 @@ export default function SmartCaptcha({
   };
 
   return (
-    <div className={`space-y-2 ${className}`}>
-      <div className="flex items-center justify-between text-xs">
-        <label className="font-bold text-slate-300 flex items-center gap-1.5">
-          <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
-          <span>کد امنیتی هوشمند (ضد ربات)</span>
-          <span className="text-red-400">*</span>
-        </label>
-        <span className="text-[10px] text-slate-400 font-medium">حساس به بزرگ/کوچک نیست</span>
-      </div>
+    <div className={`space-y-1.5 ${className}`}>
+      {!hideLabel && (
+        <div className="flex items-center justify-between text-xs sm:text-sm">
+          <label className="font-bold text-slate-300 flex items-center gap-1.5">
+            <ShieldCheck className="w-4 h-4 text-amber-400" />
+            <span>کد امنیتی هوشمند (ضد ربات)</span>
+            <span className="text-red-400">*</span>
+          </label>
+          <span className="text-xs text-slate-400 font-medium">حساس به بزرگ/کوچک نیست</span>
+        </div>
+      )}
 
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+      <div className="flex flex-row items-center gap-2.5">
         {/* Dynamic Canvas Box with Control Buttons beside it */}
-        <div className="flex items-center gap-1.5 p-1 rounded-2xl border border-slate-700 bg-slate-950 shrink-0 shadow-inner">
+        <div className="flex items-center gap-2 p-1.5 rounded-2xl border border-slate-700/80 bg-slate-950 shrink-0 shadow-inner">
           <canvas
             ref={canvasRef}
-            width={160}
-            height={44}
+            width={150}
+            height={40}
             className="rounded-xl select-none block bg-slate-950"
             title="کد امنیتی ضد ربات"
           />
 
           {/* Action buttons (Cleanly adjacent, NEVER overlaying the canvas) */}
-          <div className="flex flex-col gap-1 pr-1 border-r border-slate-800">
+          <div className="flex flex-col gap-1 pr-1.5 border-r border-slate-800">
             <button
               type="button"
               onClick={refreshCaptcha}
-              className="p-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800/80 text-slate-400 hover:text-amber-400 transition-colors"
-              title="تغییر و بازتولید کد امنیتی"
+              className="p-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-amber-400 transition-colors"
+              title="تغییر کد امنیتی"
             >
               <RotateCw className={`w-3.5 h-3.5 ${isRotating ? "animate-spin" : ""}`} />
             </button>
             <button
               type="button"
               onClick={playAudio}
-              className="p-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800/80 text-slate-400 hover:text-sky-400 transition-colors"
+              className="p-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-sky-400 transition-colors"
               title="پخش صوتی کد"
             >
               <Volume2 className="w-3.5 h-3.5" />
@@ -244,7 +248,7 @@ export default function SmartCaptcha({
             value={userInput}
             onChange={handleInputChange}
             placeholder="کد ۵ رقمی..."
-            className={`w-full bg-slate-950 border rounded-2xl px-3.5 py-2.5 text-base font-mono font-bold tracking-widest text-center text-white placeholder-slate-500 placeholder:text-xs placeholder:font-sans placeholder:font-normal focus:outline-none transition-all ${
+            className={`w-full bg-slate-950/70 border rounded-2xl px-3.5 py-2.5 text-base font-mono font-bold tracking-widest text-center text-white placeholder-slate-500 placeholder:text-xs placeholder:font-sans placeholder:font-normal focus:outline-none transition-all ${
               isVerified
                 ? "border-emerald-500/80 bg-emerald-950/20 text-emerald-300"
                 : hasError

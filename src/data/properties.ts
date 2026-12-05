@@ -867,5 +867,10 @@ export function getPropertyById(id: number): Property | undefined {
 }
 
 export function formatPersianNumber(num: number | string): string {
-  return new Intl.NumberFormat("fa-IR").format(Number(num));
+  if (num === undefined || num === null || num === "") return "۰";
+  const str = String(num).trim();
+  const cleaned = str.replace(/[,،]/g, "").trim();
+  const parsed = Number(cleaned);
+  if (isNaN(parsed)) return str;
+  return new Intl.NumberFormat("fa-IR").format(parsed);
 }

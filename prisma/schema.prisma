@@ -29,8 +29,13 @@ model User {
   agency        Agency?        @relation(fields: [agencyId], references: [id])
   agencyId      String?
 
-  properties Property[]
-  favorites  Favorite[]
+  properties    Property[]
+  favorites     Favorite[]
+  savedSearches SavedSearch[]
+  issuedInvitations   AgencyInvitation[]   @relation("IssuedInvitations")
+  acceptedInvitations AgencyInvitation[]   @relation("AcceptedInvitations")
+  reports             Report[]             @relation("UserReports")
+  roleUpgradeRequests RoleUpgradeRequest[]
 }
 
 model BuyerProfile {
@@ -45,8 +50,10 @@ model BuyerProfile {
   minMeters         Float?
   minBedrooms       Int?
   propertyTypes     String?  // JSON string array
+  demandItemsJson   String?  // JSON string array of { id, propertyType, quantity, minMeters, minBedrooms }
   amenities         String?  // JSON string array
   urgency           String?  // immediate, 1month, 3months, flexible
+  additionalNotes   String?  // توضیحات تکمیلی و شرایط اختصاصی متقاضی
   barterAssetsJson  String?  // JSON string array
   createdAt         DateTime @default(now())
   updatedAt         DateTime @default(now()) @updatedAt
@@ -111,6 +118,7 @@ model Agency {
   agents     AgentProfile[]
   users      User[]
   properties Property[]
+  invitations AgencyInvitation[]
 }
 
 model Property {
@@ -166,6 +174,9 @@ model Property {
   lastAlgorithmicBump String?
   nextAlgorithmicBump String?
   bumpIntervalHours   Int      @default(6)
+  moderationStatus    String   @default("approved") // approved, pending, rejected, suspended
+  moderationComment   String?
+  postKind            String   @default("property_listing") // property_listing, buyer_request
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
@@ -225,8 +236,99 @@ model NeshasstSession {
   hostAgencyName  String
   buyerName       String
   buyerPhone      String
+  buyerId         String?
   sellerName      String
   sellerPhone     String
+  sellerId        String?
   contractDraft   String?
   createdAt       DateTime @default(now())
+}
+
+model SavedSearch {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String
+  filtersJson String   // JSON string of filter parameters (dealType, propertyType, district, etc.)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId])
+}
+
+model AgencyInvitation {
+  id           String    @id @default(cuid())
+  agencyId     String
+  agency       Agency    @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  inviterId    String
+  inviter      User      @relation("IssuedInvitations", fields: [inviterId], references: [id], onDelete: Cascade)
+  inviteePhone String
+  token        String    @unique
+  status       String    @default("pending") // pending, accepted, rejected, revoked, expired
+  expiresAt    DateTime
+  acceptedAt   DateTime?
+  acceptedById String?
+  acceptedBy   User?     @relation("AcceptedInvitations", fields: [acceptedById], references: [id])
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([agencyId])
+  @@index([inviteePhone])
+  @@index([token])
+}
+
+model Report {
+  id             String    @id @default(cuid())
+  reporterId     String
+  reporter       User      @relation("UserReports", fields: [reporterId], references: [id], onDelete: Cascade)
+  targetType     String    // property, user, agency
+  targetId       String
+  reason         String    // fraud, incorrect_price, duplicate, inappropriate, other
+  description    String?
+  status         String    @default("pending") // pending, reviewing, resolved, dismissed
+  resolutionNote String?
+  resolvedBy     String?
+  resolvedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([reporterId])
+  @@index([targetType, targetId])
+  @@index([status])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String
+  actorName  String
+  actorRole  String
+  action     String   // USER_VERIFY_TOGGLE, AGENCY_VERIFY_TOGGLE, USER_ROLE_UPDATE, PROPERTY_MODERATE, REPORT_RESOLVE, PROPERTY_DELETE
+  targetType String   // User, Agency, Property, Report
+  targetId   String
+  details    String?  // JSON string of change details
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  @@index([actorId])
+  @@index([targetType, targetId])
+  @@index([createdAt])
+}
+
+model RoleUpgradeRequest {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  currentRole   String
+  requestedRole String   // agent, agency
+  nationalCode  String?
+  licenseCode   String?
+  agencyName    String?
+  notes         String?
+  status        String   @default("pending") // pending, approved, rejected
+  adminComment  String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([userId])
+  @@index([status])
 }

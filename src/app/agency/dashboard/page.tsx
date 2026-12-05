@@ -4,38 +4,58 @@ import React, { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useUser } from "@/context/UserContext";
-import { initialProperties, Property, formatPersianNumber } from "@/data/properties";
+import TehranDistrictSelect from "@/components/TehranDistrictSelect";
+import PropertyMediaUpload from "@/components/PropertyMediaUpload";
+import PersianPriceInput from "@/components/PersianPriceInput";
+import { Property, formatPersianNumber } from "@/data/properties";
 import {
-  ArrowRight,
   PlusCircle,
   Building2,
   TrendingUp,
   Eye,
   PhoneCall,
-  Flame,
   CheckCircle2,
   Trash2,
-  Edit3,
   ExternalLink,
-  Sparkles,
   ShieldCheck,
-  Zap,
-  Filter,
-  Check,
   X,
   RotateCw,
   Clock,
-  Cpu,
-  Info
+  Cpu
 } from "lucide-react";
 
 export default function AgencyDashboardPage() {
-  const { agencyProfile, agentProfile, currentRole } = useUser();
-  const [properties, setProperties] = useState<Property[]>(initialProperties);
+  const { agencyProfile } = useUser();
+  const [properties, setProperties] = useState<Property[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
   const [showAddModal, setShowAddModal] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<"all" | "active" | "deals">("all");
   const [notificationToast, setNotificationToast] = useState<string | null>(null);
   const [showAlgorithmModal, setShowAlgorithmModal] = useState<boolean>(false);
+
+  React.useEffect(() => {
+    let isMounted = true;
+    async function fetchListings() {
+      try {
+        setLoading(true);
+        const res = await fetch("/api/profile/agency");
+        if (res.ok) {
+          const data = await res.json();
+          if (isMounted && Array.isArray(data.agencyProperties)) {
+            setProperties(data.agencyProperties);
+          }
+        }
+      } catch {
+        // Fallback to empty on error
+      } finally {
+        if (isMounted) setLoading(false);
+      }
+    }
+    fetchListings();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   // New property form state
   const [newTitle, setNewTitle] = useState("");
@@ -47,69 +67,49 @@ export default function AgencyDashboardPage() {
   const [newDeposit, setNewDeposit] = useState("");
   const [newRent, setNewRent] = useState("");
   const [newTotalSale, setNewTotalSale] = useState("");
-  const [newHasTour, setNewHasTour] = useState<boolean>(true);
+  const [newHasTour, setNewHasTour] = useState<boolean>(false);
+  const [newImages, setNewImages] = useState<string[]>([]);
+  const [newVideoUrl, setNewVideoUrl] = useState<string>("");
+  const [newVirtualTourData, setNewVirtualTourData] = useState<string | null>(null);
 
-  const handleAddProperty = (e: React.FormEvent) => {
+  const handleAddProperty = async (e: React.FormEvent) => {
     e.preventDefault();
-    const created: Property = {
-      id: properties.length + 1,
-      title: newTitle || "آپارتمان نوساز",
-      slug: `property-${Date.now()}`,
-      district: newDistrict,
-      address: newAddress || `${newDistrict}، خیابان اصلی`,
-      type: newType,
-      propertyType: "آپارتمان مسکونی",
-      meters: Number(newMeters) || 100,
-      bedrooms: Number(newBedrooms) || 2,
-      floor: 2,
-      totalFloors: 5,
-      unitsPerFloor: 2,
-      age: 1,
-      orientation: "جنوبی",
-      hasParking: true,
-      hasElevator: true,
-      hasStorage: true,
-      hasBalcony: true,
-      coolingSystem: "اسپلیت",
-      heatingSystem: "پکیج",
-      flooring: "سنگ",
-      deedStatus: "سند تک‌برگ",
-      deposit: Number(newDeposit.replace(/,/g, "")) || 500000000,
-      rent: Number(newRent.replace(/,/g, "")) || 20000000,
-      totalPrice: Number(newTotalSale.replace(/,/g, "")) || 0,
-      agencyName: agencyProfile.name || "دفتر معاملات رسمی",
-      agencyPhone: agencyProfile.phone || "۰۲۱۲۲۰۰۰۰۰۰",
-      agentName: agentProfile.name || agencyProfile.managerName || "مشاور رسمی سامانه",
-      agentRole: "مشاور ارشد پرونده",
-      agentPhone: agentProfile.phone || agencyProfile.phone || "۰۹۱۲۰۰۰۰۰۰۰",
-      agentRating: 5.0,
-      agentDealsCount: 1,
-      isVerified: true,
-      hasVirtualTour: newHasTour,
-      videoUrl: newHasTour
-        ? "https://assets.mixkit.co/videos/preview/mixkit-modern-apartment-with-balcony-view-40742-large.mp4"
-        : undefined,
-      images: [
-        "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80"
-      ],
-      tags: ["نوساز", "فول امکانات", "تخلیه"],
-      description: "فایل اختصاصی ثبت شده توسط آژانس در سامانه یه خونه.",
-      coordinates: { lat: 35.78, lng: 51.37 },
-      createdAt: "لحظاتی پیش",
-      lastAlgorithmicBump: "لحظاتی پیش",
-      nextAlgorithmicBump: "۴ ساعت دیگر",
-      bumpIntervalHours: 4
-    };
-
-    setProperties([created, ...properties]);
-    setShowAddModal(false);
-    setNotificationToast(
-      newHasTour
-        ? "فایل جدید با تور مجازی ۳۶۰° و نردبان الگوریتمی با موفقیت ثبت شد!"
-        : "فایل با موفقیت ثبت شد و بلافاصله در چرخه نردبان الگوریتمی ۴ الی ۶ ساعته قرار گرفت!"
-    );
+    try {
+      const res = await fetch("/api/properties", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: newTitle || "آپارتمان نوساز",
+          district: newDistrict,
+          address: newAddress || `${newDistrict}، خیابان اصلی`,
+          type: newType,
+          propertyType: "آپارتمان مسکونی",
+          meters: Number(newMeters) || 100,
+          bedrooms: Number(newBedrooms) || 2,
+          totalPrice: newTotalSale.replace(/,/g, "") || undefined,
+          deposit: newDeposit.replace(/,/g, "") || undefined,
+          rent: newRent.replace(/,/g, "") || undefined,
+          images: newImages,
+          videoUrl: newVideoUrl.trim() || undefined,
+          videoTourUrl: newVideoUrl.trim() || undefined,
+          hasVirtualTour: newHasTour,
+          virtualTourData: newVirtualTourData
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.property) {
+        setProperties((prev) => [data.property, ...prev]);
+        setShowAddModal(false);
+        setNotificationToast("فایل ملکی جدید با موفقیت در پایگاه‌داده دپارتمان ثبت شد!");
+      } else {
+        setNotificationToast(data.error || "خطا در ثبت فایل ملکی");
+      }
+    } catch {
+      setNotificationToast("خطای شبکه در اتصال به سرور");
+    }
     setTimeout(() => setNotificationToast(null), 5000);
   };
+
 
   const handleDelete = (id: number) => {
     if (confirm("آیا از حذف این فایل مطمئن هستید؟")) {
@@ -320,13 +320,31 @@ export default function AgencyDashboardPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/80">
-                {properties.map((prop) => (
+                {properties.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-12 text-center text-slate-500">
+                      {loading ? "در حال دریافت فایل‌های دپارتمان..." : "هنوز فایل ملکی فعالی در این دپارتمان ثبت نشده است."}
+                    </td>
+                  </tr>
+                ) : (
+                  properties.map((prop) => (
                   <tr key={prop.id} className="hover:bg-slate-800/40 transition-colors">
                     {/* Property info */}
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-3">
                         <div className="relative w-14 h-12 rounded-xl overflow-hidden bg-slate-950 shrink-0">
-                          <Image src={prop.images[0]} alt={prop.title} fill className="object-cover" />
+                          <Image
+                            src={
+                              (Array.isArray(prop.images) &&
+                                prop.images.find(
+                                  (img) => typeof img === "string" && img.trim().length > 0
+                                )) ||
+                              "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=400&q=80"
+                            }
+                            alt={prop.title}
+                            fill
+                            className="object-cover"
+                          />
                         </div>
                         <div>
                           <div className="flex items-center gap-1.5">
@@ -418,7 +436,7 @@ export default function AgencyDashboardPage() {
                       </div>
                     </td>
                   </tr>
-                ))}
+                )))}
               </tbody>
             </table>
           </div>
@@ -427,8 +445,9 @@ export default function AgencyDashboardPage() {
 
       {/* ==================== ADD PROPERTY MODAL ==================== */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 max-w-lg w-full relative shadow-2xl animate-in fade-in zoom-in-95 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm overflow-hidden">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-2xl w-full relative shadow-2xl animate-in fade-in zoom-in-95 max-h-[90vh] overflow-y-auto [direction:ltr] scrollbar-thin scrollbar-thumb-slate-700">
+            <div className="p-6 sm:p-8 [direction:rtl]">
             <button
               onClick={() => setShowAddModal(false)}
               className="absolute top-5 left-5 p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white"
@@ -454,36 +473,28 @@ export default function AgencyDashboardPage() {
                   type="text"
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
+                  onInvalid={(e) => {
+                    e.preventDefault();
+                    e.currentTarget.setCustomValidity("تکمیل این فیلد الزامی است");
+                  }}
+                  onInput={(e) => e.currentTarget.setCustomValidity("")}
                   placeholder="مثال: آپارتمان ۱۳۰ متری، ۲ خواب، علامه شمالی"
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-300 font-semibold mb-1">محله در تهران</label>
-                  <select
-                    value={newDistrict}
-                    onChange={(e) => setNewDistrict(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-white focus:outline-none focus:border-amber-500"
-                  >
-                    <option value="سعادت‌آباد">سعادت‌آباد</option>
-                    <option value="شهرک غرب">شهرک غرب</option>
-                    <option value="پونک">پونک</option>
-                    <option value="مرزداران">مرزداران</option>
-                    <option value="نیاوران">نیاوران</option>
-                    <option value="صادقیه">صادقیه</option>
-                    <option value="تهرانپارس">تهرانپارس</option>
-                    <option value="یوسف‌آباد">یوسف‌آباد</option>
-                  </select>
-                </div>
+              <div className="space-y-3">
+                <TehranDistrictSelect
+                  value={newDistrict}
+                  onChange={(dist) => setNewDistrict(dist)}
+                />
 
                 <div>
                   <label className="block text-slate-300 font-semibold mb-1">نوع معامله</label>
                   <select
                     value={newType}
                     onChange={(e) => setNewType(e.target.value as "rent" | "sale")}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-white focus:outline-none focus:border-amber-500"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-amber-500 font-semibold"
                   >
                     <option value="rent">رهن و اجاره</option>
                     <option value="sale">خرید و فروش</option>
@@ -497,10 +508,20 @@ export default function AgencyDashboardPage() {
                   <input
                     required
                     type="number"
+                    min="1"
                     value={newMeters}
                     onChange={(e) => setNewMeters(e.target.value)}
+                    onInvalid={(e) => {
+                      e.preventDefault();
+                      if (e.currentTarget.validity.valueMissing) {
+                        e.currentTarget.setCustomValidity("تکمیل این فیلد الزامی است");
+                      } else if (e.currentTarget.validity.rangeUnderflow) {
+                        e.currentTarget.setCustomValidity("متراژ باید حداقل ۱ متر باشد");
+                      }
+                    }}
+                    onInput={(e) => e.currentTarget.setCustomValidity("")}
                     placeholder="۱۲۰"
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-amber-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                   />
                 </div>
                 <div>
@@ -510,47 +531,41 @@ export default function AgencyDashboardPage() {
                     value={newBedrooms}
                     onChange={(e) => setNewBedrooms(e.target.value)}
                     placeholder="۲"
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-amber-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                   />
                 </div>
               </div>
 
+              {/* قیمت‌گذاری دوطرفه هوشمند (عددی + حروفی) */}
               {newType === "rent" ? (
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-slate-300 font-semibold mb-1">ودیعه (تومان)</label>
-                    <input
-                      required
-                      type="text"
-                      value={newDeposit}
-                      onChange={(e) => setNewDeposit(e.target.value)}
-                      placeholder="۶۰۰,۰۰۰,۰۰۰"
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-slate-300 font-semibold mb-1">اجاره ماهانه (تومان)</label>
-                    <input
-                      type="text"
-                      value={newRent}
-                      onChange={(e) => setNewRent(e.target.value)}
-                      placeholder="۳۰,۰۰۰,۰۰۰"
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div>
-                  <label className="block text-slate-300 font-semibold mb-1">قیمت کل فروش (تومان)</label>
-                  <input
+                <div className="space-y-3">
+                  <PersianPriceInput
+                    label="ودیعه / رهن"
+                    subLabel="قرض‌الحسنه"
                     required
-                    type="text"
-                    value={newTotalSale}
-                    onChange={(e) => setNewTotalSale(e.target.value)}
-                    placeholder="۱۲,۰۰۰,۰۰۰,۰۰۰"
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
+                    placeholder="۶۰۰,۰۰۰,۰۰۰"
+                    wordsPlaceholder="مثال: ششصد میلیون تومان یا توافقی"
+                    value={newDeposit}
+                    onChange={(val) => setNewDeposit(val)}
+                  />
+                  <PersianPriceInput
+                    label="اجاره ماهیانه"
+                    required
+                    placeholder="۳۰,۰۰۰,۰۰۰"
+                    wordsPlaceholder="مثال: سی میلیون تومان یا توافقی"
+                    value={newRent}
+                    onChange={(val) => setNewRent(val)}
                   />
                 </div>
+              ) : (
+                <PersianPriceInput
+                  label="قیمت کل اعلامی فروش"
+                  required
+                  placeholder="۱۲,۰۰۰,۰۰۰,۰۰۰"
+                  wordsPlaceholder="مثال: دوازده میلیارد تومان یا توافقی"
+                  value={newTotalSale}
+                  onChange={(val) => setNewTotalSale(val)}
+                />
               )}
 
               <div>
@@ -564,24 +579,17 @@ export default function AgencyDashboardPage() {
                 />
               </div>
 
-              {/* Virtual Tour Toggle Option */}
-              <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
-                    <Eye className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <span className="font-bold text-white block text-xs">فعال‌سازی تور مجازی ۳۶۰° و ویدیو تور</span>
-                    <span className="text-[11px] text-slate-400">امکان بازدید ۳ بعدی در سالن، آشپزخانه و خواب‌ها برای مشتریان</span>
-                  </div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={newHasTour}
-                  onChange={(e) => setNewHasTour(e.target.checked)}
-                  className="w-4 h-4 accent-amber-500 rounded cursor-pointer"
-                />
-              </div>
+              {/* رسانه‌ها: تصاویر اختصاصی با انتخاب کاور، ویدیو تور و تور ۳۶۰ */}
+              <PropertyMediaUpload
+                images={newImages}
+                onChangeImages={setNewImages}
+                videoUrl={newVideoUrl}
+                onChangeVideoUrl={setNewVideoUrl}
+                hasVirtualTour={newHasTour}
+                onChangeHasVirtualTour={setNewHasTour}
+                virtualTourData={newVirtualTourData}
+                onChangeVirtualTourData={setNewVirtualTourData}
+              />
 
               {/* Algorithmic Bumping Callout */}
               <div className="p-3.5 rounded-2xl bg-indigo-950/40 border border-indigo-500/30 flex items-start gap-2.5">
@@ -601,6 +609,7 @@ export default function AgencyDashboardPage() {
                 ثبت و انتشار در سامانه «یه خونه»
               </button>
             </form>
+            </div>
           </div>
         </div>
       )}

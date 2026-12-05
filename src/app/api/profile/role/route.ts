@@ -2,6 +2,29 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 
+export async function GET() {
+  try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json({ error: "لطفاً ابتدا وارد حساب کاربری خود شوید." }, { status: 401 });
+    }
+
+    const latestRequest = await prisma.roleUpgradeRequest.findFirst({
+      where: { userId: user.id },
+      orderBy: { createdAt: "desc" }
+    });
+
+    return NextResponse.json({
+      success: true,
+      currentRole: user.role,
+      latestUpgradeRequest: latestRequest
+    });
+  } catch (error: unknown) {
+    console.error("GET /api/profile/role error:", error);
+    return NextResponse.json({ error: "خطا در دریافت وضعیت رسته کاربری" }, { status: 500 });
+  }
+}
+
 export async function PUT(request: Request) {
   try {
     const user = await getCurrentUser();
@@ -10,13 +33,91 @@ export async function PUT(request: Request) {
     }
 
     const body = await request.json();
-    const { role } = body;
+    const { role, nationalCode, licenseCode, agencyName, notes } = body;
 
     if (!role || !["buyer", "seller", "agent", "agency"].includes(role)) {
       return NextResponse.json({ error: "نقش نامعتبر است." }, { status: 400 });
     }
 
-    // Update user role
+    if (role === user.role) {
+      return NextResponse.json({
+        success: true,
+        message: "رسته کاربری شما هم‌اکنون روی این نقش تنظیم شده است.",
+        role
+      });
+    }
+
+    // Controlled Upgrade Gate:
+    // Regular users (buyer / seller) CANNOT freely self-promote to professional roles (agent / agency).
+    // They must submit a verification request that awaits admin approval.
+    const isProfessionalRole = role === "agent" || role === "agency";
+    const requiresAdminApproval = isProfessionalRole && user.role !== "admin";
+
+    if (requiresAdminApproval) {
+      const trimmedNational = typeof nationalCode === "string" ? nationalCode.trim() : "";
+      const trimmedLicense = typeof licenseCode === "string" ? licenseCode.trim() : "";
+      const trimmedAgency = typeof agencyName === "string" ? agencyName.trim() : "";
+      const trimmedNotes = typeof notes === "string" ? notes.trim() : "";
+
+      if (trimmedNational.length < 10) {
+        return NextResponse.json(
+          { error: "برای درخواست ارتقا به نقش حرفه‌ای، وارد کردن کد ملی ۱۰ رقمی الزامی است." },
+          { status: 400 }
+        );
+      }
+
+      if (role === "agency" && trimmedAgency.length < 2) {
+        return NextResponse.json(
+          { error: "برای درخواست رسته آژانس املاک، وارد کردن نام دپارتمان یا دفتر املاک الزامی است." },
+          { status: 400 }
+        );
+      }
+
+      // Check if user already has a pending request
+      const existingPending = await prisma.roleUpgradeRequest.findFirst({
+        where: { userId: user.id, status: "pending" },
+        orderBy: { createdAt: "desc" }
+      });
+
+      let upgradeRequest;
+      if (existingPending) {
+        upgradeRequest = await prisma.roleUpgradeRequest.update({
+          where: { id: existingPending.id },
+          data: {
+            requestedRole: role,
+            nationalCode: trimmedNational,
+            licenseCode: trimmedLicense || null,
+            agencyName: trimmedAgency || null,
+            notes: trimmedNotes || null
+          }
+        });
+      } else {
+        upgradeRequest = await prisma.roleUpgradeRequest.create({
+          data: {
+            userId: user.id,
+            currentRole: user.role,
+            requestedRole: role,
+            nationalCode: trimmedNational,
+            licenseCode: trimmedLicense || null,
+            agencyName: trimmedAgency || null,
+            notes: trimmedNotes || null,
+            status: "pending"
+          }
+        });
+      }
+
+      return NextResponse.json({
+        success: true,
+        pendingApproval: true,
+        upgradeRequest,
+        role: user.role,
+        message: `درخواست ارتقای رسته به «${
+          role === "agent" ? "مشاور املاک" : "آژانس و دپارتمان املاک"
+        }» با موفقیت ثبت شد و پس از بررسی و تأیید مدیریت فعال خواهد شد.`
+      });
+    }
+
+    // Direct switch allowed for buyer <-> seller (or stepping down from professional roles)
     const updatedUser = await prisma.user.update({
       where: { id: user.id },
       data: { role },
@@ -28,17 +129,7 @@ export async function PUT(request: Request) {
       }
     });
 
-    // Ensure relevant sub-profile exists
-    if (role === "agent" && !updatedUser.agentProfile) {
-      await prisma.agentProfile.create({
-        data: {
-          userId: user.id,
-          specialtyDistrict: "کل تهران",
-          rating: 5.0,
-          dealsCount: 0
-        }
-      });
-    } else if (role === "seller" && !updatedUser.sellerProfile) {
+    if (role === "seller" && !updatedUser.sellerProfile) {
       await prisma.sellerProfile.create({
         data: {
           userId: user.id,
@@ -57,12 +148,13 @@ export async function PUT(request: Request) {
 
     return NextResponse.json({
       success: true,
+      pendingApproval: false,
       message: `نقش شما با موفقیت به «${
-        role === "agent" ? "مشاور املاک" : role === "seller" ? "مالک و سازنده" : role === "agency" ? "دپارتمان املاک" : "متقاضی مسکن"
+        role === "seller" ? "مالک و سازنده" : "متقاضی مسکن"
       }» تغییر یافت.`,
       role
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("PUT /api/profile/role error:", error);
     return NextResponse.json({ error: "خطا در تغییر نقش کاربری" }, { status: 500 });
   }

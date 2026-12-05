@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -42,32 +42,161 @@ import {
   Image as ImageIcon,
   Video,
   Eye,
+  AlertTriangle,
   Sparkles as SparklesIcon
 } from "lucide-react";
 import VirtualTourViewer from "@/components/VirtualTourViewer";
 import VideoTourPlayer from "@/components/VideoTourPlayer";
 import { TourRoom } from "@/data/properties";
+import { useUser } from "@/context/UserContext";
 
 export default function PropertyDetailPage() {
   const params = useParams();
   const router = useRouter();
-  const id = Number(params.id);
-  const property = getPropertyById(id) || initialProperties[0];
+  const id = Number(params?.id);
+
+  const [property, setProperty] = useState<Property | null>(() => getPropertyById(id) || null);
+  const [loading, setLoading] = useState<boolean>(!property);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const { isFavorite, toggleFavorite } = useUser();
 
   const [activeImageIndex, setActiveImageIndex] = useState<number>(0);
   const [phoneRevealed, setPhoneRevealed] = useState<boolean>(false);
-  const [saved, setSaved] = useState<boolean>(false);
   const [bookingModalOpen, setBookingModalOpen] = useState<boolean>(false);
   const [bookingSuccess, setBookingSuccess] = useState<boolean>(false);
-  const [mediaMode, setMediaMode] = useState<"photos" | "video" | "tour360">(
-    property.hasVirtualTour ? "tour360" : "photos"
-  );
+  const [mediaMode, setMediaMode] = useState<"photos" | "video" | "tour360">("photos");
+  const [customDeposit, setCustomDeposit] = useState<number>(0);
+
+  useEffect(() => {
+    let isMounted = true;
+    async function loadProperty() {
+      if (!id || isNaN(id)) {
+        setLoading(false);
+        setLoadError("شناسه فایل نامعتبر است.");
+        return;
+      }
+      try {
+        setLoading(true);
+        setLoadError(null);
+        const res = await fetch(`/api/properties/${id}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data.success && data.property && isMounted) {
+            const p = data.property;
+            setProperty(p);
+            if (p.hasVirtualTour) {
+              setMediaMode("tour360");
+            } else if (p.videoUrl) {
+              setMediaMode("video");
+            } else {
+              setMediaMode("photos");
+            }
+            const depNum = Number(String(p.deposit || 0).replace(/[,_\s]/g, "")) || 0;
+            setCustomDeposit(depNum / 1000000);
+            return;
+          }
+        }
+      } catch (err) {
+        console.error("Error fetching property detail:", err);
+      } finally {
+        if (isMounted) setLoading(false);
+      }
+
+      if (isMounted) {
+        const fallbackProp = getPropertyById(id);
+        if (fallbackProp) {
+          setProperty(fallbackProp);
+          const depNum = Number(String(fallbackProp.deposit || 0).replace(/[,_\s]/g, "")) || 0;
+          setCustomDeposit(depNum / 1000000);
+        } else {
+          setLoadError("فایل ملکی مورد نظر یافت نشد یا از سامانه حذف شده است.");
+        }
+      }
+    }
+
+    loadProperty();
+    return () => { isMounted = false; };
+  }, [id]);
+
+  if (loading && !property) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center font-sans">
+        <div className="text-center space-y-4">
+          <div className="w-12 h-12 border-4 border-amber-500 border-t-transparent rounded-full animate-spin mx-auto" />
+          <p className="text-sm font-bold text-slate-400">در حال دریافت مشخصات فایل ملکی...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!property) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center font-sans p-4">
+        <div className="max-w-md w-full p-8 rounded-3xl bg-slate-900 border border-slate-800 text-center space-y-5">
+          <div className="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 mx-auto">
+            <Building2 className="w-8 h-8" />
+          </div>
+          <h2 className="text-lg font-black text-white">فایل ملکی مورد نظر یافت نشد</h2>
+          <p className="text-xs text-slate-400 leading-relaxed">
+            {loadError || "ممکن است این فایل حذف شده باشد یا شناسه وارد شده نامعتبر باشد."}
+          </p>
+          <Link
+            href="/"
+            className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition-all shadow-lg shadow-amber-500/20"
+          >
+            <span>بازگشت به صفحه اصلی املاک</span>
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const FALLBACK_PROPERTY_IMAGE =
+    "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80";
+
+  const isBuyerDemand =
+    property.agentRole === "متقاضی" ||
+    property.agencyName === "درخواست متقاضی" ||
+    (Array.isArray(property.tags) && property.tags.includes("درخواست متقاضی"));
+
+  const rawImages: unknown[] = Array.isArray(property.images)
+    ? property.images
+    : typeof property.images === "string"
+    ? (() => {
+        try {
+          const parsed = JSON.parse(property.images);
+          return Array.isArray(parsed) ? parsed : [property.images];
+        } catch {
+          return [property.images];
+        }
+      })()
+    : [];
+
+  const cleanImages = rawImages
+    .map((img) => (typeof img === "string" ? img.trim() : ""))
+    .filter((img): img is string => img.length > 0);
+
+  const propertyImages: string[] = isBuyerDemand
+    ? ["/buyer-request-search.jpg"]
+    : cleanImages.length > 0
+    ? cleanImages
+    : [FALLBACK_PROPERTY_IMAGE];
+
+  const safeDeposit = Number(String(property.deposit || 0).replace(/[,_\s]/g, "")) || 0;
+  const safeRent = Number(String(property.rent || 0).replace(/[,_\s]/g, "")) || 0;
+  const baseTotalRahnMillions = safeDeposit / 1000000 + (safeRent / 1000000) / 0.03;
+  const calculatedRentMillions = Math.max(0, (baseTotalRahnMillions - customDeposit) * 0.03);
+
+  const parsedTotal = Number(String(property.totalPrice || "").replace(/[,_\s]/g, ""));
+  const displayPricePerMeter =
+    property.pricePerMeter ||
+    (parsedTotal && property.meters ? Math.round(parsedTotal / property.meters) : null);
 
   const tourRooms: TourRoom[] = property.virtualTour?.rooms || [
     {
       id: "living-room",
       name: "سالن پذیرایی و نشیمن",
-      panoramaUrl: "",
+      panoramaUrl: "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=2000&q=80",
       description: `${property.title} - سالن نورگیر اصلی`,
       hotspots: [
         {
@@ -108,17 +237,6 @@ export default function PropertyDetailPage() {
     }
   ];
 
-  // Property-specific conversion slider
-  const [customDeposit, setCustomDeposit] = useState<number>(
-    property.deposit / 1000000
-  );
-  const baseTotalRahnMillions =
-    property.deposit / 1000000 + (property.rent / 1000000) / 0.03;
-  const calculatedRentMillions = Math.max(
-    0,
-    (baseTotalRahnMillions - customDeposit) * 0.03
-  );
-
   const similarProperties = initialProperties.filter(
     (p) => p.id !== property.id && p.district === property.district
   );
@@ -155,13 +273,15 @@ export default function PropertyDetailPage() {
               <Share2 className="w-4 h-4" />
             </button>
             <button
-              onClick={() => setSaved(!saved)}
-              className={`p-2 rounded-xl bg-slate-900 border border-slate-800 transition-colors ${
-                saved ? "text-red-500 fill-red-500" : "text-slate-300 hover:text-red-400"
+              onClick={() => toggleFavorite(id)}
+              className={`p-2 rounded-xl bg-slate-900 border transition-all ${
+                isFavorite(id)
+                  ? "text-rose-500 fill-rose-500 border-rose-500/40 bg-rose-500/10 shadow-sm"
+                  : "border-slate-800 text-slate-300 hover:text-rose-400"
               }`}
-              title="نشان کردن ملک"
+              title={isFavorite(id) ? "حذف از نشان‌شده‌ها" : "نشان کردن ملک"}
             >
-              <Heart className={`w-4 h-4 ${saved ? "fill-red-500" : ""}`} />
+              <Heart className={`w-4 h-4 ${isFavorite(id) ? "fill-rose-500 text-rose-500" : ""}`} />
             </button>
           </div>
         </div>
@@ -227,7 +347,13 @@ export default function PropertyDetailPage() {
             </Link>
 
             <span className="text-slate-600 mr-2">•</span>
-            <span className="text-slate-500">{property.createdAt}</span>
+            <span className="text-slate-500">
+              {property.createdAt
+                ? (property.createdAt.includes("T")
+                    ? new Date(property.createdAt).toLocaleDateString("fa-IR")
+                    : property.createdAt)
+                : "به‌روزرسانی امروز"}
+            </span>
             {property.lastAlgorithmicBump && (
               <>
                 <span className="text-slate-600 mr-2">•</span>
@@ -257,7 +383,7 @@ export default function PropertyDetailPage() {
                   }`}
                 >
                   <ImageIcon className="w-4 h-4" />
-                  <span>تصاویر ({property.images.length})</span>
+                  <span>تصاویر ({propertyImages.length})</span>
                 </button>
 
                 {/* Mode 2: Video Walkthrough */}
@@ -314,7 +440,7 @@ export default function PropertyDetailPage() {
                 {/* Main Image */}
                 <div className="relative h-72 sm:h-96 md:h-[420px] w-full rounded-2xl overflow-hidden bg-slate-950">
                   <Image
-                    src={property.images[activeImageIndex]}
+                    src={propertyImages[activeImageIndex] || propertyImages[0]}
                     alt={property.title}
                     fill
                     className="object-cover"
@@ -322,12 +448,12 @@ export default function PropertyDetailPage() {
                   />
 
                   {/* Left/Right Navigation */}
-                  {property.images.length > 1 && (
+                  {propertyImages.length > 1 && (
                     <>
                       <button
                         onClick={() =>
                           setActiveImageIndex((prev) =>
-                            prev === 0 ? property.images.length - 1 : prev - 1
+                            prev === 0 ? propertyImages.length - 1 : prev - 1
                           )
                         }
                         className="absolute left-3 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-slate-950/70 hover:bg-slate-950 text-white backdrop-blur-md transition-all shadow-lg"
@@ -337,7 +463,7 @@ export default function PropertyDetailPage() {
                       <button
                         onClick={() =>
                           setActiveImageIndex((prev) =>
-                            prev === property.images.length - 1 ? 0 : prev + 1
+                            prev === propertyImages.length - 1 ? 0 : prev + 1
                           )
                         }
                         className="absolute right-3 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-slate-950/70 hover:bg-slate-950 text-white backdrop-blur-md transition-all shadow-lg"
@@ -349,14 +475,14 @@ export default function PropertyDetailPage() {
 
                   {/* Counter Pill */}
                   <div className="absolute bottom-4 left-4 px-3 py-1 rounded-full bg-slate-950/80 backdrop-blur-md text-white text-xs font-medium border border-white/10">
-                    {activeImageIndex + 1} از {property.images.length} تصویر
+                    {activeImageIndex + 1} از {propertyImages.length} تصویر
                   </div>
                 </div>
 
                 {/* Thumbnails Row */}
-                {property.images.length > 1 && (
+                {propertyImages.length > 1 && (
                   <div className="flex items-center gap-2 mt-3 overflow-x-auto pb-1">
-                    {property.images.map((img, idx) => (
+                    {propertyImages.map((img, idx) => (
                       <button
                         key={idx}
                         onClick={() => setActiveImageIndex(idx)}
@@ -384,10 +510,10 @@ export default function PropertyDetailPage() {
               <div className="animate-in fade-in duration-200">
                 <VideoTourPlayer
                   videoUrl={property.videoUrl}
-                  posterImage={property.images[0]}
+                  posterImage={propertyImages[0]}
                   propertyTitle={property.title}
-                  agentName={property.agentName}
-                  agentPhone={property.agentPhone}
+                  agentName={property.agentName || "مشاور فایل"}
+                  agentPhone={property.agentPhone || "09120000000"}
                   onBookVisit={() => setBookingModalOpen(true)}
                 />
               </div>
@@ -499,7 +625,7 @@ export default function PropertyDetailPage() {
                     <Compass className="w-4 h-4 text-amber-400" />
                     جهت جغرافیایی:
                   </span>
-                  <span className="font-bold text-white">{property.orientation}</span>
+                  <span className="font-bold text-white">{property.orientation || "شمالی / جنوبی"}</span>
                 </div>
 
                 <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950 border border-slate-800/80">
@@ -507,7 +633,7 @@ export default function PropertyDetailPage() {
                     <Wind className="w-4 h-4 text-cyan-400" />
                     سیستم سرمایشی:
                   </span>
-                  <span className="font-bold text-white">{property.coolingSystem}</span>
+                  <span className="font-bold text-white">{property.coolingSystem || "داکت اسپلیت اینورتر"}</span>
                 </div>
 
                 <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950 border border-slate-800/80">
@@ -515,7 +641,7 @@ export default function PropertyDetailPage() {
                     <Flame className="w-4 h-4 text-orange-400" />
                     سیستم گرمایشی:
                   </span>
-                  <span className="font-bold text-white">{property.heatingSystem}</span>
+                  <span className="font-bold text-white">{property.heatingSystem || "پکیج و رادیاتور"}</span>
                 </div>
 
                 <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950 border border-slate-800/80">
@@ -523,7 +649,7 @@ export default function PropertyDetailPage() {
                     <Layers className="w-4 h-4 text-amber-400" />
                     نوع کفپوش:
                   </span>
-                  <span className="font-bold text-white">{property.flooring}</span>
+                  <span className="font-bold text-white">{property.flooring || "سنگ ممتاز"}</span>
                 </div>
 
                 <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950 border border-slate-800/80">
@@ -531,7 +657,7 @@ export default function PropertyDetailPage() {
                     <FileCheck2 className="w-4 h-4 text-emerald-400" />
                     وضعیت سند:
                   </span>
-                  <span className="font-bold text-emerald-400">{property.deedStatus}</span>
+                  <span className="font-bold text-emerald-400">{property.deedStatus || "سند تک‌برگ شخصی"}</span>
                 </div>
               </div>
             </div>
@@ -698,15 +824,15 @@ export default function PropertyDetailPage() {
               <div className="space-y-4">
                 <div className="flex items-center gap-3">
                   <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 font-bold text-base shrink-0">
-                    {property.agentName.charAt(0)}
+                    {property.agentName?.charAt(0) || "م"}
                   </div>
                   <div className="flex-1">
                     <div className="flex items-center gap-1.5">
-                      <span className="font-bold text-white text-sm">{property.agentName}</span>
+                      <span className="font-bold text-white text-sm">{property.agentName || "مشاور فایل"}</span>
                       <CheckCircle2 className="w-4 h-4 text-emerald-400" />
                     </div>
-                    <p className="text-[11px] text-slate-400">{property.agentRole}</p>
-                    <p className="text-[11px] text-amber-400 font-semibold">{property.agencyName}</p>
+                    <p className="text-[11px] text-slate-400">{property.agentRole || "کارشناس تخصصی منطقه"}</p>
+                    <p className="text-[11px] text-amber-400 font-semibold">{property.agencyName || "دپارتمان املاک یه خونه"}</p>
                   </div>
                 </div>
 
@@ -714,18 +840,18 @@ export default function PropertyDetailPage() {
                 <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs">
                   <span className="text-slate-400">امتیاز رضایت مشتریان:</span>
                   <span className="font-bold text-amber-400 flex items-center gap-1">
-                    ★ {property.agentRating} ({property.agentDealsCount} معامله موفق)
+                    ★ {property.agentRating || 4.9} ({property.agentDealsCount || 0} معامله موفق)
                   </span>
                 </div>
 
                 {/* Direct Call Button */}
                 {phoneRevealed ? (
                   <a
-                    href={`tel:${property.agentPhone}`}
+                    href={`tel:${property.agentPhone || "02191000000"}`}
                     className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm shadow-xl shadow-emerald-500/20 transition-all"
                   >
                     <Phone className="w-5 h-5" />
-                    <span dir="ltr">{property.agentPhone}</span>
+                    <span dir="ltr">{property.agentPhone || "۰۲۱-۹۱۰۰۰۰۰۰"}</span>
                     <span className="text-xs font-medium mr-1">(تماس تلفنی)</span>
                   </a>
                 ) : (
@@ -763,20 +889,28 @@ export default function PropertyDetailPage() {
             </h2>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {similarProperties.map((sim) => (
-                <Link
-                  key={sim.id}
-                  href={`/property/${sim.id}`}
-                  className="bg-slate-900 border border-slate-800 hover:border-amber-500/40 rounded-2xl overflow-hidden transition-all group block"
-                >
-                  <div className="relative h-48 w-full bg-slate-950">
-                    <Image
-                      src={sim.images[0]}
-                      alt={sim.title}
-                      fill
-                      className="object-cover group-hover:scale-105 transition-transform"
-                    />
-                  </div>
+              {similarProperties.map((sim) => {
+                const simCover =
+                  (Array.isArray(sim.images) &&
+                    sim.images.find(
+                      (img) => typeof img === "string" && img.trim().length > 0
+                    )) ||
+                  FALLBACK_PROPERTY_IMAGE;
+
+                return (
+                  <Link
+                    key={sim.id}
+                    href={`/property/${sim.id}`}
+                    className="bg-slate-900 border border-slate-800 hover:border-amber-500/40 rounded-2xl overflow-hidden transition-all group block"
+                  >
+                    <div className="relative h-48 w-full bg-slate-950">
+                      <Image
+                        src={simCover}
+                        alt={sim.title}
+                        fill
+                        className="object-cover group-hover:scale-105 transition-transform"
+                      />
+                    </div>
                   <div className="p-4">
                     <h3 className="font-bold text-sm text-white group-hover:text-amber-400 transition-colors line-clamp-1 mb-2">
                       {sim.title}
@@ -789,7 +923,8 @@ export default function PropertyDetailPage() {
                     </div>
                   </div>
                 </Link>
-              ))}
+              );
+            })}
             </div>
           </section>
         )}
@@ -816,7 +951,7 @@ export default function PropertyDetailPage() {
                 </div>
                 <h3 className="text-lg font-bold text-white">درخواست شما ثبت شد!</h3>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  مشاور مربوطه ({property.agentName}) طی ۱ ساعت آینده جهت هماهنگی نهایی ساعت بازدید با شما تماس خواهد گرفت.
+                  مشاور مربوطه ({property.agentName || "مشاور فایل"}) طی ۱ ساعت آینده جهت هماهنگی نهایی ساعت بازدید با شما تماس خواهد گرفت.
                 </p>
                 <button
                   onClick={() => {
@@ -836,7 +971,7 @@ export default function PropertyDetailPage() {
                   </div>
                   <div>
                     <h3 className="text-base font-bold text-white">هماهنگی بازدید حضوری ملک</h3>
-                    <p className="text-xs text-slate-400">مشاور: {property.agentName}</p>
+                    <p className="text-xs text-slate-400">مشاور: {property.agentName || "مشاور فایل"}</p>
                   </div>
                 </div>
 

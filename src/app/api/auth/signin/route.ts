@@ -1,9 +1,24 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { comparePassword, signToken, COOKIE_NAME } from "@/lib/auth";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
   try {
+    const clientIp = getClientIp(request);
+    const rateCheck = checkRateLimit(`signin:${clientIp}`, 10, 60000); // 10 attempts per minute
+    if (!rateCheck.success) {
+      return NextResponse.json(
+        { error: "تعداد درخواست‌های ورود بیش از حد مجاز است. لطفاً یک دقیقه دیگر تلاش فرمایید." },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": Math.ceil(rateCheck.resetMs / 1000).toString(),
+          },
+        }
+      );
+    }
+
     const body = await request.json();
     const { contact, password } = body;
 
@@ -72,7 +87,7 @@ export async function POST(request: Request) {
     });
 
     return response;
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("SignIn API Error:", error);
     return NextResponse.json(
       { error: "خطایی هنگام ورود رخ داد." },

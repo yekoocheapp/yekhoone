@@ -7,6 +7,11 @@ export async function POST(request: Request) {
     const body = await request.json();
     const { firstName, lastName, contact, password, role = "buyer" } = body;
 
+    // Security hardening: Public registration can only create standard consumer/affiliate roles.
+    // Administrator and governance roles cannot be self-assigned.
+    const allowedRegistrationRoles = ["buyer", "seller", "agent"];
+    const safeRole = allowedRegistrationRoles.includes(role) ? role : "buyer";
+
     if (!firstName || !lastName || !contact || !password) {
       return NextResponse.json(
         { error: "تمامی فیلدهای ستاره‌دار الزامی هستند." },
@@ -49,10 +54,10 @@ export async function POST(request: Request) {
         email: isEmail ? normalizedContact : null,
         phone: !isEmail ? normalizedContact : null,
         passwordHash,
-        role: role || "buyer",
+        role: safeRole,
         isVerified: false,
         buyerProfile:
-          role === "buyer"
+          safeRole === "buyer"
             ? {
                 create: {
                   demandType: "buy",
@@ -61,7 +66,7 @@ export async function POST(request: Request) {
               }
             : undefined,
         sellerProfile:
-          role === "seller"
+          safeRole === "seller"
             ? {
                 create: {
                   nationalIdVerified: false
@@ -69,7 +74,7 @@ export async function POST(request: Request) {
               }
             : undefined,
         agentProfile:
-          role === "agent"
+          safeRole === "agent"
             ? {
                 create: {
                   specialtyDistrict: "کل تهران",
@@ -117,7 +122,7 @@ export async function POST(request: Request) {
     });
 
     return response;
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("SignUp API Error:", error);
     return NextResponse.json(
       { error: "خطای سرور هنگام ثبت‌نام رخ داد. لطفاً مجدداً تلاش فرمایید." },

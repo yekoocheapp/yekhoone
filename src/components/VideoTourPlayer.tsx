@@ -145,7 +145,11 @@ export default function VideoTourPlayer({
       {/* Background Visual Layer (High-Res Cinematic Walkthrough Image with Smooth Pan & Zoom) */}
       <div className="absolute inset-0 overflow-hidden bg-slate-950">
         <Image
-          src={activeChapter.image}
+          src={
+            (activeChapter?.image && activeChapter.image.trim().length > 0 && activeChapter.image.trim()) ||
+            (posterImage && posterImage.trim().length > 0 && posterImage.trim()) ||
+            "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80"
+          }
           alt={activeChapter.label}
           fill
           priority

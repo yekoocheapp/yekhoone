@@ -2,6 +2,37 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 
+const ALLOWED_CREATOR_ROLES = ["buyer", "seller", "agent", "agency", "admin"];
+const ALLOWED_DEAL_TYPES = ["sale", "rent", "barter", "partnership"];
+
+function sanitizeImageUrls(rawImages: unknown): string[] {
+  if (!Array.isArray(rawImages)) return [];
+  const validUrls: string[] = [];
+  for (const img of rawImages) {
+    if (typeof img === "string" && img.trim().length > 0) {
+      const trimmed = img.trim();
+      const lower = trimmed.toLowerCase();
+      if (
+        (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("/")) &&
+        !lower.includes("javascript:") &&
+        !lower.includes("data:") &&
+        !lower.includes("<") &&
+        trimmed.length < 2000
+      ) {
+        validUrls.push(trimmed);
+      }
+    }
+  }
+  return validUrls.slice(0, 20);
+}
+
+function isValidMonetaryInput(val: unknown): boolean {
+  if (val === undefined || val === null || val === "") return true;
+  const cleaned = String(val).replace(/[,_\s]/g, "");
+  const num = Number(cleaned);
+  return !isNaN(num) && isFinite(num) && num >= 0;
+}
+
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
@@ -11,8 +42,10 @@ export async function GET(request: Request) {
     const search = searchParams.get("search");
     const onlyVirtualTour = searchParams.get("virtualTour") === "true";
 
-    // Build where clause
-    const where: any = {};
+    // Build where clause - public view only serves approved listings
+    const where: Record<string, unknown> = {
+      moderationStatus: "approved"
+    };
 
     if (dealType && dealType !== "all") {
       if (dealType === "barter") {
@@ -38,13 +71,21 @@ export async function GET(request: Request) {
 
     if (search && search.trim() !== "") {
       const q = search.trim();
-      where.OR = [
-        ...(where.OR || []),
+      const searchConditions = [
         { title: { contains: q } },
         { address: { contains: q } },
         { district: { contains: q } },
         { description: { contains: q } }
       ];
+      if (Array.isArray(where.OR)) {
+        where.AND = [
+          { OR: where.OR },
+          { OR: searchConditions }
+        ];
+        delete where.OR;
+      } else {
+        where.OR = searchConditions;
+      }
     }
 
     const properties = await prisma.property.findMany({
@@ -60,20 +101,61 @@ export async function GET(request: Request) {
     });
 
     // Parse JSON fields (images, tags, virtualTourData)
-    const formatted = properties.map((p) => ({
-      ...p,
-      images: p.images ? JSON.parse(p.images) : [],
-      tags: p.tags ? JSON.parse(p.tags) : [],
-      virtualTour: p.virtualTourData ? JSON.parse(p.virtualTourData) : null,
-      coordinates: { lat: p.lat, lng: p.lng }
-    }));
+    const formatted = properties.map((p) => {
+      let tags: string[] = [];
+      try {
+        tags = p.tags ? JSON.parse(p.tags) : [];
+      } catch {
+        tags = [];
+      }
+
+      const isBuyerDemand =
+        p.agentRole === "متقاضی" ||
+        p.agencyName === "درخواست متقاضی" ||
+        (Array.isArray(tags) && tags.includes("درخواست متقاضی"));
+
+      let images: string[] = [];
+      if (isBuyerDemand) {
+        images = ["/buyer-request-search.jpg"];
+      } else {
+        try {
+          const raw = p.images ? JSON.parse(p.images) : [];
+          if (Array.isArray(raw)) {
+            images = raw.filter(
+              (img: unknown): img is string => typeof img === "string" && img.trim().length > 0
+            );
+          }
+        } catch {
+          images = [];
+        }
+        if (images.length === 0) {
+          images = ["https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80"];
+        }
+      }
+
+      let virtualTour: Record<string, unknown> | null = null;
+      try {
+        virtualTour = p.virtualTourData ? JSON.parse(p.virtualTourData) : null;
+      } catch {
+        virtualTour = null;
+      }
+
+      return {
+        ...p,
+        images,
+        tags,
+        virtualTour,
+        videoUrl: p.videoTourUrl,
+        coordinates: { lat: p.lat, lng: p.lng }
+      };
+    });
 
     return NextResponse.json({
       success: true,
       count: formatted.length,
       properties: formatted
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("GET Properties Error:", error);
     return NextResponse.json(
       { error: "خطایی هنگام واکشی فایل‌های ملکی رخ داد." },
@@ -85,8 +167,21 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await getCurrentUser();
-    const body = await request.json();
+    if (!user) {
+      return NextResponse.json(
+        { error: "برای ثبت فایل ملکی، لطفاً ابتدا وارد حساب کاربری خود شوید." },
+        { status: 401 }
+      );
+    }
 
+    if (!ALLOWED_CREATOR_ROLES.includes(user.role)) {
+      return NextResponse.json(
+        { error: "حساب‌های کاربری متقاضی مسکن مجاز به ثبت مستقیم فایل نیستند. لطفاً نقش کاربری خود را به مالک یا مشاور تغییر دهید." },
+        { status: 403 }
+      );
+    }
+
+    const body = await request.json();
     const {
       title,
       district,
@@ -105,91 +200,200 @@ export async function POST(request: Request) {
       hasStorage = false,
       description = "",
       images = [],
+      videoUrl,
+      videoTourUrl,
+      hasVirtualTour = false,
+      virtualTourData,
+      virtualTour,
       lat = 35.79,
       lng = 51.37,
       barterTerms,
-      partnershipTerms
+      partnershipTerms,
+      postKind
     } = body;
 
-    if (!title || !district || !meters) {
+    const trimmedTitle = typeof title === "string" ? title.trim() : "";
+    const trimmedDistrict = typeof district === "string" ? district.trim() : "";
+    const parsedMeters = Number(meters);
+
+    if (!trimmedTitle || !trimmedDistrict || isNaN(parsedMeters) || !isFinite(parsedMeters) || parsedMeters <= 0 || parsedMeters > 500000) {
       return NextResponse.json(
-        { error: "عنوان آگهی، محله و متراژ ملک الزامی است." },
+        { error: "عنوان آگهی، محله و متراژ معتبر الزامی هستند." },
         { status: 400 }
       );
     }
 
-    const slug = `${title.trim().toLowerCase().replace(/[\s\W]+/g, "-")}-${Date.now().toString().slice(-4)}`;
+    if (type !== undefined && !ALLOWED_DEAL_TYPES.includes(String(type))) {
+      return NextResponse.json({ error: "نوع معامله نامعتبر است." }, { status: 400 });
+    }
 
-    const isBarter = type === "barter" || !!barterTerms;
-    const isPartnership = type === "partnership" || !!partnershipTerms;
+    if (bedrooms !== undefined && (isNaN(Number(bedrooms)) || !isFinite(Number(bedrooms)) || Number(bedrooms) < 0 || Number(bedrooms) > 100)) {
+      return NextResponse.json({ error: "تعداد خواب نمی‌تواند منفی یا نامعتبر باشد." }, { status: 400 });
+    }
 
-    const property = await prisma.property.create({
-      data: {
-        title: title.trim(),
-        slug,
-        district,
-        address: address || `تهران، ${district}`,
-        type,
-        propertyType,
-        meters: Number(meters),
-        bedrooms: Number(bedrooms),
-        floor: Number(floor),
-        totalFloors: Number(totalFloors),
-        totalPrice: totalPrice ? totalPrice.toString() : null,
-        deposit: deposit ? deposit.toString() : null,
-        rent: rent ? rent.toString() : null,
-        hasParking: Boolean(hasParking),
-        hasElevator: Boolean(hasElevator),
-        hasStorage: Boolean(hasStorage),
-        description: description || `ملک ${propertyType} واقع در محله ${district}`,
-        images: JSON.stringify(images.length ? images : ["https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80"]),
-        tags: JSON.stringify([propertyType, district, type === "rent" ? "رهن و اجاره" : type === "barter" ? "تهاتر" : type === "partnership" ? "مشارکت" : "فروش"]),
-        lat: Number(lat),
-        lng: Number(lng),
-        isBarter,
-        isPartnership,
-        userId: user ? user.id : null,
-        agencyName: user?.role === "agent" || user?.role === "agency" ? "دپارتمان املاک رسمی" : "ثبت مستقیم مالک",
-        agentName: user ? user.fullName : "مالک مستقیم",
-        agentPhone: user?.phone || user?.contact || "۰۹۱۲۰۰۰۰۰۰۰",
-        lastAlgorithmicBump: "لحظاتی پیش",
-        nextAlgorithmicBump: "۶ ساعت دیگر"
+    if (totalFloors !== undefined && (isNaN(Number(totalFloors)) || !isFinite(Number(totalFloors)) || Number(totalFloors) < 1 || Number(totalFloors) > 200)) {
+      return NextResponse.json({ error: "تعداد کل طبقات باید حداقل ۱ باشد." }, { status: 400 });
+    }
+
+    if (!isValidMonetaryInput(totalPrice)) {
+      return NextResponse.json({ error: "مبلغ قیمت کل نامعتبر است." }, { status: 400 });
+    }
+
+    if (!isValidMonetaryInput(deposit)) {
+      return NextResponse.json({ error: "مبلغ ودیعه نامعتبر است." }, { status: 400 });
+    }
+
+    if (!isValidMonetaryInput(rent)) {
+      return NextResponse.json({ error: "مبلغ اجاره نامعتبر است." }, { status: 400 });
+    }
+
+    if (lat !== undefined && (isNaN(Number(lat)) || !isFinite(Number(lat)) || Number(lat) < -90 || Number(lat) > 90)) {
+      return NextResponse.json({ error: "مختصات جغرافیایی (عرض جغرافیایی) نامعتبر است." }, { status: 400 });
+    }
+
+    if (lng !== undefined && (isNaN(Number(lng)) || !isFinite(Number(lng)) || Number(lng) < -180 || Number(lng) > 180)) {
+      return NextResponse.json({ error: "مختصات جغرافیایی (طول جغرافیایی) نامعتبر است." }, { status: 400 });
+    }
+
+    // Partnership Terms Validation
+    if (partnershipTerms !== undefined && partnershipTerms !== null) {
+      const oShare = Number(partnershipTerms.ownerSharePercent);
+      const bShare = Number(partnershipTerms.builderSharePercent);
+      if (!isNaN(oShare) && (oShare < 1 || oShare > 99)) {
+        return NextResponse.json({ error: "درصد سهم مالک باید بین ۱ تا ۹۹ باشد." }, { status: 400 });
       }
+      if (!isNaN(bShare) && (bShare < 1 || bShare > 99)) {
+        return NextResponse.json({ error: "درصد سهم سازنده باید بین ۱ تا ۹۹ باشد." }, { status: 400 });
+      }
+      if (partnershipTerms.projectDurationMonths !== undefined && Number(partnershipTerms.projectDurationMonths) <= 0) {
+        return NextResponse.json({ error: "مدت زمان پروژه باید عددی مثبت باشد." }, { status: 400 });
+      }
+    }
+
+    const slug = `${trimmedTitle.toLowerCase().replace(/[\s\W]+/g, "-")}-${Date.now().toString().slice(-4)}`;
+    const isBarter = type === "barter" || Boolean(barterTerms);
+    const isPartnership = type === "partnership" || Boolean(partnershipTerms);
+
+    const sanitizedImages = sanitizeImageUrls(images);
+
+    const isBuyerRequest = user.role === "buyer" || postKind === "buyer_request";
+    const resolvedPostKind = isBuyerRequest ? "buyer_request" : "property_listing";
+    const resolvedAgentRole =
+      user.role === "buyer"
+        ? "متقاضی"
+        : user.role === "agent"
+        ? "مشاور"
+        : user.role === "agency"
+        ? "آژانس"
+        : "مالک";
+    const dealTagLabel =
+      type === "rent"
+        ? "رهن و اجاره"
+        : type === "barter"
+        ? "تهاتر"
+        : type === "partnership"
+        ? "مشارکت"
+        : "فروش";
+    const tagsList = isBuyerRequest
+      ? ["درخواست متقاضی", propertyType, trimmedDistrict, dealTagLabel]
+      : [propertyType, trimmedDistrict, dealTagLabel];
+
+    // Derived strictly from authenticated identity — never trust client-supplied owner ID
+    const property = await prisma.$transaction(async (tx) => {
+      const createdProperty = await tx.property.create({
+        data: {
+          title: trimmedTitle,
+          slug,
+          district: trimmedDistrict,
+          address: address ? String(address).trim() : `تهران، ${trimmedDistrict}`,
+          type: String(type),
+          propertyType: String(propertyType),
+          meters: parsedMeters,
+          bedrooms: Number(bedrooms) || 0,
+          floor: Number(floor) || 0,
+          totalFloors: Number(totalFloors) || 1,
+          totalPrice: totalPrice ? String(totalPrice) : null,
+          deposit: deposit ? String(deposit) : null,
+          rent: rent ? String(rent) : null,
+          hasParking: Boolean(hasParking),
+          hasElevator: Boolean(hasElevator),
+          hasStorage: Boolean(hasStorage),
+          description: description
+            ? String(description)
+            : isBuyerRequest
+            ? `درخواست ملک ${propertyType} در محدوده ${trimmedDistrict}`
+            : `ملک ${propertyType} واقع در محله ${trimmedDistrict}`,
+          images: JSON.stringify(
+            isBuyerRequest
+              ? ["/buyer-request-search.jpg"]
+              : sanitizedImages.length
+              ? sanitizedImages
+              : []
+          ),
+          videoTourUrl: (videoTourUrl || videoUrl) ? String(videoTourUrl || videoUrl).trim() : null,
+          hasVirtualTour: Boolean(hasVirtualTour || virtualTour || virtualTourData),
+          virtualTourData: virtualTourData
+            ? (typeof virtualTourData === "string" ? virtualTourData : JSON.stringify(virtualTourData))
+            : (virtualTour ? JSON.stringify(virtualTour) : null),
+          tags: JSON.stringify(tagsList),
+          lat: Number(lat) || 35.79,
+          lng: Number(lng) || 51.37,
+          isBarter,
+          isPartnership,
+          postKind: resolvedPostKind,
+          userId: user.id,
+          agencyId: user.agencyId || null,
+          agencyName:
+            user.agency?.name ||
+            (user.role === "agent"
+              ? "مشاور مستقل"
+              : isBuyerRequest
+              ? "درخواست متقاضی"
+              : "ثبت مستقیم مالک"),
+          agentName: user.fullName,
+          agentRole: resolvedAgentRole,
+          agentPhone: user.phone || user.contact,
+          lastAlgorithmicBump: "لحظاتی پیش",
+          nextAlgorithmicBump: "۶ ساعت دیگر"
+        }
+      });
+
+      if (isBarter && barterTerms) {
+        await tx.barterTerms.create({
+          data: {
+            propertyId: createdProperty.id,
+            targetAsset: barterTerms.targetAsset || "apartment",
+            targetAssetLabel: barterTerms.targetAssetLabel || "تهاتر با ملک دیگر",
+            cashDeltaTomans: barterTerms.cashDeltaTomans ? String(barterTerms.cashDeltaTomans) : null,
+            isDirectSwap: Boolean(barterTerms.isDirectSwap),
+            notes: barterTerms.notes ? String(barterTerms.notes) : null
+          }
+        });
+      }
+
+      if (isPartnership && partnershipTerms) {
+        await tx.partnershipTerms.create({
+          data: {
+            propertyId: createdProperty.id,
+            ownerSharePercent: Number(partnershipTerms.ownerSharePercent) || 60,
+            builderSharePercent: Number(partnershipTerms.builderSharePercent) || 40,
+            belaAvazTomans: partnershipTerms.belaAvazTomans ? String(partnershipTerms.belaAvazTomans) : null,
+            projectDurationMonths: Number(partnershipTerms.projectDurationMonths) || 24,
+            permitStatus: partnershipTerms.permitStatus ? String(partnershipTerms.permitStatus) : null,
+            builderReputationNotes: partnershipTerms.builderReputationNotes ? String(partnershipTerms.builderReputationNotes) : null
+          }
+        });
+      }
+
+      return createdProperty;
     });
-
-    if (isBarter && barterTerms) {
-      await prisma.barterTerms.create({
-        data: {
-          propertyId: property.id,
-          targetAsset: barterTerms.targetAsset || "apartment",
-          targetAssetLabel: barterTerms.targetAssetLabel || "تهاتر با ملک دیگر",
-          cashDeltaTomans: barterTerms.cashDeltaTomans ? barterTerms.cashDeltaTomans.toString() : null,
-          isDirectSwap: Boolean(barterTerms.isDirectSwap),
-          notes: barterTerms.notes || null
-        }
-      });
-    }
-
-    if (isPartnership && partnershipTerms) {
-      await prisma.partnershipTerms.create({
-        data: {
-          propertyId: property.id,
-          ownerSharePercent: Number(partnershipTerms.ownerSharePercent || 60),
-          builderSharePercent: Number(partnershipTerms.builderSharePercent || 40),
-          belaAvazTomans: partnershipTerms.belaAvazTomans ? partnershipTerms.belaAvazTomans.toString() : null,
-          projectDurationMonths: Number(partnershipTerms.projectDurationMonths || 24),
-          permitStatus: partnershipTerms.permitStatus || null,
-          builderReputationNotes: partnershipTerms.builderReputationNotes || null
-        }
-      });
-    }
 
     return NextResponse.json({
       success: true,
       message: "فایل ملکی با موفقیت در پایگاه‌داده سامانه یه خونه ثبت شد.",
       property
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("POST Property Error:", error);
     return NextResponse.json(
       { error: "خطایی هنگام ثبت فایل ملکی رخ داد." },
