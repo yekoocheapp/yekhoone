@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback, useMemo } from "react";
+import React, { useState, useCallback, useMemo, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -47,7 +47,7 @@ const ROLES_CONFIG: {
   {
     role: "seller",
     label: "مالک و سازنده",
-    shortDesc: "ثبت مستقیم ملک با جانمایی نقشه ۳D",
+    shortDesc: "ثبت مستقیم ملک با جانمایی روی نقشه هوشمند",
     icon: KeyRound
   },
   {
@@ -83,6 +83,32 @@ export default function AuthPageContent({
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [selectedRole, setSelectedRole] = useState<UserRole>(initialRole || "buyer");
+
+  // Agency-specific fields
+  const [agencyLegalName, setAgencyLegalName] = useState("");
+  const [agencyRegistrationNumber, setAgencyRegistrationNumber] = useState("");
+  const [agencyOwnerNationalCode, setAgencyOwnerNationalCode] = useState("");
+  const [agencyLicenseNumber, setAgencyLicenseNumber] = useState("");
+  const [agencyOfficePhone, setAgencyOfficePhone] = useState("");
+  const [agencyAddress, setAgencyAddress] = useState("");
+
+  // Agent-specific fields
+  const [agentAffiliationType, setAgentAffiliationType] = useState<"independent" | "agency">("independent");
+  const [selectedAgencyId, setSelectedAgencyId] = useState("");
+  const [publicAgencies, setPublicAgencies] = useState<Array<{ id: string; name: string; legalEntityName?: string | null; city: string; isVerified: boolean }>>([]);
+
+  useEffect(() => {
+    if (selectedRole === "agent" && publicAgencies.length === 0) {
+      fetch("/api/agencies/public")
+        .then((r) => r.json())
+        .then((d) => {
+          if (d?.success && Array.isArray(d.agencies)) {
+            setPublicAgencies(d.agencies);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [selectedRole, publicAgencies.length]);
 
   // Captcha State
   const [isCaptchaValid, setIsCaptchaValid] = useState(false);
@@ -144,12 +170,40 @@ export default function AuthPageContent({
         return;
       }
 
+      if (selectedRole === "agency" && !agencyLegalName.trim()) {
+        setErrorMsg("لطفاً نام حقوقی و رسمی آژانس املاک را وارد کنید.");
+        setLoading(false);
+        return;
+      }
+
+      if (selectedRole === "agent" && agentAffiliationType === "agency" && !selectedAgencyId) {
+        setErrorMsg("لطفاً آژانس املاک مورد نظر خود را انتخاب کنید یا گزینه فعالیت مستقل را برگزینید.");
+        setLoading(false);
+        return;
+      }
+
+      const extraFields: Record<string, unknown> = {};
+      if (selectedRole === "agency") {
+        extraFields.agencyLegalName = agencyLegalName.trim();
+        extraFields.agencyRegistrationNumber = agencyRegistrationNumber.trim();
+        extraFields.agencyOwnerNationalCode = agencyOwnerNationalCode.trim();
+        extraFields.agencyLicenseNumber = agencyLicenseNumber.trim();
+        extraFields.agencyOfficePhone = agencyOfficePhone.trim();
+        extraFields.agencyAddress = agencyAddress.trim();
+      } else if (selectedRole === "agent") {
+        extraFields.agentAffiliationType = agentAffiliationType;
+        if (agentAffiliationType === "agency") {
+          extraFields.selectedAgencyId = selectedAgencyId;
+        }
+      }
+
       const res = await signUpClassic({
         firstName: firstName.trim(),
         lastName: lastName.trim(),
         contact: contact.trim(),
         password,
-        role: selectedRole
+        role: selectedRole,
+        extraFields
       });
 
       if (!res.success) {
@@ -389,6 +443,121 @@ export default function AuthPageContent({
                       />
                     </div>
                   </div>
+
+                  {/* Role-Specific Fields for Agency */}
+                  {selectedRole === "agency" && (
+                    <div className="p-3.5 rounded-2xl bg-purple-500/5 border border-purple-500/25 space-y-2.5">
+                      <div className="text-xs font-black text-purple-300 flex items-center gap-1.5">
+                        <Building2 className="w-4 h-4" />
+                        مشخصات حقوقی املاک و صاحب امتیاز (نام و نام خانوادگی بالا متعلق به صاحب املاک است)
+                      </div>
+                      <input
+                        type="text"
+                        required
+                        placeholder="نام حقوقی / رسمی املاک (مثلاً: مسکن بزرگ نیاوران)"
+                        value={agencyLegalName}
+                        onChange={(e) => setAgencyLegalName(e.target.value)}
+                        className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:border-purple-500 font-semibold"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          dir="ltr"
+                          placeholder="کد ملی صاحب املاک"
+                          value={agencyOwnerNationalCode}
+                          onChange={(e) => setAgencyOwnerNationalCode(e.target.value)}
+                          className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-purple-500 text-left font-sans"
+                        />
+                        <input
+                          type="text"
+                          dir="ltr"
+                          placeholder="شماره ثبت / شناسه صنفی"
+                          value={agencyRegistrationNumber}
+                          onChange={(e) => setAgencyRegistrationNumber(e.target.value)}
+                          className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-purple-500 text-left font-sans"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          dir="ltr"
+                          placeholder="شماره پروانه کسب"
+                          value={agencyLicenseNumber}
+                          onChange={(e) => setAgencyLicenseNumber(e.target.value)}
+                          className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-purple-500 text-left font-sans"
+                        />
+                        <input
+                          type="text"
+                          dir="ltr"
+                          placeholder="تلفن ثابت دفتر"
+                          value={agencyOfficePhone}
+                          onChange={(e) => setAgencyOfficePhone(e.target.value)}
+                          className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-purple-500 text-left font-sans"
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="نشانی کامل دفتر املاک (اختیاری)"
+                        value={agencyAddress}
+                        onChange={(e) => setAgencyAddress(e.target.value)}
+                        className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-purple-500"
+                      />
+                    </div>
+                  )}
+
+                  {/* Role-Specific Fields for Agent */}
+                  {selectedRole === "agent" && (
+                    <div className="p-3.5 rounded-2xl bg-violet-500/5 border border-violet-500/25 space-y-2.5">
+                      <div className="text-xs font-black text-violet-300 flex items-center gap-1.5">
+                        <Briefcase className="w-4 h-4" />
+                        وضعیت فعالیت مشاور املاک
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setAgentAffiliationType("independent")}
+                          className={`py-2 px-2.5 rounded-xl border text-xs font-bold transition-all ${
+                            agentAffiliationType === "independent"
+                              ? "bg-violet-500/20 border-violet-500 text-white"
+                              : "bg-slate-950/60 border-slate-800 text-slate-400 hover:text-white"
+                          }`}
+                        >
+                          مشاور مستقل (شخصی)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAgentAffiliationType("agency")}
+                          className={`py-2 px-2.5 rounded-xl border text-xs font-bold transition-all ${
+                            agentAffiliationType === "agency"
+                              ? "bg-violet-500/20 border-violet-500 text-white"
+                              : "bg-slate-950/60 border-slate-800 text-slate-400 hover:text-white"
+                          }`}
+                        >
+                          از طرف آژانس املاک خاص
+                        </button>
+                      </div>
+
+                      {agentAffiliationType === "agency" && (
+                        <div className="space-y-1.5">
+                          <select
+                            value={selectedAgencyId}
+                            onChange={(e) => setSelectedAgencyId(e.target.value)}
+                            className="w-full bg-slate-950/80 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-violet-500 font-bold"
+                          >
+                            <option value="">-- انتخاب آژانس املاک ثبت‌شده --</option>
+                            {publicAgencies.map((ag) => (
+                              <option key={ag.id} value={ag.id}>
+                                {ag.legalEntityName || ag.name} ({ag.city})
+                              </option>
+                            ))}
+                          </select>
+                          <p className="text-[11px] text-slate-400 leading-relaxed">
+                            درخواست عضویت شما پس از ثبت‌نام برای تأیید به صاحب آژانس ارسال می‌شود.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* LEFT COLUMN: Security & Submission */}

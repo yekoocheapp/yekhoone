@@ -4,6 +4,12 @@ import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import AlgorithmShowcaseSection from "@/components/AlgorithmShowcaseSection";
+import {
+  ALGORITHMIC_BUMP_INTERVAL_MS,
+  IS_EXPERIMENTAL_BUMP_MODE,
+  applyRoundRobinRanking
+} from "@/lib/roundRobinBump";
 import {
   initialProperties,
   Property,
@@ -90,12 +96,38 @@ export default function HomePage() {
         setOnlyVirtualTour(true);
       }
     }
+
+    fetch("/api/stats")
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.success && data.stats) {
+          setPlatformStats({
+            activeProperties: Number(data.stats.activeProperties) || 0,
+            totalUsers: Number(data.stats.totalUsers) || 0,
+            totalNeshasst: Number(data.stats.totalNeshasst) || 0
+          });
+        }
+      })
+      .catch(() => {});
   }, []);
   const [dealType, setDealType] = useState<"all" | "rent" | "sale" | "barter" | "partnership" | "demand">("all");
   const [selectedCategory, setSelectedCategory] = useState<string>("همه");
   const [selectedDistrict, setSelectedDistrict] = useState<string>("همه");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [onlyVirtualTour, setOnlyVirtualTour] = useState<boolean>(false);
+  const [platformStats, setPlatformStats] = useState<{
+    activeProperties: number | null;
+    totalUsers: number | null;
+    totalNeshasst: number | null;
+  }>({
+    activeProperties: null,
+    totalUsers: null,
+    totalNeshasst: null
+  });
+  const [sortBy, setSortBy] = useState<"algorithmic" | "newest" | "price_asc" | "price_desc" | "meters_desc" | "meters_asc" | "age_asc">("algorithmic");
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const ITEMS_PER_PAGE = 18; // 6 rows × 3 columns
   const [calculatorOpen, setCalculatorOpen] = useState<boolean>(false);
   const [contactModalProperty, setContactModalProperty] = useState<Property | null>(null);
 
@@ -210,6 +242,94 @@ export default function HomePage() {
     }
     return true;
   });
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [dealType, selectedCategory, selectedDistrict, searchQuery, onlyVirtualTour, sortBy]);
+
+  // Live clock for production 30-minute Fair Merit-Rotation refresh
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setNowMs(Date.now());
+    }, 30000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const secondsUntilNextRotation = Math.max(
+    1,
+    Math.ceil((ALGORITHMIC_BUMP_INTERVAL_MS - (nowMs % ALGORITHMIC_BUMP_INTERVAL_MS)) / 1000)
+  );
+
+  const getComparablePrice = (item: Property): number => {
+    const raw: unknown = item.type === "rent" ? item.deposit : item.totalPrice ?? item.deposit;
+    if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+    if (typeof raw === "string") {
+      const digits = raw.replace(/[^\d.]/g, "");
+      const parsed = Number(digits);
+      return Number.isFinite(parsed) ? parsed : 0;
+    }
+    return 0;
+  };
+
+  const sortedProperties =
+    sortBy === "algorithmic"
+      ? applyRoundRobinRanking(filteredProperties, nowMs, properties)
+      : [...filteredProperties].sort((a, b) => {
+          if (sortBy === "price_asc") {
+            const pa = getComparablePrice(a) || Number.MAX_SAFE_INTEGER;
+            const pb = getComparablePrice(b) || Number.MAX_SAFE_INTEGER;
+            return pa - pb;
+          }
+          if (sortBy === "price_desc") {
+            return getComparablePrice(b) - getComparablePrice(a);
+          }
+          if (sortBy === "meters_desc") {
+            return (Number(b.meters) || 0) - (Number(a.meters) || 0);
+          }
+          if (sortBy === "meters_asc") {
+            return (Number(a.meters) || 0) - (Number(b.meters) || 0);
+          }
+          if (sortBy === "age_asc") {
+            return (Number(a.age) || 0) - (Number(b.age) || 0);
+          }
+          // newest
+          const ta = a.createdAt && a.createdAt.includes("T") ? new Date(a.createdAt).getTime() : 0;
+          const tb = b.createdAt && b.createdAt.includes("T") ? new Date(b.createdAt).getTime() : 0;
+          if (ta !== tb) return tb - ta;
+          return Number(b.id) - Number(a.id);
+        });
+
+  const totalPages = Math.max(1, Math.ceil(sortedProperties.length / ITEMS_PER_PAGE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedProperties = sortedProperties.slice(
+    (safePage - 1) * ITEMS_PER_PAGE,
+    safePage * ITEMS_PER_PAGE
+  );
+
+  const handlePageChange = (page: number) => {
+    const next = Math.max(1, Math.min(totalPages, page));
+    setCurrentPage(next);
+    if (typeof window !== "undefined") {
+      const feedEl = document.getElementById("property-feed");
+      if (feedEl) {
+        feedEl.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }
+  };
+
+  const getGooglePaginationItems = (): Array<number | "ellipsis"> => {
+    if (totalPages <= 7) {
+      return Array.from({ length: totalPages }, (_, i) => i + 1);
+    }
+    const items: Array<number | "ellipsis"> = [1];
+    if (safePage > 3) items.push("ellipsis");
+    const start = Math.max(2, safePage - 1);
+    const end = Math.min(totalPages - 1, safePage + 1);
+    for (let p = start; p <= end; p++) items.push(p);
+    if (safePage < totalPages - 2) items.push("ellipsis");
+    items.push(totalPages);
+    return items;
+  };
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
@@ -342,7 +462,7 @@ export default function HomePage() {
 
               {/* Subtitle */}
               <p className="text-slate-200 text-xs sm:text-sm leading-relaxed mb-5 max-w-2xl drop-shadow-sm font-medium">
-                دسترسی بی‌واسطه به فایل‌های کارشناسی‌شده تهران با قابلیت کاوش پلاک‌به‌پلاک روی نقشه سه‌بعدی، تور ویدیویی ۳۶۰ درجه، بازار تهاتر و قراردادهای مشارکت در ساخت.
+                دسترسی بی‌واسطه به فایل‌های کارشناسی‌شده تهران با قابلیت کاوش پلاک‌به‌پلاک روی نقشه هوشمند، تور ویدیویی ۳۶۰ درجه، بازار تهاتر و قراردادهای مشارکت در ساخت.
               </p>
 
               {/* Unified Search Capsule */}
@@ -494,24 +614,36 @@ export default function HomePage() {
                 </div>
               </div>
 
-              {/* Trust Stats Row Under Search Capsule */}
+              {/* Live Database Stats Row Under Search Capsule */}
               <div className="grid grid-cols-3 gap-3 mt-4 pt-3 border-t border-slate-800/50 text-center">
                 <div className="p-2.5 rounded-xl bg-slate-900/40 border border-slate-800/40">
-                  <div className="text-sm sm:text-base font-extrabold text-white">+۵,۲۰۰</div>
-                  <div className="text-[10px] sm:text-xs text-slate-400">فایل کارشناسی‌شده فعال</div>
+                  <div className="text-sm sm:text-base font-extrabold text-white">
+                    {platformStats.activeProperties !== null
+                      ? platformStats.activeProperties.toLocaleString("fa-IR")
+                      : properties.length.toLocaleString("fa-IR")}
+                  </div>
+                  <div className="text-[10px] sm:text-xs text-slate-400">فایل فعال ثبت‌شده</div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-slate-900/40 border border-slate-800/40">
-                  <div className="text-sm sm:text-base font-extrabold text-amber-400">+۳,۴۰۰</div>
-                  <div className="text-[10px] sm:text-xs text-slate-400">سرمایه‌گذار و متقاضی مسکن</div>
+                  <div className="text-sm sm:text-base font-extrabold text-amber-400">
+                    {platformStats.totalUsers !== null
+                      ? platformStats.totalUsers.toLocaleString("fa-IR")
+                      : "۰"}
+                  </div>
+                  <div className="text-[10px] sm:text-xs text-slate-400">کاربر و متقاضی ثبت‌شده</div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-slate-900/40 border border-slate-800/40">
-                  <div className="text-sm sm:text-base font-extrabold text-emerald-400">+۱,۲۵۰</div>
-                  <div className="text-[10px] sm:text-xs text-slate-400">نشست و معامله موفق ملکی</div>
+                  <div className="text-sm sm:text-base font-extrabold text-emerald-400">
+                    {platformStats.totalNeshasst !== null
+                      ? platformStats.totalNeshasst.toLocaleString("fa-IR")
+                      : "۰"}
+                  </div>
+                  <div className="text-[10px] sm:text-xs text-slate-400">نشست آنلاین ملکی</div>
                 </div>
               </div>
             </div>
 
-            {/* LEFT COLUMN (5 cols on lg): Interactive 3D Atlas Map Widget */}
+            {/* LEFT COLUMN (5 cols on lg): Interactive 2D Atlas Map Widget */}
             <div className="lg:col-span-5">
               <div className="relative rounded-3xl bg-gradient-to-br from-slate-900 via-slate-900/90 to-slate-950 border border-amber-500/30 p-4 sm:p-5 shadow-2xl backdrop-blur-xl overflow-hidden group">
                 {/* Subtle Ambient Glow */}
@@ -604,57 +736,63 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* ==================== DISTRICT QUICK TABS ==================== */}
-      <section className="px-4 lg:px-8 py-3.5 border-b border-slate-800/80 bg-slate-950/60">
-        <div className="max-w-7xl mx-auto flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-          <span className="text-xs font-bold text-slate-400 whitespace-nowrap pl-2 flex items-center gap-1">
-            <Compass className="w-3.5 h-3.5 text-amber-400" />
-            محله‌های پرتقاضا:
-          </span>
-          {districts.map((d) => (
-            <button
-              key={d}
-              onClick={() => setSelectedDistrict(d)}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
-                selectedDistrict === d
-                  ? "bg-amber-500 text-slate-950 font-bold shadow-md shadow-amber-500/20"
-                  : "bg-slate-900 border border-slate-800 text-slate-300 hover:border-slate-700"
-              }`}
-            >
-              {d}
-            </button>
-          ))}
-        </div>
-      </section>
-
       {/* ==================== PROPERTY FEED ==================== */}
-      <main className="max-w-7xl mx-auto px-4 lg:px-8 py-10 flex-1 w-full">
-        <div className="flex items-center justify-between mb-6">
+      <main id="property-feed" className="max-w-7xl mx-auto px-4 lg:px-8 py-10 flex-1 w-full scroll-mt-20">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
           <div>
             <h2 className="text-xl sm:text-2xl font-bold text-white">
               فایل‌های مسکن در {selectedDistrict === "همه" ? "کل تهران" : selectedDistrict}
             </h2>
             <p className="text-xs text-slate-400 mt-1">
-              نمایش {filteredProperties.length} فایل تایید شده با قیمت کارشناسی (روی هر کارت کلیک کنید تا وارد صفحه کامل ملک شوید)
+              نمایش {sortedProperties.length} فایل تایید شده با قیمت کارشناسی (روی هر کارت کلیک کنید تا وارد صفحه کامل ملک شوید)
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5 text-xs font-medium">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs font-medium">
+            {IS_EXPERIMENTAL_BUMP_MODE && sortBy === "algorithmic" && (
+              <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-500/15 border border-indigo-400/35 text-indigo-200 font-bold text-[11px] shadow-sm">
+                <RotateCw className="w-3.5 h-3.5 text-amber-400 animate-spin [animation-duration:6s]" />
+                <span>چرخش آزمایشی نردبان (هر ۱ دقیقه):</span>
+                <span className="text-amber-300 font-black min-w-[54px] text-center">
+                  {secondsUntilNextRotation.toLocaleString("fa-IR")} ثانیه
+                </span>
+              </div>
+            )}
             <button
               type="button"
               onClick={handleOpenSaveSearch}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-400 border border-amber-500/30 font-bold transition-all shadow-sm"
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-400 border border-amber-500/30 font-bold transition-all shadow-sm"
             >
               <Bookmark className="w-3.5 h-3.5" />
               <span>ذخیره این فیلترها</span>
             </button>
-            <span className="text-slate-400 hidden sm:inline">مرتب‌سازی: جدیدترین‌ها</span>
+            <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5">
+              <span className="text-slate-400 text-[11px] font-semibold whitespace-nowrap">مرتب‌سازی:</span>
+              <select
+                aria-label="مرتب‌سازی آگهی‌ها"
+                value={sortBy}
+                onChange={(e) =>
+                  setSortBy(
+                    e.target.value as "algorithmic" | "newest" | "price_asc" | "price_desc" | "meters_desc" | "meters_asc" | "age_asc"
+                  )
+                }
+                className="bg-transparent text-white text-xs font-bold focus:outline-none cursor-pointer"
+              >
+                <option value="algorithmic" className="bg-slate-900 text-white">عدالت شایسته‌محور (پیش‌فرض)</option>
+                <option value="newest" className="bg-slate-900 text-white">جدیدترین‌ها</option>
+                <option value="price_asc" className="bg-slate-900 text-white">ارزان‌ترین (کمترین قیمت)</option>
+                <option value="price_desc" className="bg-slate-900 text-white">گران‌ترین (بیشترین قیمت)</option>
+                <option value="meters_desc" className="bg-slate-900 text-white">بیشترین متراژ</option>
+                <option value="meters_asc" className="bg-slate-900 text-white">کمترین متراژ</option>
+                <option value="age_asc" className="bg-slate-900 text-white">نوسازترین (کمترین سن بنا)</option>
+              </select>
+            </div>
           </div>
         </div>
 
-        {/* Grid of Cards */}
+        {/* Grid of Cards (6 rows = 18 items per page) */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredProperties.map((prop) => {
+          {paginatedProperties.map((prop) => {
             const isBuyerDemand =
               prop.agentRole === "متقاضی" ||
               prop.agencyName === "درخواست متقاضی" ||
@@ -666,7 +804,7 @@ export default function HomePage() {
                   prop.images.find(
                     (img) => typeof img === "string" && img.trim().length > 0
                   )) ||
-                "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80";
+                "/property-default-cover.svg";
 
             return (
               <div
@@ -759,12 +897,17 @@ export default function HomePage() {
                     </span>
                   </div>
 
-                  {prop.lastAlgorithmicBump && (
+                  {prop.isFreshShield ? (
+                    <div className="flex items-center gap-1 bg-emerald-950/90 backdrop-blur-md px-2 py-1 rounded-lg border border-emerald-400/45 text-[10px] text-emerald-300 font-bold">
+                      <Sparkles className="w-2.5 h-2.5 text-emerald-400" />
+                      <span>تازه ثبت‌شده (سپر نمایش)</span>
+                    </div>
+                  ) : prop.lastAlgorithmicBump ? (
                     <div className="flex items-center gap-1 bg-slate-950/85 backdrop-blur-md px-2 py-1 rounded-lg border border-indigo-500/30 text-[10px] text-indigo-300">
                       <RotateCw className="w-2.5 h-2.5 text-indigo-400" />
                       <span>نردبان: {prop.lastAlgorithmicBump}</span>
                     </div>
-                  )}
+                  ) : null}
                 </div>
               </div>
 
@@ -936,14 +1079,14 @@ export default function HomePage() {
                     </div>
                   )}
 
-                  {/* 3D Map Shortcut (Only for actual property listings, not buyer requests) */}
-                  {!isBuyerDemand && (
+                  {/* Map Shortcut (Only if location is set & visible on map, not hidden or buyer request) */}
+                  {!isBuyerDemand && prop.locationVisibility !== "hidden" && (
                     <Link
                       href={`/map?propertyId=${prop.id}`}
                       className="flex items-center justify-center gap-1.5 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-amber-400 font-bold text-[11px] border border-amber-500/20 mb-2.5 transition-all hover:border-amber-500/50"
                     >
                       <Compass className="w-3.5 h-3.5" />
-                      <span>نمایش پلاک این ساختمان در نقشه ۳ بعدی</span>
+                      <span>نمایش این ملک روی نقشه هوشمند</span>
                     </Link>
                   )}
 
@@ -979,38 +1122,207 @@ export default function HomePage() {
         })}
         </div>
 
-        {/* ==================== AGENCY & AGENT PARTNERSHIP SECTION ==================== */}
-        <section className="mt-16 p-6 sm:p-10 rounded-3xl bg-gradient-to-l from-indigo-950/60 via-slate-900 to-slate-950 border border-amber-500/30 relative overflow-hidden shadow-2xl">
-          <div className="absolute top-0 left-0 w-80 h-80 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
+        {/* Google-Style Pagination Bar (after 6 rows / 18 cards) */}
+        {totalPages > 1 && (
+          <nav
+            aria-label="صفحه‌بندی آگهی‌ها"
+            className="mt-10 flex flex-col items-center justify-center gap-3"
+          >
+            <div className="flex items-center flex-wrap justify-center gap-1.5 sm:gap-2 p-2 rounded-2xl bg-slate-900/80 border border-slate-800 shadow-lg">
+              <button
+                type="button"
+                onClick={() => handlePageChange(safePage - 1)}
+                disabled={safePage === 1}
+                className="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-950 border border-slate-800 text-slate-300 hover:text-white hover:border-amber-500/50 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+              >
+                قبلی
+              </button>
 
-          <div className="relative z-10 max-w-3xl">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20 text-xs font-bold mb-4">
-              <Building className="w-4 h-4" />
-              زیرساخت اختصاصی دفاتر و آژانس‌های املاک تهران
+              {getGooglePaginationItems().map((item, idx) =>
+                item === "ellipsis" ? (
+                  <span key={`el-${idx}`} className="px-2 text-slate-500 text-xs select-none">
+                    ...
+                  </span>
+                ) : (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => handlePageChange(item)}
+                    className={`min-w-[36px] h-9 px-2.5 rounded-xl text-xs font-black transition-all ${
+                      item === safePage
+                        ? "bg-amber-500 text-slate-950 shadow-md shadow-amber-500/30 ring-2 ring-amber-300/60"
+                        : "bg-slate-950/80 text-slate-300 border border-slate-800 hover:border-amber-500/40 hover:text-amber-300"
+                    }`}
+                  >
+                    {item.toLocaleString("fa-IR")}
+                  </button>
+                )
+              )}
+
+              <button
+                type="button"
+                onClick={() => handlePageChange(safePage + 1)}
+                disabled={safePage === totalPages}
+                className="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-950 border border-slate-800 text-slate-300 hover:text-white hover:border-amber-500/50 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+              >
+                بعدی
+              </button>
             </div>
 
-            <h3 className="text-2xl sm:text-3xl font-extrabold text-white mb-3">
+            <span className="text-[11px] text-slate-400">
+              صفحه {safePage.toLocaleString("fa-IR")} از {totalPages.toLocaleString("fa-IR")} ({filteredProperties.length.toLocaleString("fa-IR")} آگهی)
+            </span>
+          </nav>
+        )}
+
+        {/* ==================== 1. HOW THE ALGORITHM WORKS (PHOTO + INFOGRAPHIC + FULL GUIDE) ==================== */}
+        <AlgorithmShowcaseSection />
+
+        {/* ==================== 2. WEBSITE SMART ATLAS & MAP SHOWCASE ==================== */}
+        <section
+          id="atlas"
+          className="mt-12 rounded-[2rem] bg-gradient-to-br from-slate-900 via-slate-950 to-slate-950 border border-amber-500/30 overflow-hidden shadow-2xl relative"
+        >
+          <div className="absolute inset-0 pointer-events-none">
+            <Image
+              src="/tehran-night-hero.jpg"
+              alt="اطلس نقشه هوشمند املاک تهران"
+              fill
+              className="object-cover opacity-20"
+            />
+            <div className="absolute inset-0 bg-gradient-to-l from-slate-950 via-slate-950/85 to-slate-950/60" />
+          </div>
+
+          <div className="relative z-10 p-6 sm:p-10 lg:p-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+            <div className="lg:col-span-7 space-y-4">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-black">
+                <Compass className="w-4 h-4 text-amber-400" />
+                <span>اطلس نقشه هوشمند وب‌سایت «یه خونه»</span>
+              </div>
+
+              <h2 className="text-2xl sm:text-3xl font-black text-white leading-tight">
+                کاوش زنده و پلاک‌به‌پلاک املاک در ۲۲ منطقه تهران روی نقشه هوشمند
+              </h2>
+
+              <p className="text-slate-300 text-sm leading-relaxed">
+                با اطلس جغرافیایی «یه خونه»، پیش از هر تماس یا بازدید حضوری، موقعیت دقیق فایل‌های خرید و فروش، رهن و اجاره، معاوضه تهاتری و مشارکت در ساخت را روی نقشه تعاملی تهران مشاهده کنید، محله‌ها را مقایسه نمایید و تنها املاک منطبق با معیار خود را انتخاب کنید.
+              </p>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
+                <div className="p-3 rounded-2xl bg-slate-900/80 border border-slate-800 text-center">
+                  <div className="text-sm font-black text-amber-400">۲۲ منطقه</div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">پوشش کامل تهران</div>
+                </div>
+                <div className="p-3 rounded-2xl bg-slate-900/80 border border-slate-800 text-center">
+                  <div className="text-sm font-black text-emerald-400">پلاک‌به‌پلاک</div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">مختصات دقیق محله</div>
+                </div>
+                <div className="p-3 rounded-2xl bg-slate-900/80 border border-slate-800 text-center">
+                  <div className="text-sm font-black text-sky-400">فیلتر زنده</div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">فروش، رهن، تهاتر، مشارکت</div>
+                </div>
+                <div className="p-3 rounded-2xl bg-slate-900/80 border border-slate-800 text-center">
+                  <div className="text-sm font-black text-indigo-300">دید هوایی</div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">لایه‌های نقشه هوشمند</div>
+                </div>
+              </div>
+
+              <div className="pt-2 flex flex-wrap items-center gap-3">
+                <Link
+                  href="/map"
+                  className="px-6 py-3.5 rounded-2xl bg-gradient-to-l from-amber-500 via-amber-400 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-sm shadow-xl shadow-amber-500/25 transition-all hover:scale-[1.02] flex items-center gap-2 group"
+                >
+                  <Compass className="w-4 h-4 group-hover:rotate-90 transition-transform duration-500" />
+                  <span>ورود به اطلس نقشه هوشمند تهران</span>
+                  <ExternalLink className="w-4 h-4" />
+                </Link>
+              </div>
+            </div>
+
+            {/* Interactive Preview Card of the Atlas */}
+            <div className="lg:col-span-5">
+              <div className="rounded-3xl bg-slate-950/90 border border-slate-800 p-4 sm:p-5 space-y-3 shadow-2xl backdrop-blur-md">
+                <div className="flex items-center justify-between border-b border-slate-800/80 pb-3">
+                  <div className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+                    <span className="text-xs font-black text-white">نمای زنده لایه‌های اطلس</span>
+                  </div>
+                  <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-bold">
+                    به‌روزرسانی لحظه‌ای
+                  </span>
+                </div>
+
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-3 p-3 rounded-2xl bg-slate-900/90 border border-amber-500/25">
+                    <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
+                      <MapPin className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold text-white">محدوده شمال و شمال‌غرب تهران</div>
+                      <div className="text-[11px] text-amber-300/90">نیاوران، فرمانیه، زعفرانیه، سعادت‌آباد، شهرک غرب</div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3 p-3 rounded-2xl bg-slate-900/90 border border-sky-500/25">
+                    <div className="w-9 h-9 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center shrink-0">
+                      <ArrowRightLeft className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold text-white">فایل‌های آماده تهاتر و معاوضه</div>
+                      <div className="text-[11px] text-sky-300/90">تطبیق مستقیم ملک با ملک روی نقشه</div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3 p-3 rounded-2xl bg-slate-900/90 border border-emerald-500/25">
+                    <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
+                      <Layers className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold text-white">کلنگی‌ها و فرصت‌های مشارکت در ساخت</div>
+                      <div className="text-[11px] text-emerald-300/90">نمایش بر ملک، عرض گذر و سهم مالک/سازنده</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ==================== 3. CLOSING PLATFORM OVERVIEW (MOVED TO BOTTOM AFTER ATLAS) ==================== */}
+        <section className="mt-12 p-6 sm:p-10 rounded-3xl bg-gradient-to-l from-indigo-950/50 via-slate-900/90 to-slate-950 border border-slate-800 relative overflow-hidden shadow-xl">
+          <div className="absolute top-0 left-0 w-72 h-72 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
+
+          <div className="relative z-10 space-y-5">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20 text-xs font-bold">
+              <Building className="w-4 h-4" />
+              <span>زیرساخت اختصاصی دفاتر و آژانس‌های املاک تهران</span>
+            </div>
+
+            <h3 className="text-xl sm:text-2xl lg:text-3xl font-extrabold text-white">
               مدیریت حرفه‌ای فایلینگ، نقشه هوشمند تهران و اتاق نشست آنلاین
             </h3>
 
-            <p className="text-slate-300 text-sm leading-relaxed mb-6">
+            <p className="text-slate-300 text-sm leading-relaxed max-w-4xl">
               سامانه «یه خونه» بستر یکپارچه و مدرنی را برای دفاتر معاملات ملکی فراهم ساخته است. انتشار نامحدود فایل‌ها، نمایش موقعیت دقیق ملک بر روی نقشه هوشمند تهران، الگوریتم توزیع عادلانه نتایج، و امکان برگزاری نشست‌های ۴ نفره مجازی قرارداد میان متقاضی مسکن، مالک، مشاور و سرپرست آژانس بدون نیاز به تردد شهری.
             </p>
 
-            <div className="flex flex-wrap items-center gap-4">
-              <Link
-                href="/agency/dashboard"
-                className="px-6 py-3 rounded-xl bg-gradient-to-l from-amber-500 to-amber-600 hover:from-amber-400 text-slate-950 font-bold text-sm shadow-xl shadow-amber-500/20 transition-all hover:scale-105 flex items-center gap-2"
-              >
-                <Building2 className="w-4 h-4" />
-                <span>ورود به پنل آژانس و مدیریت همکاران</span>
-              </Link>
-              <Link
-                href="/submit-property"
-                className="px-6 py-3 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-white font-semibold text-sm border border-slate-700 transition-colors inline-block"
-              >
-                + ثبت مستقیم فایل ملکی
-              </Link>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
+              <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-slate-800/80 flex items-center gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" />
+                <span className="text-xs font-bold text-slate-200">انتشار نامحدود فایل‌های ملکی</span>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-slate-800/80 flex items-center gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span className="text-xs font-bold text-slate-200">نمایش دقیق روی نقشه هوشمند</span>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-slate-800/80 flex items-center gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-indigo-400 shrink-0" />
+                <span className="text-xs font-bold text-slate-200">الگوریتم توزیع عادلانه نتایج</span>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-slate-800/80 flex items-center gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-sky-400 shrink-0" />
+                <span className="text-xs font-bold text-slate-200">اتاق نشست آنلاین ۴ نفره قرارداد</span>
+              </div>
             </div>
           </div>
         </section>
@@ -1031,7 +1343,8 @@ export default function HomePage() {
 
           <div className="flex items-center gap-6 text-slate-400">
             <Link href="/" className="hover:text-white">صفحه اصلی</Link>
-            <Link href="/agency/dashboard" className="hover:text-white">پنل آژانس‌ها</Link>
+            <Link href="/map" className="hover:text-white">اطلس نقشه</Link>
+            <Link href="/#algorithm" className="hover:text-white">الگوریتم عادلانه</Link>
             <span>شرایط و قوانین</span>
             <span>پشتیبانی</span>
           </div>

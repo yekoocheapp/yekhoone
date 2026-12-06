@@ -6,7 +6,6 @@ generator client {
 
 datasource db {
   provider = "sqlite"
-  url      = "file:./dev.db"
 }
 
 model User {
@@ -86,6 +85,8 @@ model AgentProfile {
   agencyName         String?
   agencyId           String?
   agency             Agency?  @relation(fields: [agencyId], references: [id])
+  affiliationType    String   @default("independent") // independent, agency
+  requestedAgencyId  String?
   specialtyDistrict  String?
   specialtyDistricts String?  // JSON string array
   dealTypesSpecialty String?  // JSON string array
@@ -99,11 +100,14 @@ model AgentProfile {
 }
 
 model Agency {
-  id               String         @id @default(cuid())
-  name             String
-  managerName      String
-  supervisorName   String?
-  licenseNumber    String?
+  id                 String         @id @default(cuid())
+  name               String
+  legalEntityName    String?
+  registrationNumber String?
+  managerName        String
+  ownerNationalCode  String?
+  supervisorName     String?
+  licenseNumber      String?
   phone            String
   officePhone      String?
   address          String?
@@ -140,6 +144,11 @@ model Property {
   hasElevator         Boolean  @default(false)
   hasStorage          Boolean  @default(false)
   hasBalcony          Boolean  @default(false)
+  hasRoofGarden       Boolean  @default(false)
+  hasPoolSaunaJacuzzi Boolean  @default(false)
+  hasFiberInternet    Boolean  @default(false)
+  hasCentralAntenna   Boolean  @default(false)
+  hasWaterPumpTank    Boolean  @default(false)
   coolingSystem       String?
   heatingSystem       String?
   flooring            String?
@@ -171,10 +180,13 @@ model Property {
   description         String
   lat                 Float
   lng                 Float
-  lastAlgorithmicBump String?
-  nextAlgorithmicBump String?
-  bumpIntervalHours   Int      @default(6)
-  moderationStatus    String   @default("approved") // approved, pending, rejected, suspended
+  locationVisibility   String   @default("approximate") // exact, approximate, hidden
+  locationRadiusMeters Int      @default(300)
+  lastAlgorithmicBump  String?
+  nextAlgorithmicBump  String?
+  bumpIntervalHours    Int      @default(4)
+  viewsCount           Int      @default(0)
+  moderationStatus     String   @default("approved") // approved, pending, rejected, suspended
   moderationComment   String?
   postKind            String   @default("property_listing") // property_listing, buyer_request
   createdAt           DateTime @default(now())

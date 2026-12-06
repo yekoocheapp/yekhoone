@@ -47,6 +47,11 @@ export interface Property {
   hasElevator: boolean;
   hasStorage: boolean;
   hasBalcony: boolean;
+  hasRoofGarden?: boolean;
+  hasPoolSaunaJacuzzi?: boolean;
+  hasFiberInternet?: boolean;
+  hasCentralAntenna?: boolean;
+  hasWaterPumpTank?: boolean;
   coolingSystem: string;
   heatingSystem: string;
   flooring: string;
@@ -67,10 +72,27 @@ export interface Property {
   tags: string[];
   description: string;
   coordinates: { lat: number; lng: number };
+  locationVisibility?: "exact" | "approximate" | "hidden";
+  locationRadiusMeters?: number;
   createdAt: string;
   lastAlgorithmicBump?: string;
   nextAlgorithmicBump?: string;
-  bumpIntervalHours?: number; // 4 to 6 hours systemic rotation
+  bumpIntervalHours?: number; // dynamic merit-weighted rotation cycle in hours
+  viewsCount?: number;
+  favoritesCount?: number;
+  isFreshShield?: boolean;
+  freshShieldRemainingLabel?: string | null;
+  meritScore?: number;
+  meritTier?: "gold" | "fair" | "medium" | "low";
+  meritTierLabel?: string;
+  priceDiffPercent?: number | null;
+  meritTips?: string[];
+  meritBreakdown?: {
+    priceFairness: number;
+    completeness: number;
+    engagement: number;
+    trust: number;
+  };
   hasVirtualTour?: boolean;
   videoUrl?: string;
   virtualTour?: VirtualTourData;

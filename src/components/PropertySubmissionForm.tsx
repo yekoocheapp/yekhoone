@@ -5,13 +5,17 @@ import { useUser } from "@/context/UserContext";
 import TehranDistrictSelect from "@/components/TehranDistrictSelect";
 import PropertyMediaUpload from "@/components/PropertyMediaUpload";
 import PersianPriceInput from "@/components/PersianPriceInput";
+import LocationMapPicker, { TEHRAN_DISTRICT_CENTERS } from "@/components/LocationMapPicker";
 import {
   PlusCircle,
   Building2,
   CheckCircle2,
   AlertCircle,
   ArrowRightLeft,
-  Check
+  Check,
+  MapPin,
+  Lock,
+  Compass
 } from "lucide-react";
 
 const PROPERTY_TYPE_OPTIONS = [
@@ -52,10 +56,18 @@ export default function PropertySubmissionForm({
   const [title, setTitle] = useState("");
   const [district, setDistrict] = useState("سعادت‌آباد");
   const [address, setAddress] = useState("");
+  const [locationVisibility, setLocationVisibility] = useState<"hidden" | "approximate" | "exact">(
+    currentRole === "seller" ? "exact" : currentRole === "agent" || currentRole === "agency" ? "hidden" : "approximate"
+  );
+  const [locationRadiusMeters, setLocationRadiusMeters] = useState<number>(300);
+  const [coords, setCoords] = useState<{ lat: number; lng: number }>(
+    TEHRAN_DISTRICT_CENTERS["سعادت‌آباد"] || { lat: 35.7876, lng: 51.3734 }
+  );
   const [meters, setMeters] = useState("");
   const [bedrooms, setBedrooms] = useState("2");
   const [floor, setFloor] = useState("1");
   const [totalFloors, setTotalFloors] = useState("5");
+  const [age, setAge] = useState("0");
 
   // Pricing
   const [totalPrice, setTotalPrice] = useState("");
@@ -67,6 +79,16 @@ export default function PropertySubmissionForm({
   const [hasElevator, setHasElevator] = useState(true);
   const [hasStorage, setHasStorage] = useState(true);
   const [hasBalcony, setHasBalcony] = useState(false);
+  const [hasRoofGarden, setHasRoofGarden] = useState(false);
+  const [hasPoolSaunaJacuzzi, setHasPoolSaunaJacuzzi] = useState(false);
+  const [hasFiberInternet, setHasFiberInternet] = useState(false);
+  const [hasCentralAntenna, setHasCentralAntenna] = useState(false);
+  const [hasWaterPumpTank, setHasWaterPumpTank] = useState(false);
+  const [orientation, setOrientation] = useState("شمالی / جنوبی");
+  const [coolingSystem, setCoolingSystem] = useState("داکت اسپلیت اینورتر");
+  const [heatingSystem, setHeatingSystem] = useState("پکیج و رادیاتور");
+  const [flooring, setFlooring] = useState("سنگ ممتاز");
+  const [deedStatus, setDeedStatus] = useState("سند تک‌برگ شخصی");
   const [description, setDescription] = useState("");
   const [images, setImages] = useState<string[]>([]);
   const [videoUrl, setVideoUrl] = useState<string>("");
@@ -117,6 +139,7 @@ export default function PropertySubmissionForm({
         bedrooms: Number(bedrooms) || 0,
         floor: Number(floor) || 0,
         totalFloors: Number(totalFloors) || 1,
+        age: Math.max(0, Number(age) || 0),
         totalPrice: dealType === "sale" || dealType === "barter" ? totalPrice : null,
         deposit: dealType === "rent" ? deposit : null,
         rent: dealType === "rent" ? rent : null,
@@ -124,12 +147,26 @@ export default function PropertySubmissionForm({
         hasElevator,
         hasStorage,
         hasBalcony,
+        hasRoofGarden,
+        hasPoolSaunaJacuzzi,
+        hasFiberInternet,
+        hasCentralAntenna,
+        hasWaterPumpTank,
+        orientation,
+        coolingSystem,
+        heatingSystem,
+        flooring,
+        deedStatus,
         description: description.trim(),
         images,
         videoUrl: videoUrl.trim() || null,
         videoTourUrl: videoUrl.trim() || null,
         hasVirtualTour,
         virtualTourData,
+        lat: coords.lat,
+        lng: coords.lng,
+        locationVisibility: isDemandMode ? "hidden" : locationVisibility,
+        locationRadiusMeters,
         postKind: isDemandMode ? "buyer_request" : "property_listing"
       };
 
@@ -341,7 +378,11 @@ export default function PropertySubmissionForm({
 
           <TehranDistrictSelect
             value={district}
-            onChange={(selectedNeighborhood) => setDistrict(selectedNeighborhood)}
+            onChange={(selectedNeighborhood) => {
+              setDistrict(selectedNeighborhood);
+              const center = TEHRAN_DISTRICT_CENTERS[selectedNeighborhood];
+              if (center) setCoords(center);
+            }}
           />
         </div>
 
@@ -364,8 +405,92 @@ export default function PropertySubmissionForm({
           />
         </div>
 
-        {/* Specs: Meters, Bedrooms, Floor, Total Floors */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        {/* Optional Map Location Privacy & Picker */}
+        {!isDemandMode && (
+          <div className="p-4 sm:p-5 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-3.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <div className="text-xs sm:text-sm font-black text-white flex items-center gap-1.5">
+                  <MapPin className="w-4 h-4 text-amber-400" />
+                  <span>نمایش موقعیت ملک روی نقشه و مسیریابی (اختیاری)</span>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  انتخاب موقعیت روی نقشه اجباری نیست؛ اگر فایل خصوصی است می‌توانید آن را مخفی نگه دارید یا فقط محدوده تقریبی را نمایش دهید.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setLocationVisibility("hidden")}
+                className={`p-3 rounded-xl border text-right transition-all ${
+                  locationVisibility === "hidden"
+                    ? "bg-slate-800 border-amber-500/70 text-white shadow-md"
+                    : "bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-xs font-extrabold mb-1">
+                  <Lock className={`w-3.5 h-3.5 ${locationVisibility === "hidden" ? "text-amber-400" : "text-slate-500"}`} />
+                  <span>عدم نمایش روی نقشه</span>
+                </div>
+                <p className="text-[10px] text-slate-400 leading-relaxed">
+                  مناسب فایل‌های خصوصی مشاوران و آژانس‌ها
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setLocationVisibility("approximate")}
+                className={`p-3 rounded-xl border text-right transition-all ${
+                  locationVisibility === "approximate"
+                    ? "bg-amber-500/15 border-amber-500 text-white shadow-md"
+                    : "bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-xs font-extrabold mb-1">
+                  <Compass className={`w-3.5 h-3.5 ${locationVisibility === "approximate" ? "text-amber-400" : "text-slate-500"}`} />
+                  <span>محدوده تقریبی محله</span>
+                </div>
+                <p className="text-[10px] text-slate-400 leading-relaxed">
+                  نمایش دایره محدوده بدون افشای پلاک دقیق
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setLocationVisibility("exact")}
+                className={`p-3 rounded-xl border text-right transition-all ${
+                  locationVisibility === "exact"
+                    ? "bg-emerald-500/15 border-emerald-500 text-white shadow-md"
+                    : "bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-xs font-extrabold mb-1">
+                  <MapPin className={`w-3.5 h-3.5 ${locationVisibility === "exact" ? "text-emerald-400" : "text-slate-500"}`} />
+                  <span>موقعیت دقیق روی نقشه</span>
+                </div>
+                <p className="text-[10px] text-slate-400 leading-relaxed">
+                  مناسب مالکان شخصی و مسیریابی مستقیم نشان/بلد
+                </p>
+              </button>
+            </div>
+
+            {locationVisibility !== "hidden" && (
+              <LocationMapPicker
+                lat={coords.lat}
+                lng={coords.lng}
+                visibility={locationVisibility}
+                radiusMeters={locationRadiusMeters}
+                onRadiusChange={setLocationRadiusMeters}
+                onChange={setCoords}
+              />
+            )}
+          </div>
+        )}
+
+        {/* Specs: Meters, Bedrooms, Floor, Total Floors, Building Age */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
           <div>
             <label className="block text-xs font-bold text-slate-300 mb-1.5">
               متراژ (متر) <span className="text-red-400">*</span>
@@ -418,6 +543,22 @@ export default function PropertySubmissionForm({
               onChange={(e) => setTotalFloors(e.target.value)}
               className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
             />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-slate-300 mb-1.5">سن بنا</label>
+            <select
+              value={age}
+              onChange={(e) => setAge(e.target.value)}
+              className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-bold focus:outline-none focus:border-amber-500"
+            >
+              <option value="0">نوساز (کلیدنخورده)</option>
+              {Array.from({ length: 30 }, (_, i) => i + 1).map((year) => (
+                <option key={year} value={String(year)}>
+                  {year.toLocaleString("fa-IR")} ساله
+                </option>
+              ))}
+              <option value="35">بالای ۳۰ سال</option>
+            </select>
           </div>
         </div>
       </div>
@@ -564,7 +705,12 @@ export default function PropertySubmissionForm({
             { label: "پارکینگ سندی", state: hasParking, set: setHasParking },
             { label: "آسانسور", state: hasElevator, set: setHasElevator },
             { label: "انباری سندی", state: hasStorage, set: setHasStorage },
-            { label: "بالکن / تراس", state: hasBalcony, set: setHasBalcony }
+            { label: "بالکن / تراس", state: hasBalcony, set: setHasBalcony },
+            { label: "روف گاردن", state: hasRoofGarden, set: setHasRoofGarden },
+            { label: "استخر، سونا و جکوزی", state: hasPoolSaunaJacuzzi, set: setHasPoolSaunaJacuzzi },
+            { label: "اینترنت فیبر نوری", state: hasFiberInternet, set: setHasFiberInternet },
+            { label: "آنتن مرکزی", state: hasCentralAntenna, set: setHasCentralAntenna },
+            { label: "پمپ و مخزن آب", state: hasWaterPumpTank, set: setHasWaterPumpTank }
           ].map((item, idx) => (
             <button
               type="button"
@@ -580,6 +726,86 @@ export default function PropertySubmissionForm({
               <span>{item.label}</span>
             </button>
           ))}
+        </div>
+
+        {/* Structural & Engineering Details */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
+          <div>
+            <label className="block text-[11px] font-bold text-slate-400 mb-1">جهت جغرافیایی</label>
+            <select
+              value={orientation}
+              onChange={(e) => setOrientation(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500 font-bold"
+            >
+              <option value="شمالی / جنوبی">شمالی / جنوبی</option>
+              <option value="شمالی">شمالی</option>
+              <option value="جنوبی">جنوبی</option>
+              <option value="دو نبش">دو نبش</option>
+              <option value="شرقی / غربی">شرقی / غربی</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold text-slate-400 mb-1">سیستم سرمایشی</label>
+            <select
+              value={coolingSystem}
+              onChange={(e) => setCoolingSystem(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500 font-bold"
+            >
+              <option value="داکت اسپلیت اینورتر">داکت اسپلیت اینورتر</option>
+              <option value="کولر گازی">کولر گازی</option>
+              <option value="کولر آبی و کولر گازی">کولر آبی و کولر گازی</option>
+              <option value="اسپلیت">اسپلیت</option>
+              <option value="کولر آبی">کولر آبی</option>
+              <option value="چیلر مرکزی">چیلر مرکزی</option>
+              <option value="ندارد">ندارد</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold text-slate-400 mb-1">سیستم گرمایشی</label>
+            <select
+              value={heatingSystem}
+              onChange={(e) => setHeatingSystem(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500 font-bold"
+            >
+              <option value="پکیج و رادیاتور">پکیج و رادیاتور</option>
+              <option value="گرمایش از کف">گرمایش از کف</option>
+              <option value="موتورخانه مرکزی">موتورخانه مرکزی</option>
+              <option value="شوفاژ">شوفاژ</option>
+              <option value="بخاری">بخاری</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold text-slate-400 mb-1">نوع کفپوش</label>
+            <select
+              value={flooring}
+              onChange={(e) => setFlooring(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500 font-bold"
+            >
+              <option value="سنگ ممتاز">سنگ ممتاز</option>
+              <option value="سرامیک">سرامیک</option>
+              <option value="پارکت چوب">پارکت چوب</option>
+              <option value="لمینت">لمینت</option>
+              <option value="موزاییک">موزاییک</option>
+            </select>
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="block text-[11px] font-bold text-slate-400 mb-1">وضعیت سند</label>
+            <select
+              value={deedStatus}
+              onChange={(e) => setDeedStatus(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500 font-bold"
+            >
+              <option value="سند تک‌برگ شخصی">سند تک‌برگ شخصی</option>
+              <option value="سند منگوله‌دار">سند منگوله‌دار</option>
+              <option value="قولنامه‌ای / مبایعه‌نامه">قولنامه‌ای / مبایعه‌نامه</option>
+              <option value="در دست اقدام">در دست اقدام</option>
+              <option value="اوقافی">اوقافی</option>
+            </select>
+          </div>
         </div>
 
         {!isDemandMode && (

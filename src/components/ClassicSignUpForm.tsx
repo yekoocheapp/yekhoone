@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback, useMemo } from "react";
+import React, { useState, useCallback, useMemo, useEffect } from "react";
 import { useUser } from "@/context/UserContext";
 import SmartCaptcha from "./SmartCaptcha";
 import { UserRole } from "@/data/users";
@@ -41,7 +41,7 @@ const ROLES_CONFIG: {
   {
     role: "seller",
     label: "مالک و سازنده",
-    shortDesc: "ثبت مستقیم فایل ملکی، کارشناسی سند و انتشار روی نقشه ۳D",
+    shortDesc: "ثبت مستقیم فایل ملکی، کارشناسی سند و انتشار روی نقشه هوشمند",
     icon: KeyRound
   },
   {
@@ -75,6 +75,30 @@ export default function ClassicSignUpForm({
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [selectedRole, setSelectedRole] = useState<UserRole>("buyer");
+
+  // Agency-specific fields
+  const [agencyLegalName, setAgencyLegalName] = useState("");
+  const [agencyRegistrationNumber, setAgencyRegistrationNumber] = useState("");
+  const [agencyOwnerNationalCode, setAgencyOwnerNationalCode] = useState("");
+  const [agencyLicenseNumber, setAgencyLicenseNumber] = useState("");
+
+  // Agent-specific fields
+  const [agentAffiliationType, setAgentAffiliationType] = useState<"independent" | "agency">("independent");
+  const [selectedAgencyId, setSelectedAgencyId] = useState("");
+  const [publicAgencies, setPublicAgencies] = useState<Array<{ id: string; name: string; legalEntityName?: string | null; city: string; isVerified: boolean }>>([]);
+
+  useEffect(() => {
+    if (selectedRole === "agent" && publicAgencies.length === 0) {
+      fetch("/api/agencies/public")
+        .then((r) => r.json())
+        .then((d) => {
+          if (d?.success && Array.isArray(d.agencies)) {
+            setPublicAgencies(d.agencies);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [selectedRole, publicAgencies.length]);
 
   // Captcha State
   const [isCaptchaValid, setIsCaptchaValid] = useState(false);
@@ -134,12 +158,38 @@ export default function ClassicSignUpForm({
         return;
       }
 
+      if (selectedRole === "agency" && !agencyLegalName.trim()) {
+        setErrorMsg("لطفاً نام حقوقی و رسمی آژانس املاک را وارد کنید.");
+        setLoading(false);
+        return;
+      }
+
+      if (selectedRole === "agent" && agentAffiliationType === "agency" && !selectedAgencyId) {
+        setErrorMsg("لطفاً آژانس املاک مورد نظر خود را انتخاب کنید یا گزینه فعالیت مستقل را برگزینید.");
+        setLoading(false);
+        return;
+      }
+
+      const extraFields: Record<string, unknown> = {};
+      if (selectedRole === "agency") {
+        extraFields.agencyLegalName = agencyLegalName.trim();
+        extraFields.agencyRegistrationNumber = agencyRegistrationNumber.trim();
+        extraFields.agencyOwnerNationalCode = agencyOwnerNationalCode.trim();
+        extraFields.agencyLicenseNumber = agencyLicenseNumber.trim();
+      } else if (selectedRole === "agent") {
+        extraFields.agentAffiliationType = agentAffiliationType;
+        if (agentAffiliationType === "agency") {
+          extraFields.selectedAgencyId = selectedAgencyId;
+        }
+      }
+
       const res = await signUpClassic({
         firstName: firstName.trim(),
         lastName: lastName.trim(),
         contact: contact.trim(),
         password,
-        role: selectedRole
+        role: selectedRole,
+        extraFields
       });
 
       if (!res.success) {
@@ -318,6 +368,98 @@ export default function ClassicSignUpForm({
             />
           </div>
         </div>
+
+        {/* Role-Specific Fields for Agency */}
+        {mode === "signup" && selectedRole === "agency" && (
+          <div className="p-3 rounded-xl bg-purple-500/5 border border-purple-500/25 space-y-2">
+            <div className="text-[11px] font-black text-purple-300 flex items-center gap-1.5">
+              <Building2 className="w-3.5 h-3.5" />
+              مشخصات حقوقی املاک (نام بالا متعلق به صاحب املاک است)
+            </div>
+            <input
+              type="text"
+              required
+              placeholder="نام حقوقی / رسمی املاک"
+              value={agencyLegalName}
+              onChange={(e) => setAgencyLegalName(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-purple-500 font-semibold"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="text"
+                dir="ltr"
+                placeholder="کد ملی صاحب املاک"
+                value={agencyOwnerNationalCode}
+                onChange={(e) => setAgencyOwnerNationalCode(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-purple-500 text-left font-sans"
+              />
+              <input
+                type="text"
+                dir="ltr"
+                placeholder="شماره ثبت / پروانه کسب"
+                value={agencyRegistrationNumber}
+                onChange={(e) => setAgencyRegistrationNumber(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-purple-500 text-left font-sans"
+              />
+            </div>
+            <input
+              type="text"
+              dir="ltr"
+              placeholder="شماره پروانه کسب (اختیاری)"
+              value={agencyLicenseNumber}
+              onChange={(e) => setAgencyLicenseNumber(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-purple-500 text-left font-sans"
+            />
+          </div>
+        )}
+
+        {/* Role-Specific Fields for Agent */}
+        {mode === "signup" && selectedRole === "agent" && (
+          <div className="p-3 rounded-xl bg-violet-500/5 border border-violet-500/25 space-y-2">
+            <div className="text-[11px] font-black text-violet-300 flex items-center gap-1.5">
+              <Briefcase className="w-3.5 h-3.5" />
+              نوع فعالیت مشاور
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setAgentAffiliationType("independent")}
+                className={`py-1.5 px-2 rounded-xl border text-[11px] font-bold transition-all ${
+                  agentAffiliationType === "independent"
+                    ? "bg-violet-500/20 border-violet-500 text-white"
+                    : "bg-slate-950 border-slate-800 text-slate-400 hover:text-white"
+                }`}
+              >
+                مشاور مستقل (شخصی)
+              </button>
+              <button
+                type="button"
+                onClick={() => setAgentAffiliationType("agency")}
+                className={`py-1.5 px-2 rounded-xl border text-[11px] font-bold transition-all ${
+                  agentAffiliationType === "agency"
+                    ? "bg-violet-500/20 border-violet-500 text-white"
+                    : "bg-slate-950 border-slate-800 text-slate-400 hover:text-white"
+                }`}
+              >
+                از طرف آژانس املاک
+              </button>
+            </div>
+            {agentAffiliationType === "agency" && (
+              <select
+                value={selectedAgencyId}
+                onChange={(e) => setSelectedAgencyId(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-violet-500 font-bold"
+              >
+                <option value="">-- انتخاب آژانس املاک --</option>
+                {publicAgencies.map((ag) => (
+                  <option key={ag.id} value={ag.id}>
+                    {ag.legalEntityName || ag.name} ({ag.city})
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        )}
 
         {/* Password */}
         <div>

@@ -731,7 +731,7 @@ export default function VirtualTourViewer({
         {/* Brand Watermark Badge */}
         <div className="hidden lg:flex items-center gap-1.5 bg-slate-950/85 backdrop-blur-md px-3 py-1.5 rounded-xl border border-slate-800 text-[11px] font-medium text-slate-400 pointer-events-auto shrink-0 shadow-lg">
           <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-          <span>تور ۳ بعدی هوشمند «یه خونه»</span>
+          <span>تور مجازی ۳۶۰ درجه هوشمند «یه خونه»</span>
         </div>
       </div>
     </div>

@@ -424,7 +424,7 @@ export default function ProfilePage() {
                     {
                       role: "seller" as const,
                       title: "مالک یا سازنده مسکن",
-                      desc: "ثبت مستقیم فایل، فروش نقدی، تهاتر و مشارکت در ساخت روی نقشه ۳D",
+                      desc: "ثبت مستقیم فایل، فروش نقدی، تهاتر و مشارکت در ساخت روی نقشه هوشمند",
                       icon: KeyRound
                     },
                     {

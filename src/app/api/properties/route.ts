@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { applyRoundRobinRanking, ALGORITHMIC_BUMP_INTERVAL_MS } from "@/lib/roundRobinBump";
 
 const ALLOWED_CREATOR_ROLES = ["buyer", "seller", "agent", "agency", "admin"];
 const ALLOWED_DEAL_TYPES = ["sale", "rent", "barter", "partnership"];
@@ -88,17 +89,51 @@ export async function GET(request: Request) {
       }
     }
 
-    const properties = await prisma.property.findMany({
-      where,
-      include: {
-        barterTerms: true,
-        partnershipTerms: true,
-        agency: {
-          select: { id: true, name: true, phone: true, isVerified: true }
+    const [properties, benchmarkPool, openReports] = await Promise.all([
+      prisma.property.findMany({
+        where,
+        include: {
+          barterTerms: true,
+          partnershipTerms: true,
+          agency: {
+            select: { id: true, name: true, phone: true, isVerified: true }
+          },
+          _count: {
+            select: { favorites: true }
+          }
+        },
+        orderBy: { createdAt: "desc" }
+      }),
+      prisma.property.findMany({
+        where: { moderationStatus: "approved" },
+        select: {
+          id: true,
+          type: true,
+          district: true,
+          meters: true,
+          totalPrice: true,
+          deposit: true,
+          rent: true,
+          postKind: true,
+          agentRole: true,
+          agencyName: true,
+          tags: true
         }
-      },
-      orderBy: { createdAt: "desc" }
-    });
+      }),
+      prisma.report.groupBy({
+        by: ["targetId"],
+        where: {
+          targetType: "property",
+          status: { in: ["pending", "reviewing"] }
+        },
+        _count: { id: true }
+      })
+    ]);
+
+    const reportCountMap = new Map<string, number>();
+    for (const r of openReports) {
+      reportCountMap.set(r.targetId, r._count.id);
+    }
 
     // Parse JSON fields (images, tags, virtualTourData)
     const formatted = properties.map((p) => {
@@ -129,7 +164,7 @@ export async function GET(request: Request) {
           images = [];
         }
         if (images.length === 0) {
-          images = ["https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80"];
+          images = ["/property-default-cover.svg"];
         }
       }
 
@@ -140,20 +175,27 @@ export async function GET(request: Request) {
         virtualTour = null;
       }
 
+      const { _count, ...restProp } = p;
       return {
-        ...p,
+        ...restProp,
         images,
         tags,
         virtualTour,
         videoUrl: p.videoTourUrl,
-        coordinates: { lat: p.lat, lng: p.lng }
+        coordinates: { lat: p.lat, lng: p.lng },
+        viewsCount: p.viewsCount || 0,
+        favoritesCount: _count?.favorites || 0,
+        reportsCount: reportCountMap.get(String(p.id)) || 0
       };
     });
 
+    const rankedProperties = applyRoundRobinRanking(formatted, Date.now(), benchmarkPool);
+
     return NextResponse.json({
       success: true,
-      count: formatted.length,
-      properties: formatted
+      count: rankedProperties.length,
+      algorithmicIntervalMs: ALGORITHMIC_BUMP_INTERVAL_MS,
+      properties: rankedProperties
     });
   } catch (error: unknown) {
     console.error("GET Properties Error:", error);
@@ -192,12 +234,24 @@ export async function POST(request: Request) {
       bedrooms = 0,
       floor = 0,
       totalFloors = 1,
+      age = 0,
       totalPrice,
       deposit,
       rent,
       hasParking = false,
       hasElevator = false,
       hasStorage = false,
+      hasBalcony = false,
+      hasRoofGarden = false,
+      hasPoolSaunaJacuzzi = false,
+      hasFiberInternet = false,
+      hasCentralAntenna = false,
+      hasWaterPumpTank = false,
+      orientation,
+      coolingSystem,
+      heatingSystem,
+      flooring,
+      deedStatus,
       description = "",
       images = [],
       videoUrl,
@@ -207,6 +261,8 @@ export async function POST(request: Request) {
       virtualTour,
       lat = 35.79,
       lng = 51.37,
+      locationVisibility = "approximate",
+      locationRadiusMeters = 300,
       barterTerms,
       partnershipTerms,
       postKind
@@ -312,12 +368,24 @@ export async function POST(request: Request) {
           bedrooms: Number(bedrooms) || 0,
           floor: Number(floor) || 0,
           totalFloors: Number(totalFloors) || 1,
+          age: Math.max(0, Math.round(Number(age) || 0)),
           totalPrice: totalPrice ? String(totalPrice) : null,
           deposit: deposit ? String(deposit) : null,
           rent: rent ? String(rent) : null,
           hasParking: Boolean(hasParking),
           hasElevator: Boolean(hasElevator),
           hasStorage: Boolean(hasStorage),
+          hasBalcony: Boolean(hasBalcony),
+          hasRoofGarden: Boolean(hasRoofGarden),
+          hasPoolSaunaJacuzzi: Boolean(hasPoolSaunaJacuzzi),
+          hasFiberInternet: Boolean(hasFiberInternet),
+          hasCentralAntenna: Boolean(hasCentralAntenna),
+          hasWaterPumpTank: Boolean(hasWaterPumpTank),
+          orientation: orientation ? String(orientation) : null,
+          coolingSystem: coolingSystem ? String(coolingSystem) : null,
+          heatingSystem: heatingSystem ? String(heatingSystem) : null,
+          flooring: flooring ? String(flooring) : null,
+          deedStatus: deedStatus ? String(deedStatus) : null,
           description: description
             ? String(description)
             : isBuyerRequest
@@ -328,7 +396,7 @@ export async function POST(request: Request) {
               ? ["/buyer-request-search.jpg"]
               : sanitizedImages.length
               ? sanitizedImages
-              : []
+              : ["/property-default-cover.svg"]
           ),
           videoTourUrl: (videoTourUrl || videoUrl) ? String(videoTourUrl || videoUrl).trim() : null,
           hasVirtualTour: Boolean(hasVirtualTour || virtualTour || virtualTourData),
@@ -338,6 +406,10 @@ export async function POST(request: Request) {
           tags: JSON.stringify(tagsList),
           lat: Number(lat) || 35.79,
           lng: Number(lng) || 51.37,
+          locationVisibility: ["exact", "approximate", "hidden"].includes(String(locationVisibility))
+            ? String(locationVisibility)
+            : "approximate",
+          locationRadiusMeters: Math.min(5000, Math.max(50, Math.round(Number(locationRadiusMeters) || 300))),
           isBarter,
           isPartnership,
           postKind: resolvedPostKind,
@@ -353,8 +425,8 @@ export async function POST(request: Request) {
           agentName: user.fullName,
           agentRole: resolvedAgentRole,
           agentPhone: user.phone || user.contact,
-          lastAlgorithmicBump: "لحظاتی پیش",
-          nextAlgorithmicBump: "۶ ساعت دیگر"
+          lastAlgorithmicBump: "تازه ثبت‌شده (سپر نمایش اولیه)",
+          nextAlgorithmicBump: "۱۵ دقیقه دیگر"
         }
       });
 

@@ -1046,7 +1046,7 @@ export default function SellerDashboardView({
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               {filteredProperties.map(prop => {
-                let displayImg = "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=800&q=80";
+                let displayImg = "/property-default-cover.svg";
                 if (prop.images) {
                   try {
                     const parsed = typeof prop.images === "string" ? JSON.parse(prop.images) : prop.images;

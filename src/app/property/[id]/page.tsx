@@ -4,6 +4,8 @@ import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
+import LocationMapPicker from "@/components/LocationMapPicker";
+import NavigationAppLinks from "@/components/NavigationAppLinks";
 import {
   getPropertyById,
   formatPersianNumber,
@@ -43,6 +45,7 @@ import {
   Video,
   Eye,
   AlertTriangle,
+  Sparkles,
   Sparkles as SparklesIcon
 } from "lucide-react";
 import VirtualTourViewer from "@/components/VirtualTourViewer";
@@ -152,7 +155,7 @@ export default function PropertyDetailPage() {
   }
 
   const FALLBACK_PROPERTY_IMAGE =
-    "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80";
+    "/property-default-cover.svg";
 
   const isBuyerDemand =
     property.agentRole === "متقاضی" ||
@@ -338,13 +341,15 @@ export default function PropertyDetailPage() {
               <span>{property.address}</span>
             </div>
 
-            <Link
-              href={`/map?propertyId=${property.id}`}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 text-xs font-bold transition-all shadow-sm group"
-            >
-              <Compass className="w-3.5 h-3.5 text-amber-400 group-hover:rotate-45 transition-transform" />
-              <span>مشاهده پلاک این ساختمان در نقشه ۳ بعدی تهران</span>
-            </Link>
+            {property.locationVisibility !== "hidden" && (
+              <Link
+                href={`/map?propertyId=${property.id}`}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 text-xs font-bold transition-all shadow-sm group"
+              >
+                <Compass className="w-3.5 h-3.5 text-amber-400 group-hover:rotate-45 transition-transform" />
+                <span>مشاهده این ملک روی نقشه هوشمند تهران</span>
+              </Link>
+            )}
 
             <span className="text-slate-600 mr-2">•</span>
             <span className="text-slate-500">
@@ -370,7 +375,7 @@ export default function PropertyDetailPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           {/* Column 1 & 2: Gallery & Details */}
           <div className="lg:col-span-2 space-y-6">
-            {/* 3-Way Media Mode Switcher (Photos / Video / 360 Virtual Tour / 3D Map) */}
+            {/* Media Mode Switcher (Photos / Video / 360 Virtual Tour / Map) */}
             <div className="bg-slate-900 border border-slate-800 p-2 rounded-2xl shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
                 {/* Mode 1: Static Photos */}
@@ -418,14 +423,16 @@ export default function PropertyDetailPage() {
                   </span>
                 </button>
 
-                {/* Mode 4: 3D Map Cadastral Twin */}
-                <Link
-                  href={`/map?propertyId=${property.id}`}
-                  className="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap bg-slate-950/80 text-amber-400 hover:text-white hover:bg-slate-800 border border-amber-500/30 shadow-sm"
-                >
-                  <Building2 className="w-4 h-4 text-amber-400" />
-                  <span>پلاک در نقشه ۳ بعدی</span>
-                </Link>
+                {/* Mode 4: Smart Map (Only when location is not hidden) */}
+                {property.locationVisibility !== "hidden" && (
+                  <Link
+                    href={`/map?propertyId=${property.id}`}
+                    className="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap bg-slate-950/80 text-amber-400 hover:text-white hover:bg-slate-800 border border-amber-500/30 shadow-sm"
+                  >
+                    <Building2 className="w-4 h-4 text-amber-400" />
+                    <span>نمایش روی نقشه</span>
+                  </Link>
+                )}
               </div>
 
               <div className="flex items-center gap-1.5 text-[11px] text-slate-400 px-2">
@@ -659,8 +666,180 @@ export default function PropertyDetailPage() {
                   </span>
                   <span className="font-bold text-emerald-400">{property.deedStatus || "سند تک‌برگ شخصی"}</span>
                 </div>
+
+                {property.hasRoofGarden && (
+                  <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950 border border-emerald-500/30">
+                    <span className="text-slate-400 flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-emerald-400" />
+                      روف گاردن:
+                    </span>
+                    <span className="font-bold text-emerald-400">دارد</span>
+                  </div>
+                )}
+
+                {property.hasPoolSaunaJacuzzi && (
+                  <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950 border border-cyan-500/30">
+                    <span className="text-slate-400 flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-cyan-400" />
+                      استخر، سونا و جکوزی:
+                    </span>
+                    <span className="font-bold text-cyan-400">دارد</span>
+                  </div>
+                )}
+
+                {property.hasFiberInternet && (
+                  <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950 border border-amber-500/30">
+                    <span className="text-slate-400 flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-amber-400" />
+                      اینترنت فیبر نوری:
+                    </span>
+                    <span className="font-bold text-amber-400">دارد</span>
+                  </div>
+                )}
+
+                {property.hasCentralAntenna && (
+                  <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950 border border-slate-800/80">
+                    <span className="text-slate-400 flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-slate-300" />
+                      آنتن مرکزی:
+                    </span>
+                    <span className="font-bold text-white">دارد</span>
+                  </div>
+                )}
+
+                {property.hasWaterPumpTank && (
+                  <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950 border border-sky-500/30">
+                    <span className="text-slate-400 flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-sky-400" />
+                      پمپ و مخزن آب:
+                    </span>
+                    <span className="font-bold text-sky-400">دارد</span>
+                  </div>
+                )}
               </div>
             </div>
+
+            {/* Location Map & Navigation Apps (Neshan, Balad, Google Maps, Waze) */}
+            <div className="bg-slate-900/80 border border-slate-800 rounded-3xl p-6 space-y-5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                  <MapPin className="w-5 h-5 text-amber-400" />
+                  <span>موقعیت مکانی و مسیریابی برای بازدید</span>
+                </h2>
+                <span className="text-xs text-slate-400">{property.district}</span>
+              </div>
+
+              {property.locationVisibility !== "hidden" && property.coordinates && (
+                <LocationMapPicker
+                  lat={property.coordinates.lat}
+                  lng={property.coordinates.lng}
+                  visibility={property.locationVisibility === "approximate" ? "approximate" : "exact"}
+                  radiusMeters={property.locationRadiusMeters || 300}
+                  readOnly
+                  heightClass="h-60 sm:h-72"
+                />
+              )}
+
+              <NavigationAppLinks
+                lat={property.coordinates?.lat || 35.79}
+                lng={property.coordinates?.lng || 51.37}
+                locationVisibility={property.locationVisibility || "exact"}
+                district={property.district}
+              />
+            </div>
+
+            {/* Fair Merit-Rotation Transparency Card */}
+            {typeof property.meritScore === "number" && property.meritBreakdown && (
+              <div className="bg-slate-900/80 border border-indigo-500/25 rounded-3xl p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800/80">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-10 h-10 rounded-2xl bg-indigo-500/15 border border-indigo-400/30 flex items-center justify-center text-amber-400 shrink-0">
+                      <Cpu className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h2 className="text-sm sm:text-base font-black text-white">
+                        شفافیت امتیاز شایستگی و انصاف این آگهی
+                      </h2>
+                      <p className="text-[11px] text-slate-400">
+                        محاسبه‌شده بدون رانت پولی بر اساس انصاف قیمت محله، کیفیت فایل و واکنش واقعی کاربران
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      className={`px-3 py-1.5 rounded-xl text-xs font-black border ${
+                        property.meritScore >= 85
+                          ? "bg-amber-500/20 border-amber-500/40 text-amber-300"
+                          : property.meritScore >= 65
+                          ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-300"
+                          : property.meritScore >= 45
+                          ? "bg-sky-500/15 border-sky-500/35 text-sky-300"
+                          : "bg-rose-500/15 border-rose-500/35 text-rose-300"
+                      }`}
+                    >
+                      امتیاز {property.meritScore.toLocaleString("fa-IR")} از ۱۰۰
+                    </span>
+                    {property.meritTierLabel && (
+                      <span className="text-[11px] font-bold text-slate-300">
+                        {property.meritTierLabel}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* 4 Sub-Scores Breakdown */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
+                  <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800">
+                    <div className="text-sm font-black text-amber-400">
+                      {property.meritBreakdown.priceFairness.toLocaleString("fa-IR")} / ۳۵
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">انصاف قیمت محله</div>
+                    {typeof property.priceDiffPercent === "number" && (
+                      <div className="text-[10px] mt-1 font-bold text-slate-500">
+                        {property.priceDiffPercent <= 0
+                          ? `${Math.abs(property.priceDiffPercent).toLocaleString("fa-IR")}٪ زیر میانه محله`
+                          : `${property.priceDiffPercent.toLocaleString("fa-IR")}٪ بالای میانه محله`}
+                      </div>
+                    )}
+                  </div>
+                  <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800">
+                    <div className="text-sm font-black text-sky-400">
+                      {property.meritBreakdown.completeness.toLocaleString("fa-IR")} / ۳۰
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">کیفیت و کامل بودن</div>
+                  </div>
+                  <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800">
+                    <div className="text-sm font-black text-emerald-400">
+                      {property.meritBreakdown.engagement.toLocaleString("fa-IR")} / ۲۵
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">واکنش واقعی مردم</div>
+                    <div className="text-[10px] mt-1 text-slate-500">
+                      {(property.viewsCount || 0).toLocaleString("fa-IR")} بازدید • {(property.favoritesCount || 0).toLocaleString("fa-IR")} نشان
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800">
+                    <div className="text-sm font-black text-indigo-300">
+                      {property.meritBreakdown.trust.toLocaleString("fa-IR")} / ۱۰
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">اعتبار و سلامت فایل</div>
+                  </div>
+                </div>
+
+                {/* Actionable Improvement Tips for Owner / Agent */}
+                {Array.isArray(property.meritTips) && property.meritTips.length > 0 && (
+                  <div className="p-3.5 rounded-2xl bg-amber-500/5 border border-amber-500/20 space-y-1.5">
+                    <div className="text-xs font-black text-amber-300">
+                      پیشنهاد الگوریتم برای افزایش سرعت چرخش و دیده‌شدن این فایل:
+                    </div>
+                    <ul className="space-y-1 text-[11px] text-slate-300 list-disc list-inside">
+                      {property.meritTips.map((tip, i) => (
+                        <li key={i}>{tip}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Rahn/Ejareh Custom Converter for this unit */}
             {property.type === "rent" && (

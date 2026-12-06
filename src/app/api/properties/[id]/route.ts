@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { evaluatePropertyMerit } from "@/lib/roundRobinBump";
 
 const ALLOWED_DEAL_TYPES = ["sale", "rent", "barter", "partnership"];
 
@@ -51,6 +52,9 @@ export async function GET(
         partnershipTerms: true,
         agency: {
           select: { id: true, name: true, phone: true, isVerified: true }
+        },
+        _count: {
+          select: { favorites: true }
         }
       }
     });
@@ -113,7 +117,7 @@ export async function GET(
         parsedImages = [];
       }
       if (parsedImages.length === 0) {
-        parsedImages = ["https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80"];
+        parsedImages = ["/property-default-cover.svg"];
       }
     }
 
@@ -124,13 +128,73 @@ export async function GET(
       parsedVirtualTour = null;
     }
 
+    // Increment real view counter (non-blocking) for approved listings
+    if (property.moderationStatus === "approved") {
+      prisma.property
+        .update({
+          where: { id: propId },
+          data: { viewsCount: { increment: 1 } }
+        })
+        .catch(() => {});
+    }
+
+    const [benchmarkPool, openReportsCount] = await Promise.all([
+      prisma.property.findMany({
+        where: { moderationStatus: "approved", type: property.type },
+        select: {
+          id: true,
+          type: true,
+          district: true,
+          meters: true,
+          totalPrice: true,
+          deposit: true,
+          rent: true,
+          postKind: true,
+          agentRole: true,
+          agencyName: true,
+          tags: true
+        }
+      }),
+      prisma.report.count({
+        where: {
+          targetType: "property",
+          targetId: String(property.id),
+          status: { in: ["pending", "reviewing"] }
+        }
+      })
+    ]);
+
+    const favoritesCount = property._count?.favorites || 0;
+    const currentViewsCount = (property.viewsCount || 0) + (property.moderationStatus === "approved" ? 1 : 0);
+
+    const merit = evaluatePropertyMerit(
+      {
+        ...property,
+        images: parsedImages,
+        tags: parsedTags,
+        viewsCount: currentViewsCount,
+        favoritesCount,
+        reportsCount: openReportsCount
+      },
+      benchmarkPool
+    );
+
+    const { _count: _unusedCount, ...cleanProperty } = property;
     const formatted = {
-      ...property,
+      ...cleanProperty,
       images: parsedImages,
       tags: parsedTags,
       virtualTour: parsedVirtualTour,
       videoUrl: property.videoTourUrl,
-      coordinates: { lat: property.lat, lng: property.lng }
+      coordinates: { lat: property.lat, lng: property.lng },
+      viewsCount: currentViewsCount,
+      favoritesCount,
+      meritScore: merit.meritScore,
+      meritTier: merit.meritTier,
+      meritTierLabel: merit.meritTierLabel,
+      priceDiffPercent: merit.priceDiffPercent,
+      meritBreakdown: merit.meritBreakdown,
+      meritTips: merit.meritTips
     };
 
     return NextResponse.json({ success: true, property: formatted });
@@ -211,6 +275,11 @@ export async function PUT(
       hasElevator,
       hasStorage,
       hasBalcony,
+      hasRoofGarden,
+      hasPoolSaunaJacuzzi,
+      hasFiberInternet,
+      hasCentralAntenna,
+      hasWaterPumpTank,
       coolingSystem,
       heatingSystem,
       flooring,
@@ -229,6 +298,8 @@ export async function PUT(
       tags,
       lat,
       lng,
+      locationVisibility,
+      locationRadiusMeters,
       barterTerms,
       partnershipTerms
     } = body;
@@ -311,6 +382,11 @@ export async function PUT(
     if (hasElevator !== undefined) updateData.hasElevator = Boolean(hasElevator);
     if (hasStorage !== undefined) updateData.hasStorage = Boolean(hasStorage);
     if (hasBalcony !== undefined) updateData.hasBalcony = Boolean(hasBalcony);
+    if (hasRoofGarden !== undefined) updateData.hasRoofGarden = Boolean(hasRoofGarden);
+    if (hasPoolSaunaJacuzzi !== undefined) updateData.hasPoolSaunaJacuzzi = Boolean(hasPoolSaunaJacuzzi);
+    if (hasFiberInternet !== undefined) updateData.hasFiberInternet = Boolean(hasFiberInternet);
+    if (hasCentralAntenna !== undefined) updateData.hasCentralAntenna = Boolean(hasCentralAntenna);
+    if (hasWaterPumpTank !== undefined) updateData.hasWaterPumpTank = Boolean(hasWaterPumpTank);
     if (coolingSystem !== undefined) updateData.coolingSystem = coolingSystem ? String(coolingSystem) : null;
     if (heatingSystem !== undefined) updateData.heatingSystem = heatingSystem ? String(heatingSystem) : null;
     if (flooring !== undefined) updateData.flooring = flooring ? String(flooring) : null;
@@ -322,6 +398,12 @@ export async function PUT(
     if (description !== undefined) updateData.description = String(description);
     if (lat !== undefined) updateData.lat = Number(lat) || property.lat;
     if (lng !== undefined) updateData.lng = Number(lng) || property.lng;
+    if (locationVisibility !== undefined && ["exact", "approximate", "hidden"].includes(String(locationVisibility))) {
+      updateData.locationVisibility = String(locationVisibility);
+    }
+    if (locationRadiusMeters !== undefined) {
+      updateData.locationRadiusMeters = Math.min(5000, Math.max(50, Math.round(Number(locationRadiusMeters) || 300)));
+    }
 
     updateData.isBarter = isBarter;
     updateData.isPartnership = isPartnership;

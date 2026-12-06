@@ -177,6 +177,21 @@ export async function GET() {
       where: { agencyId: agency.id, status: "accepted" }
     });
 
+    const pendingJoinRequests = await prisma.agentProfile.findMany({
+      where: { requestedAgencyId: agency.id },
+      include: {
+        user: {
+          select: {
+            id: true,
+            fullName: true,
+            contact: true,
+            phone: true
+          }
+        }
+      },
+      orderBy: { createdAt: "desc" }
+    });
+
     // Real database KPIs
     const metrics = {
       totalAgents: agentsList.length,
@@ -208,6 +223,7 @@ export async function GET() {
       agency,
       agencyProperties,
       agentsList,
+      pendingJoinRequests,
       neshasstSessions,
       metrics
     });

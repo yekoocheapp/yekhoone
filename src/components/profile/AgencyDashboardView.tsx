@@ -21,7 +21,8 @@ import {
   ArrowUpCircle,
   Search,
   AlertTriangle,
-  Phone
+  Phone,
+  Key
 } from "lucide-react";
 import { formatPersianNumber } from "@/data/properties";
 
@@ -159,6 +160,31 @@ export default function AgencyDashboardView() {
   const [removingAgent, setRemovingAgent] = useState<AgentListItem | null>(null);
   const [isRemovingAgentLoading, setIsRemovingAgentLoading] = useState(false);
 
+  // Direct Agent Creation & Existing Agent Linking & Join Requests
+  const [pendingJoinRequests, setPendingJoinRequests] = useState<Array<{
+    id: string;
+    userId: string;
+    nationalCode?: string | null;
+    licenseCode?: string | null;
+    specialtyDistrict?: string | null;
+    createdAt: string;
+    user: { id: string; fullName: string; contact: string; phone?: string | null };
+  }>>([]);
+  const [isCreatingAgent, setIsCreatingAgent] = useState(false);
+  const [createAgentFirstName, setCreateAgentFirstName] = useState("");
+  const [createAgentLastName, setCreateAgentLastName] = useState("");
+  const [createAgentContact, setCreateAgentContact] = useState("");
+  const [createAgentPassword, setCreateAgentPassword] = useState("");
+  const [createAgentDistrict, setCreateAgentDistrict] = useState("");
+  const [createAgentLoading, setCreateAgentLoading] = useState(false);
+  const [createAgentError, setCreateAgentError] = useState<string | null>(null);
+
+  const [isAddingExistingAgent, setIsAddingExistingAgent] = useState(false);
+  const [existingAgentContact, setExistingAgentContact] = useState("");
+  const [addExistingLoading, setAddExistingLoading] = useState(false);
+  const [addExistingError, setAddExistingError] = useState<string | null>(null);
+  const [processingRequestId, setProcessingRequestId] = useState<string | null>(null);
+
   // Property Actions (Bump & Delete)
   const [bumpingPropertyId, setBumpingPropertyId] = useState<number | null>(null);
   const [deletingProperty, setDeletingProperty] = useState<AgencyProperty | null>(null);
@@ -207,6 +233,7 @@ export default function AgencyDashboardView() {
           }
           if (data.agencyProperties) setAgencyProperties(data.agencyProperties);
           if (data.agentsList) setAgentsList(data.agentsList);
+          if (data.pendingJoinRequests) setPendingJoinRequests(data.pendingJoinRequests);
           if (data.neshasstSessions) setNeshasstSessions(data.neshasstSessions);
           if (data.metrics) setMetrics(data.metrics);
         }
@@ -232,6 +259,103 @@ export default function AgencyDashboardView() {
   }, []);
 
   // Save Legal & Admin Settings
+  const reloadAgencySummary = async () => {
+    try {
+      const res = await fetch("/api/profile/agency");
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.success) {
+        if (data.agentsList) setAgentsList(data.agentsList);
+        if (data.pendingJoinRequests) setPendingJoinRequests(data.pendingJoinRequests);
+        if (data.metrics) setMetrics(data.metrics);
+      }
+    } catch {}
+  };
+
+  const handleCreateAgent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreateAgentError(null);
+    setCreateAgentLoading(true);
+    try {
+      const res = await fetch("/api/agency/agents/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          firstName: createAgentFirstName.trim(),
+          lastName: createAgentLastName.trim(),
+          contact: createAgentContact.trim(),
+          password: createAgentPassword,
+          specialtyDistrict: createAgentDistrict.trim() || undefined
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setCreateAgentError(data.error || "خطا در ثبت‌نام مشاور جدید");
+      } else {
+        showSuccess("مشاور جدید با موفقیت ثبت‌نام و به دپارتمان اضافه شد.");
+        setIsCreatingAgent(false);
+        setCreateAgentFirstName("");
+        setCreateAgentLastName("");
+        setCreateAgentContact("");
+        setCreateAgentPassword("");
+        setCreateAgentDistrict("");
+        await reloadAgencySummary();
+      }
+    } catch {
+      setCreateAgentError("خطا در ارتباط با سرور");
+    } finally {
+      setCreateAgentLoading(false);
+    }
+  };
+
+  const handleAddExistingAgent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAddExistingError(null);
+    setAddExistingLoading(true);
+    try {
+      const res = await fetch("/api/agency/agents/add-existing", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contact: existingAgentContact.trim() })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setAddExistingError(data.error || "خطا در افزودن مشاور");
+      } else {
+        showSuccess(data.message || "مشاور با موفقیت به دپارتمان اضافه شد.");
+        setIsAddingExistingAgent(false);
+        setExistingAgentContact("");
+        await reloadAgencySummary();
+      }
+    } catch {
+      setAddExistingError("خطا در ارتباط با سرور");
+    } finally {
+      setAddExistingLoading(false);
+    }
+  };
+
+  const handleJoinRequestAction = async (agentUserId: string, action: "approve" | "reject") => {
+    setProcessingRequestId(agentUserId);
+    try {
+      const res = await fetch("/api/agency/agents/requests", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agentUserId, action })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showSuccess(action === "approve" ? "درخواست مشاور تأیید و به تیم اضافه شد." : "درخواست عضویت رد شد.");
+        await reloadAgencySummary();
+      } else {
+        alert(data.error || "خطا در پردازش درخواست");
+      }
+    } catch {
+      alert("خطا در ارتباط با سرور");
+    } finally {
+      setProcessingRequestId(null);
+    }
+  };
+
   const handleSaveLegal = async () => {
     setSaving(true);
     setSaveSuccess(false);
@@ -808,7 +932,7 @@ export default function AgencyDashboardView() {
 
             <div className="flex items-center gap-3">
               <Link
-                href="/property/new"
+                href="/submit-property"
                 className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-l from-amber-500 to-amber-600 hover:from-amber-400 text-slate-950 font-bold text-xs shadow-md shadow-amber-500/20 transition-all shrink-0"
               >
                 <Plus className="w-4 h-4" />
@@ -983,17 +1107,58 @@ export default function AgencyDashboardView() {
               </p>
             </div>
 
-            <div className="flex items-center gap-3">
-              {!isInvitingAgent && (
-                <button
-                  type="button"
-                  onClick={() => setIsInvitingAgent(true)}
-                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-l from-purple-500 to-indigo-600 text-white font-bold text-xs shadow-md shadow-purple-500/20 transition-all shrink-0"
-                >
-                  <UserPlus className="w-4 h-4" />
-                  <span>صدور دعوت‌نامه جدید</span>
-                </button>
-              )}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !isCreatingAgent;
+                  setIsCreatingAgent(next);
+                  setIsAddingExistingAgent(false);
+                  setIsInvitingAgent(false);
+                }}
+                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-bold text-xs transition-all shrink-0 ${
+                  isCreatingAgent
+                    ? "bg-emerald-500 text-slate-950 ring-2 ring-emerald-300 shadow-lg shadow-emerald-500/30 underline underline-offset-4"
+                    : "bg-emerald-600/90 hover:bg-emerald-500 text-white shadow-md shadow-emerald-500/20"
+                }`}
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>ثبت‌نام مشاور جدید</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !isAddingExistingAgent;
+                  setIsAddingExistingAgent(next);
+                  setIsCreatingAgent(false);
+                  setIsInvitingAgent(false);
+                }}
+                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl border font-bold text-xs transition-all shrink-0 ${
+                  isAddingExistingAgent
+                    ? "bg-sky-600/25 border-sky-400 text-white ring-2 ring-sky-400/70 shadow-lg shadow-sky-500/20 underline underline-offset-4"
+                    : "bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200"
+                }`}
+              >
+                <Users className="w-4 h-4 text-sky-400" />
+                <span>افزودن مشاور قبلی</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !isInvitingAgent;
+                  setIsInvitingAgent(next);
+                  setIsCreatingAgent(false);
+                  setIsAddingExistingAgent(false);
+                }}
+                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-l from-purple-500 to-indigo-600 text-white font-bold text-xs transition-all shrink-0 ${
+                  isInvitingAgent
+                    ? "ring-2 ring-purple-300 shadow-lg shadow-purple-500/40 underline underline-offset-4"
+                    : "shadow-md shadow-purple-500/20 opacity-90 hover:opacity-100"
+                }`}
+              >
+                <Key className="w-4 h-4" />
+                <span>صدور دعوت‌نامه</span>
+              </button>
             </div>
           </div>
 
@@ -1060,6 +1225,202 @@ export default function AgencyDashboardView() {
                 </button>
               </div>
             </form>
+          )}
+
+          {/* Direct Create Agent Form */}
+          {isCreatingAgent && (
+            <form
+              onSubmit={handleCreateAgent}
+              className="p-5 sm:p-6 rounded-3xl bg-slate-900 border border-emerald-500/40 space-y-4 shadow-xl animate-in zoom-in-95"
+            >
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <UserPlus className="w-4 h-4 text-emerald-400" />
+                <span>ثبت‌نام مستقیم مشاور جدید زیرمجموعه دپارتمان</span>
+              </h3>
+
+              {createAgentError && (
+                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300 font-bold">
+                  {createAgentError}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">نام</label>
+                  <input
+                    type="text"
+                    required
+                    value={createAgentFirstName}
+                    onChange={(e) => setCreateAgentFirstName(e.target.value)}
+                    placeholder="نام مشاور"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">نام خانوادگی</label>
+                  <input
+                    type="text"
+                    required
+                    value={createAgentLastName}
+                    onChange={(e) => setCreateAgentLastName(e.target.value)}
+                    placeholder="نام خانوادگی مشاور"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">شماره موبایل یا ایمیل</label>
+                  <input
+                    type="text"
+                    required
+                    dir="ltr"
+                    value={createAgentContact}
+                    onChange={(e) => setCreateAgentContact(e.target.value)}
+                    placeholder="09123456789"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs text-left font-sans"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">کلمه عبور اولیه (حداقل ۶ کاراکتر)</label>
+                  <input
+                    type="text"
+                    required
+                    dir="ltr"
+                    value={createAgentPassword}
+                    onChange={(e) => setCreateAgentPassword(e.target.value)}
+                    placeholder="******"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs text-left font-sans"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">منطقه تخصصی (اختیاری)</label>
+                  <input
+                    type="text"
+                    value={createAgentDistrict}
+                    onChange={(e) => setCreateAgentDistrict(e.target.value)}
+                    placeholder="مثلاً منطقه ۱ و ۳"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsCreatingAgent(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-slate-400 hover:text-white"
+                >
+                  انصراف
+                </button>
+                <button
+                  type="submit"
+                  disabled={createAgentLoading}
+                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-lg disabled:opacity-50"
+                >
+                  {createAgentLoading ? "در حال ثبت..." : "ثبت‌نام و افزودن مشاور"}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Add Existing Registered Agent Form */}
+          {isAddingExistingAgent && (
+            <form
+              onSubmit={handleAddExistingAgent}
+              className="p-5 sm:p-6 rounded-3xl bg-slate-900 border border-sky-500/40 space-y-4 shadow-xl animate-in zoom-in-95"
+            >
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <Users className="w-4 h-4 text-sky-400" />
+                <span>افزودن مشاورِ قبلاً ثبت‌نام شده به تیم دپارتمان</span>
+              </h3>
+
+              {addExistingError && (
+                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300 font-bold">
+                  {addExistingError}
+                </div>
+              )}
+
+              <div className="max-w-md">
+                <label className="block text-[11px] text-slate-400 mb-1">شماره موبایل یا ایمیل مشاور ثبت‌نام شده</label>
+                <input
+                  type="text"
+                  required
+                  dir="ltr"
+                  value={existingAgentContact}
+                  onChange={(e) => setExistingAgentContact(e.target.value)}
+                  placeholder="09123456789"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs text-left font-sans"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAddingExistingAgent(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-slate-400 hover:text-white"
+                >
+                  انصراف
+                </button>
+                <button
+                  type="submit"
+                  disabled={addExistingLoading}
+                  className="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow-lg disabled:opacity-50"
+                >
+                  {addExistingLoading ? "در حال بررسی..." : "افزودن به مشاوران آژانس"}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Pending Join Requests from Agents */}
+          {pendingJoinRequests.length > 0 && (
+            <div className="p-5 rounded-3xl bg-amber-500/5 border border-amber-500/30 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-amber-300 flex items-center gap-2">
+                  <Sparkles className="w-4 h-4" />
+                  <span>درخواست‌های پیوستن مشاوران ({pendingJoinRequests.length})</span>
+                </h3>
+                <span className="text-[11px] text-slate-400">مشاورانی که هنگام ثبت‌نام نام آژانس شما را انتخاب کرده‌اند</span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {pendingJoinRequests.map((req) => (
+                  <div
+                    key={req.id}
+                    className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center justify-between gap-3"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="text-xs font-bold text-white truncate">{req.user.fullName}</div>
+                      <div className="text-[11px] text-slate-400 font-sans" dir="ltr">
+                        {req.user.phone || req.user.contact}
+                      </div>
+                      {(req.nationalCode || req.licenseCode) && (
+                        <div className="text-[10px] text-slate-500 flex items-center gap-2">
+                          {req.nationalCode && <span>کد ملی: {req.nationalCode}</span>}
+                          {req.licenseCode && <span>پروانه: {req.licenseCode}</span>}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={processingRequestId === req.userId}
+                        onClick={() => handleJoinRequestAction(req.userId, "approve")}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold disabled:opacity-50"
+                      >
+                        تأیید و افزودن
+                      </button>
+                      <button
+                        type="button"
+                        disabled={processingRequestId === req.userId}
+                        onClick={() => handleJoinRequestAction(req.userId, "reject")}
+                        className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-rose-600/80 text-slate-300 hover:text-white text-[11px] font-bold disabled:opacity-50"
+                      >
+                        رد
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
           )}
 
           {/* Agents Grid */}

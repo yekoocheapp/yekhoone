@@ -96,7 +96,7 @@ export default function SubmitPropertyPage() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-xl mx-auto text-right text-xs">
               <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-slate-800/80 flex items-center gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span className="text-slate-300">انتشار روی نقشه ۳بعدی کاداستر</span>
+                <span className="text-slate-300">انتشار روی نقشه هوشمند تهران</span>
               </div>
               <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-slate-800/80 flex items-center gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />

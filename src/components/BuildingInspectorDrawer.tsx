@@ -13,6 +13,7 @@ import {
   formatPersianNumber
 } from "@/data/properties";
 import BuildingFacadeView from "@/components/BuildingFacadeView";
+import NavigationAppLinks from "@/components/NavigationAppLinks";
 import {
   Building2,
   MapPin,
@@ -117,6 +118,17 @@ export default function BuildingInspectorDrawer({
         >
           <X className="w-5 h-5" />
         </button>
+      </div>
+
+      {/* ==================== DIRECT NAVIGATION APPS (NESHAN, BALAD, GOOGLE, WAZE) ==================== */}
+      <div className="px-4 py-3 bg-slate-950/90 border-b border-slate-800/80 shrink-0">
+        <NavigationAppLinks
+          lat={building.coordinates.lat}
+          lng={building.coordinates.lng}
+          locationVisibility="exact"
+          district={building.district}
+          compact
+        />
       </div>
 
       {/* ==================== VIEW MODE TABS ==================== */}

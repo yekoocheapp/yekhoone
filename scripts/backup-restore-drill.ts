@@ -9,6 +9,7 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 import { PrismaClient } from "@prisma/client";
+import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 
 function computeFileSha256(filePath: string): string {
   const fileBuffer = fs.readFileSync(filePath);
@@ -49,11 +50,7 @@ async function runBackupRestoreDrill() {
     fs.copyFileSync(drillBackupPath, drillWorkingPath);
 
     const testPrisma = new PrismaClient({
-      datasources: {
-        db: {
-          url: `file:${drillWorkingPath}`,
-        },
-      },
+      adapter: new PrismaBetterSqlite3({ url: drillWorkingPath }),
     });
 
     const initialUsersCount = await testPrisma.user.count();
@@ -94,11 +91,7 @@ async function runBackupRestoreDrill() {
 
     // 5. Verify data state on restored copy
     const verifyPrisma = new PrismaClient({
-      datasources: {
-        db: {
-          url: `file:${drillWorkingPath}`,
-        },
-      },
+      adapter: new PrismaBetterSqlite3({ url: drillWorkingPath }),
     });
 
     const restoredUsersCount = await verifyPrisma.user.count();

@@ -29,7 +29,7 @@ interface UserContextType {
   isFavorite: (propertyId: number) => boolean;
 
   // Classic sign-up & sign-in for everyone
-  signUpClassic: (data: { firstName: string; lastName: string; contact: string; password?: string; role?: UserRole }) => Promise<{ success: boolean; error?: string; userName?: string }>;
+  signUpClassic: (data: { firstName: string; lastName: string; contact: string; password?: string; role?: UserRole; extraFields?: Record<string, unknown> }) => Promise<{ success: boolean; error?: string; userName?: string }>;
   signInClassic: (data: { contact: string; password?: string }) => Promise<{ success: boolean; error?: string; userName?: string }>;
 
   // Category completion in Profile
@@ -231,7 +231,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   };
 
   // Step 1: Real Database Sign-Up via Backend API
-  const signUpClassic = async (data: { firstName: string; lastName: string; contact: string; password?: string; role?: UserRole }): Promise<{ success: boolean; error?: string; userName?: string }> => {
+  const signUpClassic = async (data: { firstName: string; lastName: string; contact: string; password?: string; role?: UserRole; extraFields?: Record<string, unknown> }): Promise<{ success: boolean; error?: string; userName?: string }> => {
     const chosenRole: UserRole = data.role && data.role !== "guest" ? data.role : "buyer";
     try {
       const res = await fetch("/api/auth/signup", {
@@ -242,7 +242,8 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
           lastName: data.lastName.trim(),
           contact: data.contact.trim(),
           password: data.password || "123456",
-          role: chosenRole
+          role: chosenRole,
+          ...(data.extraFields || {})
         })
       });
 
