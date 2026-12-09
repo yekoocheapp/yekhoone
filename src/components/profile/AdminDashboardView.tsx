@@ -2,8 +2,14 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import BookmarkedPropertiesPanel from "@/components/profile/BookmarkedPropertiesPanel";
+import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
+import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
 import {
   ShieldAlert,
+  Bookmark,
+  BarChart3,
+  MessageSquare,
   Users,
   Building2,
   FileText,
@@ -198,8 +204,16 @@ interface RoleUpgradeRequestItem {
   };
 }
 
-export default function AdminDashboardView() {
-  const [activeTab, setActiveTab] = useState<"overview" | "users" | "role_requests" | "agencies" | "properties" | "reports" | "audit_logs">("overview");
+export default function AdminDashboardView({
+  initialTab = "overview"
+}: {
+  initialTab?: "overview" | "users" | "role_requests" | "agencies" | "properties" | "reports" | "audit_logs" | "chat" | "analytics" | "favorites";
+} = {}) {
+  const [activeTab, setActiveTab] = useState<"overview" | "users" | "role_requests" | "agencies" | "properties" | "reports" | "audit_logs" | "chat" | "analytics" | "favorites">(initialTab);
+
+  useEffect(() => {
+    if (initialTab) setActiveTab(initialTab);
+  }, [initialTab]);
   const [roleRequestsList, setRoleRequestsList] = useState<RoleUpgradeRequestItem[]>([]);
   const [processingRequestId, setProcessingRequestId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -771,7 +785,10 @@ export default function AdminDashboardView() {
           { id: "agencies", label: "احراز دپارتمان‌ها", icon: Building2 },
           { id: "properties", label: "میز ممیزی املاک", icon: FileText },
           { id: "reports", label: "گزارش‌های تخلف", icon: AlertTriangle },
-          { id: "audit_logs", label: "دفترچه ثبت وقایع", icon: History }
+          { id: "audit_logs", label: "دفترچه ثبت وقایع", icon: History },
+          { id: "chat", label: "گفتگوها و چت", icon: MessageSquare },
+          { id: "analytics", label: "آمار بازدید", icon: BarChart3 },
+          { id: "favorites", label: "نشان‌شده‌ها", icon: Bookmark }
         ].map(t => {
           const Icon = t.icon;
           const isActive = activeTab === t.id;
@@ -792,6 +809,15 @@ export default function AdminDashboardView() {
           );
         })}
       </div>
+
+      {/* TAB: CHAT INBOX */}
+      {activeTab === "chat" && <ChatInboxPanel />}
+
+      {/* TAB: VIEWS ANALYTICS */}
+      {activeTab === "analytics" && <ViewsAnalyticsPanel />}
+
+      {/* TAB: BOOKMARKED PROPERTIES */}
+      {activeTab === "favorites" && <BookmarkedPropertiesPanel />}
 
       {/* TAB 1: OVERVIEW */}
       {activeTab === "overview" && (

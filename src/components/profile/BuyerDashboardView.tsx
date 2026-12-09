@@ -3,10 +3,14 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
+import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
 import {
   Sparkles,
+  BarChart3,
+  MessageSquare,
   SlidersHorizontal,
-  Heart,
+  Bookmark,
   Search,
   ArrowRightLeft,
   Calendar,
@@ -92,6 +96,8 @@ const URGENCY_OPTIONS = [
 
 export type BuyerTab =
   | "overview"
+  | "analytics"
+  | "chat"
   | "favorites"
   | "saved_searches"
   | "barter"
@@ -223,6 +229,10 @@ export default function BuyerDashboardView({
 }: BuyerDashboardViewProps = {}) {
   const { baseUser, logout, updateBaseUser, toggleFavorite, currentRole, setCurrentRole } = useUser();
   const [activeTab, setActiveTab] = useState<BuyerTab>(initialTab);
+
+  useEffect(() => {
+    if (initialTab) setActiveTab(initialTab);
+  }, [initialTab]);
 
   // Role Switcher & Delete Account States (Inside Settings)
   const [roleSwitching, setRoleSwitching] = useState(false);
@@ -1008,6 +1018,8 @@ export default function BuyerDashboardView({
 
   const TAB_ITEMS: { id: BuyerTab; label: string; icon: React.ComponentType<{ className?: string }>; count?: number }[] = [
     { id: "overview", label: "پیشخوان و خلاصه", icon: Sparkles },
+    { id: "chat", label: "گفتگوها و چت", icon: MessageSquare },
+    { id: "analytics", label: "آمار بازدید", icon: BarChart3 },
     { id: "settings", label: "تنظیمات و هویت", icon: Settings }
   ];
 
@@ -1071,6 +1083,12 @@ export default function BuyerDashboardView({
         </div>
       )}
 
+      {/* TAB: CHAT INBOX */}
+      {activeTab === "chat" && <ChatInboxPanel />}
+
+      {/* TAB: VIEWS ANALYTICS */}
+      {activeTab === "analytics" && <ViewsAnalyticsPanel />}
+
       {/* TAB 1: OVERVIEW */}
       {activeTab === "overview" && (
         <div className="space-y-6 animate-fadeIn">
@@ -1084,7 +1102,7 @@ export default function BuyerDashboardView({
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-semibold text-slate-400">نشان‌شده‌ها</span>
                 <div className="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center group-hover:scale-105 transition-transform">
-                  <Heart className="w-4 h-4" />
+                  <Bookmark className="w-4 h-4" />
                 </div>
               </div>
               <div className="text-2xl sm:text-3xl font-black text-white">
@@ -1296,7 +1314,7 @@ export default function BuyerDashboardView({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 sm:p-6 rounded-3xl bg-slate-900/60 border border-slate-800">
             <div>
               <h3 className="text-base font-black text-white flex items-center gap-2">
-                <Heart className="w-5 h-5 text-rose-500 fill-rose-500" />
+                <Bookmark className="w-5 h-5 text-amber-400 fill-amber-400" />
                 <span>املاک نشان‌شده شما</span>
                 <span className="text-xs px-2.5 py-0.5 rounded-full bg-slate-800 text-amber-400 font-bold border border-slate-700">
                   {formatPersianNumber(favorites.length)} ملک
@@ -1319,12 +1337,12 @@ export default function BuyerDashboardView({
           {favorites.length === 0 ? (
             <div className="text-center py-16 px-4 rounded-3xl bg-slate-900/40 border border-dashed border-slate-800 space-y-4 max-w-lg mx-auto">
               <div className="w-16 h-16 rounded-2xl bg-slate-800/80 border border-slate-700 flex items-center justify-center mx-auto text-slate-500">
-                <Heart className="w-8 h-8" />
+                <Bookmark className="w-8 h-8" />
               </div>
               <div className="space-y-1">
                 <h4 className="text-sm font-black text-white">لیست نشان‌شده‌های شما خالی است</h4>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  هنگام گشت‌وگذار در املاک صفحه اصلی یا نقشه هوشمند، با کلیک بر روی آیکون قلب، ملک به این بخش اضافه می‌شود.
+                  هنگام گشت‌وگذار در املاک صفحه اصلی یا نقشه هوشمند، با کلیک بر روی آیکون نشان (بوکمارک)، ملک به این بخش اضافه می‌شود.
                 </p>
               </div>
               <Link
@@ -1395,12 +1413,12 @@ export default function BuyerDashboardView({
                       </div>
 
                       {/* Bottom District & Type on Image */}
-                      <div className="absolute bottom-3 right-3 left-3 flex items-center justify-between text-xs text-white">
-                        <span className="flex items-center gap-1 font-bold drop-shadow">
-                          <MapPin className="w-3.5 h-3.5 text-amber-400" />
-                          {prop.district}
+                      <div className="absolute bottom-2.5 inset-x-3 flex items-center justify-between gap-2 text-xs text-white">
+                        <span title={prop.district} className="flex items-center gap-1 font-bold drop-shadow min-w-0 truncate">
+                          <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                          <span className="truncate">{prop.district}</span>
                         </span>
-                        <span className="text-[11px] text-slate-300 font-semibold drop-shadow">
+                        <span className="text-[11px] text-slate-300 font-semibold drop-shadow shrink-0 whitespace-nowrap">
                           {prop.propertyType || "مسکونی"}
                         </span>
                       </div>

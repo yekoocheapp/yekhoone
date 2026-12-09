@@ -17,9 +17,10 @@ model User {
   phone        String?
   email        String?
   passwordHash String
-  role         String   @default("buyer") // buyer, seller, agent, agency, admin
-  isVerified   Boolean  @default(false)
-  createdAt    DateTime @default(now())
+  role         String    @default("buyer") // buyer, seller, agent, agency, admin
+  isVerified   Boolean   @default(false)
+  lastSeenAt   DateTime?
+  createdAt    DateTime  @default(now())
   updatedAt    DateTime @updatedAt
 
   buyerProfile  BuyerProfile?
@@ -35,6 +36,10 @@ model User {
   acceptedInvitations AgencyInvitation[]   @relation("AcceptedInvitations")
   reports             Report[]             @relation("UserReports")
   roleUpgradeRequests RoleUpgradeRequest[]
+  notifications       Notification[]
+  buyerConversations  ChatConversation[]   @relation("ChatAsBuyer")
+  ownerConversations  ChatConversation[]   @relation("ChatAsOwner")
+  sentChatMessages    ChatMessage[]        @relation("SentMessages")
 }
 
 model BuyerProfile {
@@ -182,6 +187,13 @@ model Property {
   lng                 Float
   locationVisibility   String   @default("approximate") // exact, approximate, hidden
   locationRadiusMeters Int      @default(300)
+  contactPreference    String   @default("both") // both, phone_only, chat_only
+  callHoursAllDay      Boolean  @default(true)
+  callStartHour        Int      @default(9)
+  callEndHour          Int      @default(21)
+  chatHoursAllDay      Boolean  @default(true)
+  chatStartHour        Int      @default(9)
+  chatEndHour          Int      @default(22)
   lastAlgorithmicBump  String?
   nextAlgorithmicBump  String?
   bumpIntervalHours    Int      @default(4)
@@ -199,6 +211,8 @@ model Property {
   partnershipTerms PartnershipTerms?
   favorites        Favorite[]
   neshasstSessions NeshasstSession[]
+  views            PropertyView[]
+  conversations    ChatConversation[]
 }
 
 model BarterTerms {
@@ -343,4 +357,73 @@ model RoleUpgradeRequest {
 
   @@index([userId])
   @@index([status])
+}
+
+model Notification {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type       String   @default("bookmark") // bookmark, system
+  title      String
+  message    String
+  propertyId Int?
+  isRead     Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@index([userId, isRead])
+  @@index([userId, createdAt])
+}
+
+model PropertyView {
+  id         String   @id @default(cuid())
+  propertyId Int
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  viewerKey  String?
+  createdAt  DateTime @default(now())
+
+  @@index([propertyId, createdAt])
+  @@index([createdAt])
+}
+
+model ChatConversation {
+  id         String        @id @default(cuid())
+  propertyId Int
+  property   Property      @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  buyerId    String
+  buyer      User          @relation("ChatAsBuyer", fields: [buyerId], references: [id], onDelete: Cascade)
+  ownerId    String
+  owner      User          @relation("ChatAsOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+  messages   ChatMessage[]
+
+  @@unique([propertyId, buyerId])
+  @@index([buyerId, updatedAt])
+  @@index([ownerId, updatedAt])
+}
+
+model ChatMessage {
+  id             String           @id @default(cuid())
+  conversationId String
+  conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       String
+  sender         User             @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  messageType    String           @default("text") // text, image, document, voice, location
+  body           String
+  attachmentUrl  String?
+  attachmentName String?
+  attachmentMime String?
+  attachmentSize Int?
+  voiceDuration  Int?
+  locationLat    Float?
+  locationLng     Float?
+  locationLabel   String?
+  editedAt        DateTime?
+  deletedForBuyer Boolean          @default(false)
+  deletedForOwner Boolean          @default(false)
+  deletedForAll   Boolean          @default(false)
+  isRead          Boolean          @default(false)
+  createdAt       DateTime         @default(now())
+
+  @@index([conversationId, createdAt])
 }

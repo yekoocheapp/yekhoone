@@ -2,6 +2,11 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { evaluatePropertyMerit } from "@/lib/roundRobinBump";
+import {
+  isPhoneAllowedByPreference,
+  isWithinAllowedHours,
+  normalizeContactPreference
+} from "@/lib/contactSchedule";
 
 const ALLOWED_DEAL_TYPES = ["sale", "rent", "barter", "partnership"];
 
@@ -63,9 +68,10 @@ export async function GET(
       return NextResponse.json({ error: "فایل ملکی مورد نظر یافت نشد." }, { status: 404 });
     }
 
+    const currentUser = await getCurrentUser();
+
     // Moderation gate: Non-approved listings are only visible to the owner, assigned agent, agency manager, or admin
     if (property.moderationStatus && property.moderationStatus !== "approved") {
-      const currentUser = await getCurrentUser();
       const isOwner = Boolean(currentUser && property.userId && property.userId === currentUser.id);
       const isAssignedAgent = Boolean(
         currentUser &&
@@ -88,6 +94,58 @@ export async function GET(
           { status: 404 }
         );
       }
+    }
+
+    // Record live property view event (with 5s dedup to prevent React StrictMode double-counting)
+    try {
+      const forwardedFor = request.headers.get("x-forwarded-for") || "";
+      const clientIp = forwardedFor.split(",")[0]?.trim() || "anon";
+      const viewerKey = currentUser ? `u:${currentUser.id}` : `ip:${clientIp}`;
+      const fiveSecondsAgo = new Date(Date.now() - 5000);
+
+      let recentlyViewed = false;
+      if (prisma.propertyView) {
+        const recent = await prisma.propertyView.findFirst({
+          where: {
+            propertyId: propId,
+            viewerKey,
+            createdAt: { gte: fiveSecondsAgo }
+          },
+          select: { id: true }
+        });
+        recentlyViewed = Boolean(recent);
+        if (!recentlyViewed) {
+          await Promise.all([
+            prisma.propertyView.create({
+              data: { propertyId: propId, viewerKey }
+            }),
+            prisma.property.update({
+              where: { id: propId },
+              data: { viewsCount: { increment: 1 } }
+            })
+          ]);
+        }
+      } else {
+        const recentRows = await prisma.$queryRaw<Array<{ id: string }>>`
+          SELECT id FROM PropertyView
+          WHERE propertyId = ${propId} AND viewerKey = ${viewerKey} AND createdAt >= ${fiveSecondsAgo.toISOString()}
+          LIMIT 1
+        `;
+        recentlyViewed = recentRows.length > 0;
+        if (!recentlyViewed) {
+          const vid = `pv_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+          await prisma.$executeRaw`
+            INSERT INTO PropertyView (id, propertyId, viewerKey, createdAt)
+            VALUES (${vid}, ${propId}, ${viewerKey}, ${new Date().toISOString()})
+          `;
+          await prisma.property.update({
+            where: { id: propId },
+            data: { viewsCount: { increment: 1 } }
+          });
+        }
+      }
+    } catch (viewErr) {
+      console.warn("Non-fatal property view tracking error:", viewErr);
     }
 
     let parsedTags: string[] = [];
@@ -126,16 +184,6 @@ export async function GET(
       parsedVirtualTour = property.virtualTourData ? JSON.parse(property.virtualTourData) : null;
     } catch {
       parsedVirtualTour = null;
-    }
-
-    // Increment real view counter (non-blocking) for approved listings
-    if (property.moderationStatus === "approved") {
-      prisma.property
-        .update({
-          where: { id: propId },
-          data: { viewsCount: { increment: 1 } }
-        })
-        .catch(() => {});
     }
 
     const [benchmarkPool, openReportsCount] = await Promise.all([
@@ -179,9 +227,40 @@ export async function GET(
       benchmarkPool
     );
 
+    const pref = normalizeContactPreference(property.contactPreference);
+    const isOwnerOrAdmin = Boolean(
+      currentUser &&
+        (currentUser.role === "admin" ||
+          (property.userId && property.userId === currentUser.id))
+    );
+    const canSeePhone =
+      isOwnerOrAdmin ||
+      (Boolean(currentUser) &&
+        isPhoneAllowedByPreference(pref) &&
+        isWithinAllowedHours(
+          property.callHoursAllDay,
+          property.callStartHour,
+          property.callEndHour
+        ));
+
     const { _count: _unusedCount, ...cleanProperty } = property;
     const formatted = {
       ...cleanProperty,
+      agentPhone: canSeePhone ? property.agentPhone : "",
+      agencyPhone: canSeePhone ? property.agencyPhone : "",
+      agency: property.agency
+        ? {
+            ...property.agency,
+            phone: canSeePhone ? property.agency.phone : ""
+          }
+        : null,
+      contactPreference: pref,
+      callHoursAllDay: property.callHoursAllDay ?? true,
+      callStartHour: property.callStartHour ?? 9,
+      callEndHour: property.callEndHour ?? 21,
+      chatHoursAllDay: property.chatHoursAllDay ?? true,
+      chatStartHour: property.chatStartHour ?? 9,
+      chatEndHour: property.chatEndHour ?? 22,
       images: parsedImages,
       tags: parsedTags,
       virtualTour: parsedVirtualTour,

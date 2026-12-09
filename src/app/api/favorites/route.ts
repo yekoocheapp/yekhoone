@@ -56,11 +56,22 @@ export async function POST(request: Request) {
 
     // Verify property exists
     const property = await prisma.property.findUnique({
-      where: { id: propertyId }
+      where: { id: propertyId },
+      select: { id: true, title: true, userId: true }
     });
     if (!property) {
       return NextResponse.json({ error: "ملک مورد نظر یافت نشد." }, { status: 404 });
     }
+
+    // Check if already bookmarked so we only notify on a fresh bookmark
+    const existingFavorite = await prisma.favorite.findUnique({
+      where: {
+        userId_propertyId: {
+          userId: user.id,
+          propertyId
+        }
+      }
+    });
 
     // Idempotent upsert
     await prisma.favorite.upsert({
@@ -77,11 +88,38 @@ export async function POST(request: Request) {
       update: {}
     });
 
+    // Send anonymous notification to the post owner (without revealing who bookmarked it)
+    if (!existingFavorite && property.userId && property.userId !== user.id) {
+      try {
+        const notifTitle = "آگهی شما نشان شد";
+        const notifMessage = `یک نفر آگهی «${property.title}» شما را نشان کرد.`;
+        if (prisma.notification) {
+          await prisma.notification.create({
+            data: {
+              userId: property.userId,
+              type: "bookmark",
+              title: notifTitle,
+              message: notifMessage,
+              propertyId: property.id
+            }
+          });
+        } else {
+          const id = `ntf_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+          await prisma.$executeRaw`
+            INSERT INTO Notification (id, userId, type, title, message, propertyId, isRead, createdAt)
+            VALUES (${id}, ${property.userId}, 'bookmark', ${notifTitle}, ${notifMessage}, ${property.id}, 0, ${new Date().toISOString()})
+          `;
+        }
+      } catch (notifErr) {
+        console.warn("Non-fatal notification insert error:", notifErr);
+      }
+    }
+
     return NextResponse.json({
       success: true,
       isFavorite: true,
       propertyId,
-      message: "ملک با موفقیت به علاقه‌مندی‌ها افزوده شد."
+      message: "آگهی با موفقیت نشان شد."
     });
   } catch (error) {
     console.error("POST /api/favorites error:", error);

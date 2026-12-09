@@ -2,6 +2,11 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { applyRoundRobinRanking, ALGORITHMIC_BUMP_INTERVAL_MS } from "@/lib/roundRobinBump";
+import {
+  isPhoneAllowedByPreference,
+  isWithinAllowedHours,
+  normalizeContactPreference
+} from "@/lib/contactSchedule";
 
 const ALLOWED_CREATOR_ROLES = ["buyer", "seller", "agent", "agency", "admin"];
 const ALLOWED_DEAL_TYPES = ["sale", "rent", "barter", "partnership"];
@@ -36,6 +41,7 @@ function isValidMonetaryInput(val: unknown): boolean {
 
 export async function GET(request: Request) {
   try {
+    const currentUser = await getCurrentUser();
     const { searchParams } = new URL(request.url);
     const dealType = searchParams.get("type"); // rent, sale, barter, partnership
     const propertyType = searchParams.get("propertyType"); // آپارتمان, ویلایی, زمین, باغ, کلنگی
@@ -176,8 +182,33 @@ export async function GET(request: Request) {
       }
 
       const { _count, ...restProp } = p;
+      const pref = normalizeContactPreference(p.contactPreference);
+      const isOwnerOrAdmin = Boolean(
+        currentUser && (currentUser.role === "admin" || (p.userId && p.userId === currentUser.id))
+      );
+      const canSeePhone =
+        isOwnerOrAdmin ||
+        (Boolean(currentUser) &&
+          isPhoneAllowedByPreference(pref) &&
+          isWithinAllowedHours(p.callHoursAllDay, p.callStartHour, p.callEndHour));
+
       return {
         ...restProp,
+        agentPhone: canSeePhone ? p.agentPhone : "",
+        agencyPhone: canSeePhone ? p.agencyPhone : "",
+        agency: p.agency
+          ? {
+              ...p.agency,
+              phone: canSeePhone ? p.agency.phone : ""
+            }
+          : null,
+        contactPreference: pref,
+        callHoursAllDay: p.callHoursAllDay ?? true,
+        callStartHour: p.callStartHour ?? 9,
+        callEndHour: p.callEndHour ?? 21,
+        chatHoursAllDay: p.chatHoursAllDay ?? true,
+        chatStartHour: p.chatStartHour ?? 9,
+        chatEndHour: p.chatEndHour ?? 22,
         images,
         tags,
         virtualTour,
@@ -263,6 +294,13 @@ export async function POST(request: Request) {
       lng = 51.37,
       locationVisibility = "approximate",
       locationRadiusMeters = 300,
+      contactPreference = "both",
+      callHoursAllDay = true,
+      callStartHour = 9,
+      callEndHour = 21,
+      chatHoursAllDay = true,
+      chatStartHour = 9,
+      chatEndHour = 22,
       barterTerms,
       partnershipTerms,
       postKind
@@ -410,6 +448,13 @@ export async function POST(request: Request) {
             ? String(locationVisibility)
             : "approximate",
           locationRadiusMeters: Math.min(5000, Math.max(50, Math.round(Number(locationRadiusMeters) || 300))),
+          contactPreference: normalizeContactPreference(String(contactPreference)),
+          callHoursAllDay: Boolean(callHoursAllDay),
+          callStartHour: Math.min(23, Math.max(0, Math.floor(Number(callStartHour ?? 9)))),
+          callEndHour: Math.min(23, Math.max(0, Math.floor(Number(callEndHour ?? 21)))),
+          chatHoursAllDay: Boolean(chatHoursAllDay),
+          chatStartHour: Math.min(23, Math.max(0, Math.floor(Number(chatStartHour ?? 9)))),
+          chatEndHour: Math.min(23, Math.max(0, Math.floor(Number(chatEndHour ?? 22)))),
           isBarter,
           isPartnership,
           postKind: resolvedPostKind,

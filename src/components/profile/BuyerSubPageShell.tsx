@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, RefreshCw } from "lucide-react";
 import { useUser } from "@/context/UserContext";
 import BuyerDashboardView, { BuyerTab } from "@/components/profile/BuyerDashboardView";
+import BookmarkedPropertiesPanel from "@/components/profile/BookmarkedPropertiesPanel";
 
 interface BuyerSubPageShellProps {
   tab: Exclude<BuyerTab, "overview" | "settings">;
@@ -48,7 +49,7 @@ export default function BuyerSubPageShell({ tab, title, subtitle }: BuyerSubPage
               className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-200 hover:text-white transition-all group"
             >
               <ArrowRight className="w-4 h-4 text-amber-400 group-hover:-translate-x-0.5 transition-transform" />
-              <span>بازگشت به پروفایل متقاضی</span>
+              <span>بازگشت به پروفایل</span>
             </Link>
 
             <div className="hidden sm:block">
@@ -67,7 +68,11 @@ export default function BuyerSubPageShell({ tab, title, subtitle }: BuyerSubPage
       </header>
 
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8">
-        <BuyerDashboardView initialTab={tab} standaloneMode />
+        {tab === "favorites" ? (
+          <BookmarkedPropertiesPanel />
+        ) : (
+          <BuyerDashboardView initialTab={tab} standaloneMode />
+        )}
       </main>
     </div>
   );

@@ -1,6 +1,8 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useContext, useState, useEffect, useRef } from "react";
+import Link from "next/link";
+import { Bookmark, BookmarkCheck, X } from "lucide-react";
 import {
   UserRole,
   BaseUserProfile,
@@ -111,6 +113,21 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   const [agentProfile, setAgentProfile] = useState<AgentProfile>(INITIAL_AGENT_PROFILE);
   const [agencyProfile, setAgencyProfile] = useState<AgencyProfile>(INITIAL_AGENCY_PROFILE);
   const [currentNeshasst, setCurrentNeshasst] = useState<NeshasstSession>(INITIAL_NESHASST);
+  const [bookmarkToast, setBookmarkToast] = useState<{
+    visible: boolean;
+    action: "added" | "removed";
+  }>({ visible: false, action: "added" });
+  const bookmarkToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showBookmarkToast = (action: "added" | "removed") => {
+    if (bookmarkToastTimerRef.current) {
+      clearTimeout(bookmarkToastTimerRef.current);
+    }
+    setBookmarkToast({ visible: true, action });
+    bookmarkToastTimerRef.current = setTimeout(() => {
+      setBookmarkToast((prev) => ({ ...prev, visible: false }));
+    }, 3500);
+  };
 
   // Sync session with SQLite backend database & local cache
   useEffect(() => {
@@ -123,8 +140,18 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
           setBaseUser(parsed);
         }
         const savedRole = localStorage.getItem("yekhoone_user_role") as UserRole;
-        if (savedRole && ["buyer", "seller", "agent", "agency", "guest"].includes(savedRole)) {
+        if (savedRole && ["buyer", "seller", "agent", "agency", "admin", "guest"].includes(savedRole)) {
           setCurrentRole(savedRole);
+        }
+        const savedBuyer = localStorage.getItem("yekhoone_buyer_profile");
+        if (savedBuyer) {
+          const parsedBuyer = JSON.parse(savedBuyer);
+          if (Array.isArray(parsedBuyer?.favoritePropertyIds)) {
+            setBuyerProfile((prev) => ({
+              ...prev,
+              favoritePropertyIds: parsedBuyer.favoritePropertyIds
+            }));
+          }
         }
       } catch (e) {}
 
@@ -195,6 +222,25 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         });
     }
   }, []);
+
+  // Online presence heartbeat while user is signed in
+  useEffect(() => {
+    if (!baseUser || currentRole === "guest") return;
+    const ping = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      fetch("/api/auth/heartbeat", { method: "POST" }).catch(() => {});
+    };
+    ping();
+    const interval = setInterval(ping, 30000);
+    const onFocus = () => ping();
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
+    };
+  }, [baseUser, currentRole]);
 
   const handleSetRole = (role: UserRole) => {
     setCurrentRole(role);
@@ -273,6 +319,22 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         localStorage.setItem("yekhoone_user_role", chosenRole);
       }
 
+      // Sync bookmarked properties from SQLite DB immediately upon sign-in
+      fetch("/api/favorites")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((favData) => {
+          if (favData?.success && Array.isArray(favData.propertyIds)) {
+            setBuyerProfile((prev) => {
+              const updated = { ...prev, favoritePropertyIds: favData.propertyIds };
+              if (typeof window !== "undefined") {
+                localStorage.setItem("yekhoone_buyer_profile", JSON.stringify(updated));
+              }
+              return updated;
+            });
+          }
+        })
+        .catch(() => {});
+
       return { success: true, userName: u.fullName };
     } catch (err: any) {
       return { success: false, error: "خطا در برقراری ارتباط با پایگاه داده." };
@@ -318,6 +380,22 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         localStorage.setItem("yekhoone_base_user", JSON.stringify(newBase));
         localStorage.setItem("yekhoone_user_role", chosenRole);
       }
+
+      // Sync bookmarked properties from SQLite DB immediately upon sign-in
+      fetch("/api/favorites")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((favData) => {
+          if (favData?.success && Array.isArray(favData.propertyIds)) {
+            setBuyerProfile((prev) => {
+              const updated = { ...prev, favoritePropertyIds: favData.propertyIds };
+              if (typeof window !== "undefined") {
+                localStorage.setItem("yekhoone_buyer_profile", JSON.stringify(updated));
+              }
+              return updated;
+            });
+          }
+        })
+        .catch(() => {});
 
       return { success: true, userName: u.fullName };
     } catch (err: any) {
@@ -607,6 +685,9 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       return updated;
     });
 
+    // Show clear global toast notification
+    showBookmarkToast(isCurrentlyFav ? "removed" : "added");
+
     // If authenticated, sync with SQLite DB
     if (baseUser) {
       const method = isCurrentlyFav ? "DELETE" : "POST";
@@ -615,12 +696,16 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ propertyId })
       })
-        .then((res) => {
-          if (!res.ok) throw new Error("Failed to sync favorite with server");
+        .then(async (res) => {
+          if (res.ok) return;
+          // Static/demo properties not present in DB (404) stay safely bookmarked locally
+          if (res.status === 404) return;
+          const errBody = await res.json().catch(() => ({}));
+          throw new Error(errBody?.error || `Favorite sync failed (${res.status})`);
         })
         .catch((err) => {
-          console.error("Favorite sync error, rolling back:", err);
-          // Rollback on network/server error
+          console.warn("Favorite sync warning, rolling back:", err?.message || err);
+          // Rollback on server/network error
           setBuyerProfile((prev) => {
             const rollback = isCurrentlyFav
               ? [...prev.favoritePropertyIds, propertyId]
@@ -668,6 +753,74 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       }}
     >
       {children}
+
+      {/* Global Bookmark Toast Notification */}
+      {bookmarkToast.visible && (
+        <div
+          dir="rtl"
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[100] w-[calc(100%-2rem)] max-w-md animate-in fade-in slide-in-from-bottom-4 duration-200"
+        >
+          <div
+            className={`flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border backdrop-blur-xl shadow-2xl ${
+              bookmarkToast.action === "added"
+                ? "bg-slate-900/95 border-amber-500/50 shadow-amber-500/15"
+                : "bg-slate-900/95 border-slate-700 shadow-black/40"
+            }`}
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                  bookmarkToast.action === "added"
+                    ? "bg-amber-500 text-slate-950"
+                    : "bg-slate-800 text-slate-300"
+                }`}
+              >
+                {bookmarkToast.action === "added" ? (
+                  <BookmarkCheck className="w-5 h-5" />
+                ) : (
+                  <Bookmark className="w-4 h-4" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-black text-white leading-tight">
+                  {bookmarkToast.action === "added"
+                    ? "آگهی نشان شد"
+                    : "از لیست نشان‌شده‌ها حذف شد"}
+                </p>
+                {bookmarkToast.action === "added" && (
+                  <p className="text-[11px] text-slate-400 mt-0.5 truncate">
+                    {baseUser
+                      ? "در بخش «نشان‌شده‌ها» در پروفایل شما ذخیره شد"
+                      : "برای ذخیره دائمی در پروفایل وارد حساب شوید"}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {bookmarkToast.action === "added" && (
+                <Link
+                  href={baseUser ? "/profile/favorites" : "/auth?next=/profile/favorites"}
+                  onClick={() => setBookmarkToast((prev) => ({ ...prev, visible: false }))}
+                  className="px-2.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-[11px] font-bold transition-colors whitespace-nowrap"
+                >
+                  {baseUser ? "مشاهده نشان‌شده‌ها" : "ورود به پروفایل"}
+                </Link>
+              )}
+              <button
+                type="button"
+                aria-label="بستن پیام"
+                onClick={() => setBookmarkToast((prev) => ({ ...prev, visible: false }))}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </UserContext.Provider>
   );
 }

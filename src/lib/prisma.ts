@@ -9,12 +9,21 @@ const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
 };
 
-export const prisma =
-  globalForPrisma.prisma ??
-  new PrismaClient({
-    adapter,
-    log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
-  });
+const existingPrisma = globalForPrisma.prisma;
+const hasLatestModels = Boolean(
+  existingPrisma &&
+  "notification" in existingPrisma &&
+  "propertyView" in existingPrisma &&
+  "chatConversation" in existingPrisma &&
+  "chatMessage" in existingPrisma
+);
+
+export const prisma = hasLatestModels
+  ? existingPrisma!
+  : new PrismaClient({
+      adapter,
+      log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
+    });
 
 if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prisma = prisma;

@@ -3,8 +3,14 @@
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import BookmarkedPropertiesPanel from "@/components/profile/BookmarkedPropertiesPanel";
+import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
+import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
 import {
   Building2,
+  Bookmark,
+  BarChart3,
+  MessageSquare,
   Users,
   Calendar,
   ShieldCheck,
@@ -118,8 +124,16 @@ interface AgencyMetrics {
   acceptedInvitationsCount: number;
 }
 
-export default function AgencyDashboardView() {
-  const [activeTab, setActiveTab] = useState<"listings" | "agents" | "neshasst" | "barter_jv" | "legal_settings">("listings");
+export default function AgencyDashboardView({
+  initialTab = "listings"
+}: {
+  initialTab?: "listings" | "agents" | "neshasst" | "barter_jv" | "chat" | "analytics" | "favorites" | "legal_settings";
+} = {}) {
+  const [activeTab, setActiveTab] = useState<"listings" | "agents" | "neshasst" | "barter_jv" | "chat" | "analytics" | "favorites" | "legal_settings">(initialTab);
+
+  useEffect(() => {
+    if (initialTab) setActiveTab(initialTab);
+  }, [initialTab]);
   const [, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -893,6 +907,45 @@ export default function AgencyDashboardView() {
 
         <button
           type="button"
+          onClick={() => setActiveTab("chat")}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
+            activeTab === "chat"
+              ? "bg-gradient-to-l from-purple-500 to-indigo-600 text-white shadow-md shadow-purple-500/20"
+              : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800"
+          }`}
+        >
+          <MessageSquare className="w-4 h-4" />
+          <span>گفتگوها و چت</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("analytics")}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
+            activeTab === "analytics"
+              ? "bg-gradient-to-l from-purple-500 to-indigo-600 text-white shadow-md shadow-purple-500/20"
+              : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800"
+          }`}
+        >
+          <BarChart3 className="w-4 h-4" />
+          <span>آمار بازدید</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("favorites")}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
+            activeTab === "favorites"
+              ? "bg-gradient-to-l from-purple-500 to-indigo-600 text-white shadow-md shadow-purple-500/20"
+              : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800"
+          }`}
+        >
+          <Bookmark className="w-4 h-4" />
+          <span>نشان‌شده‌ها</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveTab("legal_settings")}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
             activeTab === "legal_settings"
@@ -904,6 +957,15 @@ export default function AgencyDashboardView() {
           <span>اطلاعات حقوقی و پروانه دپارتمان</span>
         </button>
       </div>
+
+      {/* TAB: Chat Inbox */}
+      {activeTab === "chat" && <ChatInboxPanel />}
+
+      {/* TAB: Views Analytics */}
+      {activeTab === "analytics" && <ViewsAnalyticsPanel />}
+
+      {/* TAB: Bookmarked Properties */}
+      {activeTab === "favorites" && <BookmarkedPropertiesPanel />}
 
       {/* TAB 1: Master Agency Listings */}
       {activeTab === "listings" && (
@@ -1012,11 +1074,16 @@ export default function AgencyDashboardView() {
                         </div>
                       )}
 
-                      <div className="absolute top-3 right-3 px-2.5 py-1 rounded-xl bg-slate-950/80 backdrop-blur-md text-[11px] font-bold text-amber-400 border border-slate-800">
-                        {prop.district}
+                      <div className="absolute top-2.5 inset-x-2.5 flex items-start justify-between gap-2 pointer-events-none">
+                        <span
+                          title={prop.district}
+                          className="px-2.5 py-1 rounded-xl bg-slate-950/85 backdrop-blur-md text-[11px] font-bold text-amber-400 border border-slate-800 max-w-full truncate"
+                        >
+                          {prop.district}
+                        </span>
                       </div>
 
-                      <div className="absolute bottom-3 right-3 flex items-center gap-1.5">
+                      <div className="absolute bottom-2.5 inset-x-2.5 flex flex-wrap items-center gap-1.5 pointer-events-none">
                         <span className="px-2 py-0.5 rounded-lg bg-purple-500 text-white text-[10px] font-bold">
                           فایل دپارتمان
                         </span>

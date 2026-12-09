@@ -247,9 +247,9 @@ export default function VideoTourPlayer({
         </div>
 
         {/* Chapter Buttons & Action Bar */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           {/* Chapter Selectors */}
-          <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-1 scrollbar-none">
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
             <span className="text-[11px] text-slate-400 font-semibold ml-1 shrink-0">بخش‌ها:</span>
             {chapters.map((ch, idx) => (
               <button

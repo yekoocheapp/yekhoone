@@ -6,6 +6,7 @@ import TehranDistrictSelect from "@/components/TehranDistrictSelect";
 import PropertyMediaUpload from "@/components/PropertyMediaUpload";
 import PersianPriceInput from "@/components/PersianPriceInput";
 import LocationMapPicker, { TEHRAN_DISTRICT_CENTERS } from "@/components/LocationMapPicker";
+import { ContactPreference, HOUR_OPTIONS } from "@/lib/contactSchedule";
 import {
   PlusCircle,
   Building2,
@@ -15,7 +16,11 @@ import {
   Check,
   MapPin,
   Lock,
-  Compass
+  Compass,
+  Phone,
+  MessageSquare,
+  Clock,
+  ShieldCheck
 } from "lucide-react";
 
 const PROPERTY_TYPE_OPTIONS = [
@@ -110,6 +115,15 @@ export default function PropertySubmissionForm({
   const [permitStatus] = useState("دستور نقشه اخذ شده");
   const [builderNotes] = useState("");
 
+  // Contact & Availability Schedule Preferences
+  const [contactPreference, setContactPreference] = useState<ContactPreference>("both");
+  const [callHoursAllDay, setCallHoursAllDay] = useState<boolean>(false);
+  const [callStartHour, setCallStartHour] = useState<number>(9);
+  const [callEndHour, setCallEndHour] = useState<number>(21);
+  const [chatHoursAllDay, setChatHoursAllDay] = useState<boolean>(true);
+  const [chatStartHour, setChatStartHour] = useState<number>(9);
+  const [chatEndHour, setChatEndHour] = useState<number>(22);
+
   // Submission State
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -167,6 +181,13 @@ export default function PropertySubmissionForm({
         lng: coords.lng,
         locationVisibility: isDemandMode ? "hidden" : locationVisibility,
         locationRadiusMeters,
+        contactPreference,
+        callHoursAllDay,
+        callStartHour,
+        callEndHour,
+        chatHoursAllDay,
+        chatStartHour,
+        chatEndHour,
         postKind: isDemandMode ? "buyer_request" : "property_listing"
       };
 
@@ -836,6 +857,248 @@ export default function PropertySubmissionForm({
             onChange={(e) => setDescription(e.target.value)}
             className="w-full px-4 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-white text-xs sm:text-sm focus:outline-none focus:border-amber-500 placeholder-slate-500"
           />
+        </div>
+      </div>
+
+      {/* Final Step: Contact Preferences & Call/Chat Availability Schedule */}
+      <div className="p-5 sm:p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-800/80">
+          <div>
+            <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
+              <ShieldCheck className="w-5 h-5 text-amber-400 shrink-0" />
+              <span>تنظیمات نحوه ارتباط و ساعات پاسخگویی</span>
+            </h3>
+            <p className="text-xs text-slate-400 mt-1">
+              انتخاب کنید کاربران عضو سایت از چه روشی و در چه ساعاتی بتوانند با شما تماس بگیرند یا چت کنند.
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-[11px] font-bold text-emerald-300 self-start sm:self-center shrink-0">
+            <Lock className="w-3.5 h-3.5 shrink-0" />
+            <span>فقط برای اعضای احرازشده سایت</span>
+          </span>
+        </div>
+
+        {/* 3 Contact Mode Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {[
+            {
+              id: "both" as ContactPreference,
+              title: "تماس تلفنی و چت آنلاین",
+              desc: "هر دو راه ارتباطی (با رعایت ساعات انتخابی شما) فعال است",
+              icon: MessageSquare
+            },
+            {
+              id: "phone_only" as ContactPreference,
+              title: "فقط تماس تلفنی",
+              desc: "چت بسته می‌شود و شماره تماس فقط در ساعات مجاز نمایش داده می‌شود",
+              icon: Phone
+            },
+            {
+              id: "chat_only" as ContactPreference,
+              title: "فقط چت آنلاین",
+              desc: "شماره تلفن شما کاملاً مخفی می‌ماند و ارتباط فقط در چت انجام می‌شود",
+              icon: MessageSquare
+            }
+          ].map((opt) => {
+            const Icon = opt.icon;
+            const active = contactPreference === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setContactPreference(opt.id)}
+                className={`p-4 rounded-2xl border text-right transition-all cursor-pointer space-y-1.5 ${
+                  active
+                    ? "bg-amber-500/15 border-amber-500/60 shadow-lg shadow-amber-500/10 ring-1 ring-amber-400/40"
+                    : "bg-slate-950/70 border-slate-800 hover:border-slate-700"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div
+                    className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                      active
+                        ? "bg-amber-500 text-slate-950"
+                        : "bg-slate-800 text-slate-400"
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" />
+                  </div>
+                  {active && (
+                    <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 text-[10px] font-black">
+                      انتخاب‌شده
+                    </span>
+                  )}
+                </div>
+                <div className={`text-xs sm:text-sm font-black ${active ? "text-amber-300" : "text-white"}`}>
+                  {opt.title}
+                </div>
+                <p className="text-[11px] text-slate-400 leading-relaxed">{opt.desc}</p>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Hours Configuration Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Phone Call Hours (when phone is enabled) */}
+          {(contactPreference === "both" || contactPreference === "phone_only") && (
+            <div className="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-black text-white">
+                  <Phone className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>ساعات پاسخگویی تماس تلفنی</span>
+                </div>
+                <div className="inline-flex rounded-lg bg-slate-900 border border-slate-800 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setCallHoursAllDay(true)}
+                    className={`px-2 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                      callHoursAllDay
+                        ? "bg-emerald-500 text-slate-950"
+                        : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    ۲۴ ساعته
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCallHoursAllDay(false)}
+                    className={`px-2 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                      !callHoursAllDay
+                        ? "bg-amber-500 text-slate-950"
+                        : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    ساعات مشخص
+                  </button>
+                </div>
+              </div>
+
+              {!callHoursAllDay ? (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] text-slate-400 font-bold mb-1">از ساعت</label>
+                    <select
+                      value={callStartHour}
+                      onChange={(e) => setCallStartHour(Number(e.target.value))}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-white focus:border-amber-500 outline-none"
+                    >
+                      {HOUR_OPTIONS.map((h) => (
+                        <option key={h.value} value={h.value}>
+                          {h.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400 font-bold mb-1">تا ساعت</label>
+                    <select
+                      value={callEndHour}
+                      onChange={(e) => setCallEndHour(Number(e.target.value))}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-white focus:border-amber-500 outline-none"
+                    >
+                      {HOUR_OPTIONS.map((h) => (
+                        <option key={h.value} value={h.value}>
+                          {h.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-[11px] text-emerald-300/90 flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 shrink-0" />
+                  <span>شماره تماس شما در تمام ساعات شبانه‌روز برای اعضای سایت قابل نمایش است.</span>
+                </p>
+              )}
+
+              {!callHoursAllDay && (
+                <p className="text-[11px] text-amber-300/90 leading-relaxed">
+                  شماره تلفن شما <strong>فقط در همین ساعات</strong> نمایش داده می‌شود و در سایر ساعات مخفی خواهد بود.
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Chat Hours (when chat is enabled) */}
+          {(contactPreference === "both" || contactPreference === "chat_only") && (
+            <div className="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-black text-white">
+                  <MessageSquare className="w-4 h-4 text-sky-400 shrink-0" />
+                  <span>ساعات دریافت پیام و پاسخگویی چت</span>
+                </div>
+                <div className="inline-flex rounded-lg bg-slate-900 border border-slate-800 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setChatHoursAllDay(true)}
+                    className={`px-2 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                      chatHoursAllDay
+                        ? "bg-sky-500 text-slate-950"
+                        : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    ۲۴ ساعته
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setChatHoursAllDay(false)}
+                    className={`px-2 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                      !chatHoursAllDay
+                        ? "bg-amber-500 text-slate-950"
+                        : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    ساعات مشخص
+                  </button>
+                </div>
+              </div>
+
+              {!chatHoursAllDay ? (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] text-slate-400 font-bold mb-1">از ساعت</label>
+                    <select
+                      value={chatStartHour}
+                      onChange={(e) => setChatStartHour(Number(e.target.value))}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-white focus:border-amber-500 outline-none"
+                    >
+                      {HOUR_OPTIONS.map((h) => (
+                        <option key={h.value} value={h.value}>
+                          {h.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400 font-bold mb-1">تا ساعت</label>
+                    <select
+                      value={chatEndHour}
+                      onChange={(e) => setChatEndHour(Number(e.target.value))}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-white focus:border-amber-500 outline-none"
+                    >
+                      {HOUR_OPTIONS.map((h) => (
+                        <option key={h.value} value={h.value}>
+                          {h.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-[11px] text-sky-300/90 flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 shrink-0" />
+                  <span>کاربران عضو سایت در تمام ساعات می‌توانند در چت به شما پیام بدهند.</span>
+                </p>
+              )}
+
+              {!chatHoursAllDay && (
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  ارسال پیام چت برای متقاضیان فقط در این بازه ساعتی باز خواهد بود و ساعات پاسخگویی به آن‌ها نمایش داده می‌شود.
+                </p>
+              )}
+            </div>
+          )}
         </div>
       </div>
 

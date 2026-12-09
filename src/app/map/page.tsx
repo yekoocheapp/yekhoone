@@ -126,7 +126,7 @@ function MapPageContent() {
     <div className="relative w-screen h-screen bg-slate-950 text-slate-100 flex flex-col overflow-hidden font-sans select-none">
       {/* ==================== TOP NAVIGATION OVERLAY ==================== */}
       <header className="absolute top-0 inset-x-0 z-30 pointer-events-none p-2.5 sm:p-4 transition-all duration-300 opacity-100 translate-y-0">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 sm:gap-3">
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 sm:gap-3">
           {/* Right Section: Logo, Home, and District Selector Dropdown */}
           <div className="flex items-center gap-2 pointer-events-auto shrink-0">
             <Link
@@ -203,7 +203,7 @@ function MapPageContent() {
           </div>
 
           {/* Left Section: Role Switcher & Search */}
-          <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 pointer-events-auto min-w-0">
             {/* Search Box */}
             <div className="relative">
               <div className="flex items-center bg-slate-950/90 backdrop-blur-md rounded-2xl border border-slate-800 px-2.5 sm:px-3 py-1.5 sm:py-2 shadow-xl w-32 sm:w-44 md:w-56 focus-within:w-44 sm:focus-within:w-56 md:focus-within:w-64 focus-within:border-amber-500/50 transition-all">

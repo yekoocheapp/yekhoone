@@ -5,6 +5,15 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import AlgorithmShowcaseSection from "@/components/AlgorithmShowcaseSection";
+import NotificationBell from "@/components/NotificationBell";
+import PropertyChatModal from "@/components/PropertyChatModal";
+import {
+  formatAllowedHoursLabel,
+  isChatAllowedByPreference,
+  isPhoneAllowedByPreference,
+  isWithinAllowedHours,
+  normalizeContactPreference
+} from "@/lib/contactSchedule";
 import {
   ALGORITHMIC_BUMP_INTERVAL_MS,
   IS_EXPERIMENTAL_BUMP_MODE,
@@ -13,7 +22,8 @@ import {
 import {
   initialProperties,
   Property,
-  formatPersianNumber
+  formatPersianNumber,
+  formatMillionsToPersian
 } from "@/data/properties";
 import {
   Search,
@@ -40,10 +50,12 @@ import {
   Video,
   Layers,
   User,
-  Heart,
   LogOut,
   Bookmark,
-  BookmarkCheck
+  BookmarkCheck,
+  MessageSquare,
+  Clock,
+  Lock
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
 
@@ -130,6 +142,7 @@ export default function HomePage() {
   const ITEMS_PER_PAGE = 18; // 6 rows × 3 columns
   const [calculatorOpen, setCalculatorOpen] = useState<boolean>(false);
   const [contactModalProperty, setContactModalProperty] = useState<Property | null>(null);
+  const [chatModalProperty, setChatModalProperty] = useState<Property | null>(null);
 
   // Saved Search Modal states
   const [saveSearchModalOpen, setSaveSearchModalOpen] = useState<boolean>(false);
@@ -198,15 +211,17 @@ export default function HomePage() {
     }
   };
 
-  // Rahn-Ejareh Calculator states
+  // Rahn-Ejareh Calculator states (values stored in million Tomans)
   const [calcDeposit, setCalcDeposit] = useState<number>(500); // 500 million
+  const [calcDepositUnit, setCalcDepositUnit] = useState<"million" | "billion">("million");
   const [calcRent, setCalcRent] = useState<number>(15);       // 15 million
+  const [calcRentUnit, setCalcRentUnit] = useState<"million" | "billion">("million");
   const [calcRate, setCalcRate] = useState<number>(3);        // 3% standard rate
 
   // Convert Rahn to full Rahn
   const fullRahnEquivalent = calcDeposit + (calcRent / (calcRate / 100));
   // Convert Rahn to full Rent (assuming 100M deposit minimum)
-  const fullRentEquivalent = (fullRahnEquivalent - 100) * (calcRate / 100);
+  const fullRentEquivalent = Math.max(0, (fullRahnEquivalent - 100) * (calcRate / 100));
 
   const districts = ["همه", "سعادت‌آباد", "شهرک غرب", "پونک", "مرزداران", "نیاوران", "صادقیه", "تهرانپارس", "پاسداران", "یوسف‌آباد", "لواسانات"];
   const categories = ["همه", "آپارتمان", "ویلایی", "زمین", "باغ", "کلنگی"];
@@ -334,45 +349,48 @@ export default function HomePage() {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
       {/* ==================== HEADER ==================== */}
-      <header className="sticky top-0 z-40 bg-slate-950/90 backdrop-blur-md border-b border-slate-800/80 px-4 lg:px-8 py-3.5 sm:py-4 transition-all">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-4 relative min-h-[52px]">
+      <header className="sticky top-0 z-40 bg-slate-950/90 backdrop-blur-md border-b border-slate-800/80 px-4 lg:px-8 py-3 transition-all">
+        <div className="max-w-7xl mx-auto grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 sm:gap-4 min-h-[52px]">
           {/* User Sign-in / Profile Pill & Action CTA (Right side in RTL) */}
-          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0 z-10">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             {/* Sign in / Profile Pill */}
             {currentRole === "guest" ? (
               <Link
                 href="/auth"
-                className="flex items-center gap-2 px-3 sm:px-3.5 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-xs text-slate-300 hover:text-white transition-all shadow-sm group"
+                className="flex items-center gap-2 px-3 sm:px-3.5 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-xs text-slate-300 hover:text-white transition-all shadow-sm group whitespace-nowrap"
                 title="ورود و ثبت‌نام در سامانه"
               >
-                <User className="w-3.5 h-3.5 text-amber-400 group-hover:scale-110 transition-transform" />
+                <User className="w-3.5 h-3.5 text-amber-400 group-hover:scale-110 transition-transform shrink-0" />
                 <span className="font-semibold">ورود / ثبت‌نام</span>
               </Link>
             ) : (
               <div className="flex items-center gap-1.5">
                 <Link
                   href="/profile"
-                  className="flex items-center gap-2 px-3 sm:px-3.5 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-emerald-500/40 text-xs text-slate-200 hover:text-white transition-all shadow-sm group"
+                  className="flex items-center gap-2 px-2.5 sm:px-3 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-emerald-500/40 text-xs text-slate-200 hover:text-white transition-all shadow-sm group"
                   title="مشاهده پروفایل کاربری"
                 >
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                  <span className="font-bold max-w-[120px] truncate text-white">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                  <span className="font-bold max-w-[90px] sm:max-w-[115px] truncate text-white">
                     {baseUser?.fullName || "کاربر گرامی"}
                   </span>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-amber-400 font-bold">
+                  <span className="hidden sm:inline-block text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-amber-400 font-bold shrink-0">
                     {currentRole === "buyer"
                       ? "متقاضی"
                       : currentRole === "seller"
                       ? "مالک"
                       : currentRole === "agent"
                       ? "مشاور"
+                      : currentRole === "admin"
+                      ? "مدیریت"
                       : "آژانس"}
                   </span>
                 </Link>
+                <NotificationBell align="right" />
                 <button
                   type="button"
                   onClick={() => logout()}
-                  className="p-2 rounded-xl bg-slate-900/80 hover:bg-rose-950/40 border border-slate-800 hover:border-rose-800/60 text-slate-400 hover:text-rose-400 transition-all shadow-sm"
+                  className="p-2 rounded-xl bg-slate-900/80 hover:bg-rose-950/40 border border-slate-800 hover:border-rose-800/60 text-slate-400 hover:text-rose-400 transition-all shadow-sm cursor-pointer"
                   title="خروج از حساب کاربری"
                 >
                   <LogOut className="w-3.5 h-3.5" />
@@ -383,35 +401,35 @@ export default function HomePage() {
             {/* Register Property / Buyer Request Button */}
             <Link
               href="/submit-property"
-              className={`flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl font-bold text-xs sm:text-sm shadow-md transition-all hover:scale-105 ${
+              className={`flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 rounded-xl font-bold text-xs sm:text-sm shadow-md transition-all hover:scale-[1.02] whitespace-nowrap ${
                 currentRole === "buyer"
                   ? "bg-gradient-to-l from-violet-500 to-purple-600 hover:from-violet-400 hover:to-purple-500 text-white shadow-violet-500/25 border border-violet-400/30"
                   : "bg-gradient-to-l from-amber-500 to-amber-600 hover:from-amber-400 text-slate-950 shadow-amber-500/20"
               }`}
             >
-              <PlusCircle className="w-4 h-4" />
+              <PlusCircle className="w-4 h-4 shrink-0" />
               <span>{currentRole === "buyer" ? "ثبت درخواست" : "ثبت ملک"}</span>
             </Link>
           </div>
 
-          {/* Middle: Brand Name [یه خونه] & Introduction in One Single Line */}
-          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center whitespace-nowrap pointer-events-auto">
-            <Link href="/" className="group inline-flex items-center gap-2 sm:gap-3 text-lg sm:text-xl md:text-2xl font-bold text-slate-100 select-none">
-              <span className="text-amber-400 font-black inline-block drop-shadow-sm">
+          {/* Middle: Non-overlapping Centered Brand Name & Tagline */}
+          <div className="min-w-0 flex items-center justify-center overflow-hidden px-1">
+            <Link href="/" className="group inline-flex items-center gap-2 sm:gap-3 text-base sm:text-xl lg:text-2xl font-bold text-slate-100 select-none min-w-0">
+              <span className="text-amber-400 font-black whitespace-nowrap drop-shadow-sm shrink-0">
                 یه خونه
               </span>
-              <span className="hidden sm:inline-block text-slate-600 font-light">
+              <span className="hidden xl:inline-block text-slate-600 font-light shrink-0">
                 |
               </span>
-              <span className="hidden sm:inline-block text-slate-100 group-hover:text-amber-300 transition-colors">
+              <span className="hidden xl:inline-block text-slate-100 group-hover:text-amber-300 transition-colors truncate">
                 سامانه هوشمند معاملات مسکن تهران
               </span>
             </Link>
           </div>
 
           {/* Left side in RTL: Standalone Logo Only */}
-          <Link href="/" className="group shrink-0 z-10" title="صفحه اصلی یه خونه">
-            <div className="relative w-11 h-11 sm:w-12 sm:h-12 rounded-2xl overflow-hidden shadow-lg shadow-amber-500/10 border border-amber-500/30 group-hover:scale-105 transition-transform">
+          <Link href="/" className="group shrink-0" title="صفحه اصلی یه خونه">
+            <div className="relative w-10 h-10 sm:w-11 sm:h-11 rounded-2xl overflow-hidden shadow-lg shadow-amber-500/10 border border-amber-500/30 group-hover:scale-105 transition-transform">
               <Image
                 src="/logo.jpg"
                 alt="لوگو یه خونه"
@@ -535,13 +553,13 @@ export default function HomePage() {
                 </div>
 
                 {/* Category Chips */}
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-2 mb-3 border-b border-slate-800/60 scrollbar-none text-xs">
+                <div className="flex flex-wrap items-center gap-1.5 pb-2.5 mb-3 border-b border-slate-800/60 text-xs">
                   <span className="text-slate-400 font-semibold pl-1 whitespace-nowrap">نوع ملک:</span>
                   {categories.map((cat) => (
                     <button
                       key={cat}
                       onClick={() => setSelectedCategory(cat)}
-                      className={`px-2.5 py-1 rounded-lg transition-all whitespace-nowrap text-xs ${
+                      className={`px-2.5 py-1 rounded-lg transition-all whitespace-nowrap text-xs cursor-pointer ${
                         selectedCategory === cat
                           ? "bg-amber-500/20 text-amber-300 border border-amber-500/50 font-bold shadow-sm"
                           : "bg-slate-950/50 text-slate-400 border border-slate-800 hover:text-white hover:border-slate-700"
@@ -552,63 +570,67 @@ export default function HomePage() {
                   ))}
                 </div>
 
-                {/* Inputs Row: District select + Keyword search + Action buttons */}
-                <div className="flex flex-col sm:flex-row items-stretch gap-2">
-                  <div className="sm:w-44 shrink-0">
-                    <select
-                      value={selectedDistrict}
-                      onChange={(e) => setSelectedDistrict(e.target.value)}
-                      className="w-full h-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs sm:text-sm text-slate-200 focus:outline-none focus:border-amber-500 transition-colors"
-                    >
-                      <option value="همه">همه محله‌های تهران</option>
-                      {districts.filter(d => d !== "همه").map((d) => (
-                        <option key={d} value={d}>محله {d}</option>
-                      ))}
-                    </select>
+                {/* Inputs Row: District select + Keyword search + Action buttons (Spacious & Non-crowded) */}
+                <div className="space-y-2.5">
+                  <div className="flex flex-col sm:flex-row items-stretch gap-2">
+                    <div className="sm:w-44 shrink-0">
+                      <select
+                        value={selectedDistrict}
+                        onChange={(e) => setSelectedDistrict(e.target.value)}
+                        className="w-full h-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs sm:text-sm text-slate-200 focus:outline-none focus:border-amber-500 transition-colors"
+                      >
+                        <option value="همه">همه محله‌های تهران</option>
+                        {districts.filter(d => d !== "همه").map((d) => (
+                          <option key={d} value={d}>محله {d}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="relative flex-1 min-w-0">
+                      <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="نام خیابان، پلاک، محله، شرایط تهاتر یا مشارکت..."
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl pr-9 pl-3 py-2.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-500 transition-colors"
+                      />
+                    </div>
                   </div>
 
-                  <div className="relative flex-1">
-                    <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="نام خیابان، پلاک، محله، شرایط تهاتر یا مشارکت..."
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl pr-9 pl-3 py-2 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-500 transition-colors"
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
+                      type="button"
                       onClick={() => setCalculatorOpen(true)}
                       title="محاسبه‌گر تبدیل رهن و اجاره"
-                      className="flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 transition-colors"
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 transition-colors whitespace-nowrap cursor-pointer"
                     >
-                      <Calculator className="w-3.5 h-3.5 text-amber-400" />
-                      <span className="hidden sm:inline">تبدیل رهن</span>
+                      <Calculator className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span>تبدیل رهن و اجاره</span>
                     </button>
 
                     <button
+                      type="button"
                       onClick={() => setOnlyVirtualTour(!onlyVirtualTour)}
                       title="فیلتر فقط فایل‌های دارای تور ۳۶۰ درجه"
-                      className={`flex items-center justify-center gap-1 px-3 py-2 rounded-xl transition-all text-xs font-semibold ${
+                      className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl transition-all text-xs font-semibold whitespace-nowrap cursor-pointer ${
                         onlyVirtualTour
                           ? "bg-indigo-600/30 text-indigo-300 border border-indigo-500/50 shadow-sm"
                           : "bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700"
                       }`}
                     >
-                      <Eye className="w-3.5 h-3.5 text-indigo-400" />
-                      <span className="hidden sm:inline">تور ۳۶۰°</span>
+                      <Eye className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                      <span>فقط تور ۳۶۰°</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={handleOpenSaveSearch}
                       title="ذخیره این ترکیب جستجو در پروفایل"
-                      className="flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-bold border border-amber-500/30 transition-all shadow-sm"
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-bold border border-amber-500/30 transition-all shadow-sm whitespace-nowrap cursor-pointer"
                     >
-                      <Bookmark className="w-3.5 h-3.5 text-amber-400" />
-                      <span className="hidden sm:inline">ذخیره جستجو</span>
+                      <Bookmark className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span>ذخیره جستجو</span>
                     </button>
                   </div>
                 </div>
@@ -827,85 +849,93 @@ export default function HomePage() {
                     <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-black/30" />
                   </Link>
 
-                {/* Favorite Heart Button */}
-                <button
-                  type="button"
-                  aria-label={isFavorite(prop.id) ? "حذف از نشان‌شده‌ها" : "افزودن به نشان‌شده‌ها"}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    toggleFavorite(prop.id);
-                  }}
-                  className={`absolute top-3 left-3 z-10 w-8 h-8 rounded-full flex items-center justify-center backdrop-blur-md border transition-all ${
-                    isFavorite(prop.id)
-                      ? "bg-rose-500 text-white border-rose-400 shadow-lg shadow-rose-500/30 scale-105"
-                      : "bg-slate-950/70 text-slate-300 border-white/20 hover:text-white hover:bg-slate-950/90"
-                  }`}
-                >
-                  <Heart className={`w-4 h-4 ${isFavorite(prop.id) ? "fill-current text-white" : ""}`} />
-                </button>
+                {/* Top Overlay Bar: Badges (Right) + Bookmark Button (Left) - Non-overlapping Flex Layout */}
+                <div className="absolute top-2.5 inset-x-2.5 z-10 flex items-start justify-between gap-2 pointer-events-none">
+                  {/* Deal Tag, Type, District & Status Badges */}
+                  <div className="flex items-center gap-1.5 flex-wrap min-w-0 flex-1">
+                    {prop.isPartnership || prop.type === "partnership" ? (
+                      <span className="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-emerald-500 text-slate-950 shadow flex items-center gap-1 whitespace-nowrap">
+                        <Building2 className="w-3 h-3 shrink-0" />
+                        <span>مشارکت در ساخت</span>
+                      </span>
+                    ) : prop.isBarter || prop.type === "barter" ? (
+                      <span className="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-sky-500 text-slate-950 shadow flex items-center gap-1 whitespace-nowrap">
+                        <ArrowRightLeft className="w-3 h-3 shrink-0" />
+                        <span>تهاتر</span>
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-amber-500 text-slate-950 shadow whitespace-nowrap">
+                        {prop.type === "rent" ? "رهن و اجاره" : "فروش"}
+                      </span>
+                    )}
 
-                {/* Deal Tag & Virtual Tour Badge */}
-                <div className="absolute top-3 right-3 flex items-center gap-1.5 flex-wrap">
-                  {prop.isPartnership || prop.type === "partnership" ? (
-                    <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-500 text-slate-950 shadow flex items-center gap-1">
-                      <Building2 className="w-3 h-3" />
-                      <span>مشارکت در ساخت</span>
+                    <span className="px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-slate-950/75 backdrop-blur-md text-white border border-white/10 whitespace-nowrap">
+                      {prop.propertyType}
                     </span>
-                  ) : prop.isBarter || prop.type === "barter" ? (
-                    <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-sky-500 text-slate-950 shadow flex items-center gap-1">
-                      <ArrowRightLeft className="w-3 h-3" />
-                      <span>تهاتر</span>
+                    <span
+                      title={prop.district}
+                      className="px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-slate-950/75 backdrop-blur-md text-slate-200 border border-white/10 max-w-[130px] truncate"
+                    >
+                      {prop.district}
                     </span>
-                  ) : (
-                    <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-500 text-slate-950 shadow">
-                      {prop.type === "rent" ? "رهن و اجاره" : "فروش"}
-                    </span>
-                  )}
+                    {(prop.agentRole === "متقاضی" ||
+                      prop.agencyName === "درخواست متقاضی" ||
+                      (Array.isArray(prop.tags) && prop.tags.includes("درخواست متقاضی"))) && (
+                      <span className="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-violet-600/95 text-white shadow-lg border border-violet-400/40 whitespace-nowrap">
+                        درخواست متقاضی
+                      </span>
+                    )}
+                    {prop.hasVirtualTour && (
+                      <span className="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-gradient-to-l from-indigo-500 to-purple-600 text-white shadow-lg flex items-center gap-1 border border-indigo-400/40 whitespace-nowrap">
+                        <Eye className="w-3 h-3 text-amber-300 shrink-0" />
+                        <span>تور ۳۶۰°</span>
+                      </span>
+                    )}
+                  </div>
 
-                  <span className="px-2 py-1 rounded-lg text-xs font-semibold bg-slate-950/70 backdrop-blur-md text-white border border-white/10">
-                    {prop.propertyType}
-                  </span>
-                  <span className="px-2 py-1 rounded-lg text-xs font-semibold bg-slate-950/70 backdrop-blur-md text-slate-300 border border-white/10">
-                    {prop.district}
-                  </span>
-                  {(prop.agentRole === "متقاضی" ||
-                    prop.agencyName === "درخواست متقاضی" ||
-                    (Array.isArray(prop.tags) && prop.tags.includes("درخواست متقاضی"))) && (
-                    <span className="px-2 py-1 rounded-lg text-xs font-bold bg-violet-600/95 text-white shadow-lg border border-violet-400/40">
-                      درخواست متقاضی
-                    </span>
-                  )}
-                  {prop.hasVirtualTour && (
-                    <span className="px-2 py-1 rounded-lg text-xs font-bold bg-gradient-to-l from-indigo-500 to-purple-600 text-white shadow-lg flex items-center gap-1 border border-indigo-400/40">
-                      <Eye className="w-3 h-3 text-amber-300" />
-                      <span>تور ۳۶۰°</span>
-                    </span>
-                  )}
+                  {/* Bookmark (نشان کردن آگهی) Button */}
+                  <button
+                    type="button"
+                    title={isFavorite(prop.id) ? "حذف از نشان‌شده‌ها" : "نشان کردن آگهی"}
+                    aria-label={isFavorite(prop.id) ? "حذف از نشان‌شده‌ها" : "نشان کردن آگهی"}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      toggleFavorite(prop.id);
+                    }}
+                    className={`pointer-events-auto shrink-0 w-8 h-8 rounded-xl flex items-center justify-center backdrop-blur-md border transition-all cursor-pointer ${
+                      isFavorite(prop.id)
+                        ? "bg-amber-500 text-slate-950 border-amber-300 shadow-lg shadow-amber-500/30 scale-105"
+                        : "bg-slate-950/75 text-slate-200 border-white/20 hover:text-amber-300 hover:border-amber-400/50 hover:bg-slate-950/90"
+                    }`}
+                  >
+                    <Bookmark className={`w-4 h-4 ${isFavorite(prop.id) ? "fill-current" : ""}`} />
+                  </button>
                 </div>
 
-                {/* Verified Agency / Buyer Demand Badge & Algorithmic Bump indicator */}
-                <div className="absolute bottom-3 right-3 left-3 flex items-center justify-between text-xs text-white">
+                {/* Verified Agency / Buyer Demand Badge & Algorithmic Bump indicator (Non-overlapping) */}
+                <div className="absolute bottom-2.5 inset-x-2.5 flex items-center justify-between gap-2 text-xs text-white pointer-events-none">
                   <div
-                    className={`flex items-center gap-1.5 bg-slate-950/80 backdrop-blur-md px-2.5 py-1 rounded-lg border ${
+                    title={prop.agencyName}
+                    className={`flex items-center gap-1.5 bg-slate-950/85 backdrop-blur-md px-2.5 py-1 rounded-lg border min-w-0 max-w-[60%] ${
                       isBuyerDemand ? "border-violet-500/40" : "border-emerald-500/30"
                     }`}
                   >
-                    <CheckCircle2 className={`w-3.5 h-3.5 ${isBuyerDemand ? "text-violet-400" : "text-emerald-400"}`} />
-                    <span className={`text-[11px] font-medium ${isBuyerDemand ? "text-violet-300" : "text-emerald-300"}`}>
+                    <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${isBuyerDemand ? "text-violet-400" : "text-emerald-400"}`} />
+                    <span className={`text-[11px] font-medium truncate ${isBuyerDemand ? "text-violet-300" : "text-emerald-300"}`}>
                       {prop.agencyName}
                     </span>
                   </div>
 
                   {prop.isFreshShield ? (
-                    <div className="flex items-center gap-1 bg-emerald-950/90 backdrop-blur-md px-2 py-1 rounded-lg border border-emerald-400/45 text-[10px] text-emerald-300 font-bold">
-                      <Sparkles className="w-2.5 h-2.5 text-emerald-400" />
-                      <span>تازه ثبت‌شده (سپر نمایش)</span>
+                    <div className="flex items-center gap-1 bg-emerald-950/90 backdrop-blur-md px-2 py-1 rounded-lg border border-emerald-400/45 text-[10px] text-emerald-300 font-bold shrink-0 whitespace-nowrap">
+                      <Sparkles className="w-2.5 h-2.5 text-emerald-400 shrink-0" />
+                      <span>تازه ثبت‌شده</span>
                     </div>
                   ) : prop.lastAlgorithmicBump ? (
-                    <div className="flex items-center gap-1 bg-slate-950/85 backdrop-blur-md px-2 py-1 rounded-lg border border-indigo-500/30 text-[10px] text-indigo-300">
-                      <RotateCw className="w-2.5 h-2.5 text-indigo-400" />
-                      <span>نردبان: {prop.lastAlgorithmicBump}</span>
+                    <div className="flex items-center gap-1 bg-slate-950/85 backdrop-blur-md px-2 py-1 rounded-lg border border-indigo-500/30 text-[10px] text-indigo-300 shrink-0 whitespace-nowrap">
+                      <RotateCw className="w-2.5 h-2.5 text-indigo-400 shrink-0" />
+                      <span>چرخش: {prop.lastAlgorithmicBump}</span>
                     </div>
                   ) : null}
                 </div>
@@ -1377,61 +1407,175 @@ export default function HomePage() {
             </div>
 
             <div className="space-y-6">
-              {/* Deposit Slider */}
-              <div>
-                <div className="flex justify-between text-xs mb-2">
+              {/* Deposit Input + Slider (supports Million & Billion Tomans) */}
+              <div className="space-y-2.5">
+                <div className="flex justify-between items-center gap-2 text-xs">
                   <span className="text-slate-400">ودیعه نقدی (رهن فعلی):</span>
-                  <span className="font-bold text-white text-sm">{formatPersianNumber(calcDeposit)} میلیون تومان</span>
+                  <span className="font-bold text-white text-sm">
+                    {formatMillionsToPersian(calcDeposit)}
+                  </span>
                 </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min="0"
+                    step={calcDepositUnit === "billion" ? "0.1" : "10"}
+                    dir="ltr"
+                    value={
+                      calcDepositUnit === "billion"
+                        ? Number((calcDeposit / 1000).toFixed(3))
+                        : calcDeposit
+                    }
+                    onChange={(e) => {
+                      const raw = parseFloat(e.target.value);
+                      if (isNaN(raw) || raw < 0) {
+                        setCalcDeposit(0);
+                        return;
+                      }
+                      setCalcDeposit(
+                        calcDepositUnit === "billion" ? Math.round(raw * 1000) : raw
+                      );
+                    }}
+                    className="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-slate-700/80 focus:border-amber-500 text-sm font-bold text-white outline-none text-left font-mono"
+                    placeholder={calcDepositUnit === "billion" ? "مثلاً 2.5" : "مثلاً 500"}
+                  />
+                  <div className="inline-flex rounded-xl bg-slate-950 border border-slate-800 p-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setCalcDepositUnit("million")}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                        calcDepositUnit === "million"
+                          ? "bg-amber-500 text-slate-950"
+                          : "text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      میلیون
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCalcDepositUnit("billion")}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                        calcDepositUnit === "billion"
+                          ? "bg-amber-500 text-slate-950"
+                          : "text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      میلیارد
+                    </button>
+                  </div>
+                </div>
+
                 <input
                   type="range"
-                  min="50"
-                  max="3000"
+                  min="0"
+                  max="30000"
                   step="50"
-                  value={calcDeposit}
+                  value={Math.min(calcDeposit, 30000)}
                   onChange={(e) => setCalcDeposit(Number(e.target.value))}
                   className="w-full accent-amber-500 cursor-pointer"
                 />
+                <div className="flex justify-between text-[10px] text-slate-500">
+                  <span>۰ تومان</span>
+                  <span>۱۵ میلیارد</span>
+                  <span>۳۰ میلیارد تومان+</span>
+                </div>
               </div>
 
-              {/* Rent Slider */}
-              <div>
-                <div className="flex justify-between text-xs mb-2">
+              {/* Rent Input + Slider (supports Million & Billion Tomans) */}
+              <div className="space-y-2.5">
+                <div className="flex justify-between items-center gap-2 text-xs">
                   <span className="text-slate-400">اجاره ماهانه فعلی:</span>
-                  <span className="font-bold text-amber-400 text-sm">{formatPersianNumber(calcRent)} میلیون تومان</span>
+                  <span className="font-bold text-amber-400 text-sm">
+                    {calcRent <= 0 ? "۰ تومان (رهن کامل)" : formatMillionsToPersian(calcRent)}
+                  </span>
                 </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min="0"
+                    step={calcRentUnit === "billion" ? "0.1" : "1"}
+                    dir="ltr"
+                    value={
+                      calcRentUnit === "billion"
+                        ? Number((calcRent / 1000).toFixed(3))
+                        : calcRent
+                    }
+                    onChange={(e) => {
+                      const raw = parseFloat(e.target.value);
+                      if (isNaN(raw) || raw < 0) {
+                        setCalcRent(0);
+                        return;
+                      }
+                      setCalcRent(
+                        calcRentUnit === "billion" ? Math.round(raw * 1000) : raw
+                      );
+                    }}
+                    className="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-slate-700/80 focus:border-amber-500 text-sm font-bold text-amber-400 outline-none text-left font-mono"
+                    placeholder={calcRentUnit === "billion" ? "مثلاً 1.2" : "مثلاً 15"}
+                  />
+                  <div className="inline-flex rounded-xl bg-slate-950 border border-slate-800 p-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setCalcRentUnit("million")}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                        calcRentUnit === "million"
+                          ? "bg-amber-500 text-slate-950"
+                          : "text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      میلیون
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCalcRentUnit("billion")}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                        calcRentUnit === "billion"
+                          ? "bg-amber-500 text-slate-950"
+                          : "text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      میلیارد
+                    </button>
+                  </div>
+                </div>
+
                 <input
                   type="range"
-                  min="1"
-                  max="150"
+                  min="0"
+                  max="1000"
                   step="1"
-                  value={calcRent}
+                  value={Math.min(calcRent, 1000)}
                   onChange={(e) => setCalcRent(Number(e.target.value))}
                   className="w-full accent-amber-500 cursor-pointer"
                 />
+                <div className="flex justify-between text-[10px] text-slate-500">
+                  <span>۰ تومان</span>
+                  <span>۵۰۰ میلیون</span>
+                  <span>۱ میلیارد تومان+</span>
+                </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 pt-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
                 <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-right">
                   <span className="text-xs text-amber-400 font-semibold block mb-1">معادل رهن کامل:</span>
-                  <span className="text-lg font-extrabold text-white">
-                    {formatPersianNumber(Math.round(fullRahnEquivalent))}
+                  <span className="text-base sm:text-lg font-extrabold text-white leading-snug block">
+                    {formatMillionsToPersian(fullRahnEquivalent)}
                   </span>
-                  <span className="text-[11px] text-slate-400 mr-1">میلیون تومان</span>
                 </div>
 
                 <div className="p-4 rounded-2xl bg-slate-800/60 border border-slate-700/60 text-right">
                   <span className="text-xs text-slate-300 font-semibold block mb-1">معادل اجاره (با ۱۰۰م ودیعه):</span>
-                  <span className="text-lg font-extrabold text-amber-400">
-                    {formatPersianNumber(Math.max(0, Math.round(fullRentEquivalent)))}
+                  <span className="text-base sm:text-lg font-extrabold text-amber-400 leading-snug block">
+                    {formatMillionsToPersian(fullRentEquivalent)}
                   </span>
-                  <span className="text-[11px] text-slate-400 mr-1">میلیون تومان</span>
                 </div>
               </div>
 
               <button
                 onClick={() => setCalculatorOpen(false)}
-                className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm transition-colors"
+                className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm transition-colors cursor-pointer"
               >
                 بستن و ادامه جستجو
               </button>
@@ -1440,70 +1584,192 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* ==================== MODAL 3: AGENT CONTACT DETAILS ==================== */}
-      {contactModalProperty && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 max-w-md w-full relative shadow-2xl animate-in fade-in zoom-in-95 text-center">
-            <button
-              onClick={() => setContactModalProperty(null)}
-              className="absolute top-5 left-5 p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white"
-            >
-              <X className="w-5 h-5" />
-            </button>
+      {/* ==================== MODAL 3: AUTH-GATED CONTACT & CHAT MODAL ==================== */}
+      {contactModalProperty && (() => {
+        const isAuthenticated = Boolean(baseUser && currentRole !== "guest");
+        const isDemand =
+          contactModalProperty.agentRole === "متقاضی" ||
+          contactModalProperty.agencyName === "درخواست متقاضی";
+        const pref = normalizeContactPreference(contactModalProperty.contactPreference);
+        const phoneEnabled = isPhoneAllowedByPreference(pref);
+        const chatEnabled = isChatAllowedByPreference(pref);
+        const callHoursLabel = formatAllowedHoursLabel(
+          contactModalProperty.callHoursAllDay,
+          contactModalProperty.callStartHour,
+          contactModalProperty.callEndHour
+        );
+        const chatHoursLabel = formatAllowedHoursLabel(
+          contactModalProperty.chatHoursAllDay,
+          contactModalProperty.chatStartHour,
+          contactModalProperty.chatEndHour
+        );
+        const isOwnPost = Boolean(
+          baseUser?.id && contactModalProperty.userId && baseUser.id === contactModalProperty.userId
+        );
+        const callAllowedNow =
+          isOwnPost ||
+          isWithinAllowedHours(
+            contactModalProperty.callHoursAllDay,
+            contactModalProperty.callStartHour,
+            contactModalProperty.callEndHour
+          );
+        const chatAllowedNow =
+          isOwnPost ||
+          isWithinAllowedHours(
+            contactModalProperty.chatHoursAllDay,
+            contactModalProperty.chatStartHour,
+            contactModalProperty.chatEndHour
+          );
 
-            <div className="w-16 h-16 rounded-full bg-emerald-500/10 border border-emerald-500/30 mx-auto flex items-center justify-center text-emerald-400 mb-4">
-              <Phone className="w-8 h-8" />
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+            <div className="fixed inset-0" onClick={() => setContactModalProperty(null)} />
+            <div className="relative z-10 bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-7 max-w-md w-full shadow-2xl animate-in fade-in zoom-in-95 text-center space-y-4">
+              <button
+                type="button"
+                onClick={() => setContactModalProperty(null)}
+                className="absolute top-5 left-5 p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+
+              <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 mx-auto flex items-center justify-center text-emerald-400">
+                {isAuthenticated ? <Phone className="w-7 h-7" /> : <Lock className="w-7 h-7 text-amber-400" />}
+              </div>
+
+              <div>
+                <h3 className="text-lg font-black text-white">
+                  {isDemand ? "راه‌های ارتباط با متقاضی" : "راه‌های ارتباط با آگهی‌دهنده"}
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  {contactModalProperty.agentName} • {contactModalProperty.agencyName}
+                </p>
+              </div>
+
+              {/* Property & Schedule Info Box */}
+              <div className="p-4 bg-slate-950 rounded-2xl border border-slate-800 text-right space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-400 shrink-0">آگهی:</span>
+                  <span className="font-bold text-amber-400 truncate">{contactModalProperty.title}</span>
+                </div>
+
+                {phoneEnabled && (
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
+                    <span className="text-slate-400 flex items-center gap-1.5 shrink-0">
+                      <Clock className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>ساعات تماس تلفنی:</span>
+                    </span>
+                    <span className="font-bold text-slate-200">{callHoursLabel}</span>
+                  </div>
+                )}
+
+                {chatEnabled && (
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
+                    <span className="text-slate-400 flex items-center gap-1.5 shrink-0">
+                      <MessageSquare className="w-3.5 h-3.5 text-sky-400" />
+                      <span>ساعات چت آنلاین:</span>
+                    </span>
+                    <span className="font-bold text-slate-200">{chatHoursLabel}</span>
+                  </div>
+                )}
+
+                {!phoneEnabled && (
+                  <p className="text-[11px] text-sky-300 pt-2 border-t border-slate-800/80">
+                    آگهی‌دهنده ارتباط از طریق چت آنلاین را انتخاب کرده و شماره تماس را مخفی گذاشته است.
+                  </p>
+                )}
+              </div>
+
+              {!isAuthenticated ? (
+                /* Guest Auth Gate */
+                <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-3 text-center">
+                  <p className="text-xs text-amber-200 leading-relaxed font-semibold">
+                    برای مشاهده شماره تماس یا شروع چت آنلاین با آگهی‌دهنده، باید ابتدا عضو سایت شده و وارد حساب کاربری خود شوید.
+                  </p>
+                  <Link
+                    href={`/auth?next=${encodeURIComponent(`/property/${contactModalProperty.id}`)}`}
+                    className="block w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs sm:text-sm transition-colors"
+                  >
+                    ورود یا ثبت‌نام برای تماس و چت
+                  </Link>
+                </div>
+              ) : (
+                /* Authenticated User Contact Actions */
+                <div className="space-y-2.5">
+                  {phoneEnabled && (
+                    callAllowedNow && contactModalProperty.agentPhone ? (
+                      <div className="space-y-2">
+                        <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between">
+                          <span className="text-xs text-emerald-300 font-bold">شماره مستقیم:</span>
+                          <span className="font-black text-base text-emerald-400 tracking-wider" dir="ltr">
+                            {contactModalProperty.agentPhone}
+                          </span>
+                        </div>
+                        <a
+                          href={`tel:${contactModalProperty.agentPhone}`}
+                          className="flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm shadow-lg shadow-emerald-500/20 transition-all"
+                        >
+                          <Phone className="w-4 h-4" />
+                          <span>برقراری تماس مستقیم</span>
+                        </a>
+                      </div>
+                    ) : (
+                      <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-right space-y-1">
+                        <div className="text-xs font-black text-amber-300 flex items-center gap-1.5">
+                          <Clock className="w-4 h-4 shrink-0" />
+                          <span>خارج از ساعت پاسخگویی تلفنی</span>
+                        </div>
+                        <p className="text-[11px] text-slate-300 leading-relaxed">
+                          شماره تماس آگهی‌دهنده فقط <strong>{callHoursLabel}</strong> نمایش داده می‌شود.
+                        </p>
+                      </div>
+                    )
+                  )}
+
+                  {chatEnabled && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = contactModalProperty;
+                        setContactModalProperty(null);
+                        setChatModalProperty(target);
+                      }}
+                      className="flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 font-black text-sm transition-all cursor-pointer"
+                    >
+                      <MessageSquare className="w-4 h-4" />
+                      <span>
+                        {chatAllowedNow ? "شروع چت آنلاین با آگهی‌دهنده" : "ارسال پیام در چت (پاسخ پس از آنلاین شدن)"}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setContactModalProperty(null)}
+                className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-xs transition-colors cursor-pointer"
+              >
+                بستن
+              </button>
             </div>
-
-            <h3 className="text-lg font-bold text-white mb-1">
-              {contactModalProperty.agentRole === "متقاضی" || contactModalProperty.agencyName === "درخواست متقاضی"
-                ? "اطلاعات تماس با متقاضی"
-                : "اطلاعات مشاور املاک تایید شده"}
-            </h3>
-            <p className="text-xs text-slate-400 mb-4">
-              {contactModalProperty.agencyName}
-            </p>
-
-            <div className="p-4 bg-slate-950 rounded-2xl border border-slate-800 mb-6 text-right space-y-2 text-xs">
-              <div className="flex justify-between">
-                <span className="text-slate-400">
-                  {contactModalProperty.agentRole === "متقاضی" || contactModalProperty.agencyName === "درخواست متقاضی"
-                    ? "نام متقاضی:"
-                    : "نام مشاور:"}
-                </span>
-                <span className="font-bold text-white">{contactModalProperty.agentName}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">
-                  {contactModalProperty.agentRole === "متقاضی" || contactModalProperty.agencyName === "درخواست متقاضی"
-                    ? "درخواست مورد نظر:"
-                    : "فایل مورد نظر:"}
-                </span>
-                <span className="font-semibold text-amber-400 line-clamp-1">{contactModalProperty.title}</span>
-              </div>
-              <div className="flex justify-between items-center pt-2 border-t border-slate-800">
-                <span className="text-slate-400">شماره مستقیم:</span>
-                <span className="font-extrabold text-base text-emerald-400 tracking-wider" dir="ltr">
-                  {contactModalProperty.agentPhone}
-                </span>
-              </div>
-            </div>
-
-            <a
-              href={`tel:${contactModalProperty.agentPhone}`}
-              className="block w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm shadow-lg shadow-emerald-500/20 transition-all mb-2"
-            >
-              برقراری تماس مستقیم
-            </a>
-
-            <button
-              onClick={() => setContactModalProperty(null)}
-              className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-xs transition-colors"
-            >
-              بستن
-            </button>
           </div>
-        </div>
+        );
+      })()}
+
+      {/* ==================== MODAL 4: LIVE PROPERTY CHAT ==================== */}
+      {chatModalProperty && (
+        <PropertyChatModal
+          isOpen={Boolean(chatModalProperty)}
+          onClose={() => setChatModalProperty(null)}
+          propertyId={chatModalProperty.id}
+          propertyTitle={chatModalProperty.title}
+          propertyDistrict={chatModalProperty.district}
+          ownerName={chatModalProperty.agentName}
+          chatHoursAllDay={chatModalProperty.chatHoursAllDay}
+          chatStartHour={chatModalProperty.chatStartHour}
+          chatEndHour={chatModalProperty.chatEndHour}
+        />
       )}
 
       {/* ==================== SAVE SEARCH MODAL ==================== */}

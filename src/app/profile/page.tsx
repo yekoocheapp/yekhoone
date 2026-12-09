@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import {
@@ -21,7 +21,8 @@ import {
   AlertTriangle,
   Trash2,
   CheckCircle2,
-  RefreshCw
+  RefreshCw,
+  Bookmark
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
 import BuyerDashboardView from "@/components/profile/BuyerDashboardView";
@@ -29,10 +30,20 @@ import AgentDashboardView from "@/components/profile/AgentDashboardView";
 import SellerDashboardView from "@/components/profile/SellerDashboardView";
 import AgencyDashboardView from "@/components/profile/AgencyDashboardView";
 import AdminDashboardView from "@/components/profile/AdminDashboardView";
+import NotificationBell from "@/components/NotificationBell";
 
 export default function ProfilePage() {
-  const { currentRole, setCurrentRole, baseUser, logout } = useUser();
+  const { currentRole, setCurrentRole, baseUser, buyerProfile, logout } = useUser();
+  const [requestedTab, setRequestedTab] = useState<string | null>(null);
   const [roleSwitching, setRoleSwitching] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const t = params.get("tab");
+      if (t) setRequestedTab(t);
+    }
+  }, []);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [selectedNewRole, setSelectedNewRole] = useState<"buyer" | "seller" | "agent" | "agency">(
     currentRole === "admin" ? "buyer" : (currentRole as any)
@@ -232,6 +243,20 @@ export default function ProfilePage() {
           </div>
 
           <div className="flex items-center gap-2">
+            <NotificationBell align="left" />
+            <Link
+              href="/profile/favorites"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-amber-500/40 text-xs font-semibold text-slate-300 hover:text-amber-300 transition-all shadow-sm"
+              title="مشاهده آگهی‌های نشان‌شده"
+            >
+              <Bookmark className="w-3.5 h-3.5 text-amber-400" />
+              <span className="hidden sm:inline">نشان‌شده‌ها</span>
+              {buyerProfile.favoritePropertyIds.length > 0 && (
+                <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 text-[10px] font-black">
+                  {buyerProfile.favoritePropertyIds.length.toLocaleString("fa-IR")}
+                </span>
+              )}
+            </Link>
             {currentRole !== "buyer" && currentRole !== "agent" && currentRole !== "seller" && (
               <button
                 type="button"
@@ -322,9 +347,10 @@ export default function ProfilePage() {
 
         {/* Role Dashboard Views */}
         {currentRole === "admin" ? (
-          <AdminDashboardView />
+          <AdminDashboardView initialTab={requestedTab === "chat" ? "chat" : undefined} />
         ) : currentRole === "agent" ? (
           <AgentDashboardView
+            initialTab={requestedTab === "chat" ? "chat" : undefined}
             onOpenSettings={() => {
               setSelectedNewRole(currentRole as any);
               setRoleErrorMsg(null);
@@ -335,6 +361,7 @@ export default function ProfilePage() {
           />
         ) : currentRole === "seller" ? (
           <SellerDashboardView
+            initialTab={requestedTab === "chat" ? "chat" : undefined}
             onOpenSettings={() => {
               setSelectedNewRole(currentRole as any);
               setRoleErrorMsg(null);
@@ -344,9 +371,9 @@ export default function ProfilePage() {
             }}
           />
         ) : currentRole === "agency" ? (
-          <AgencyDashboardView />
+          <AgencyDashboardView initialTab={requestedTab === "chat" ? "chat" : undefined} />
         ) : (
-          <BuyerDashboardView />
+          <BuyerDashboardView initialTab={requestedTab === "chat" ? "chat" : undefined} />
         )}
       </main>
 

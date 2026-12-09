@@ -9,6 +9,7 @@ import NavigationAppLinks from "@/components/NavigationAppLinks";
 import {
   getPropertyById,
   formatPersianNumber,
+  formatMillionsToPersian,
   initialProperties,
   Property
 } from "@/data/properties";
@@ -26,7 +27,7 @@ import {
   Phone,
   MessageSquare,
   Share2,
-  Heart,
+  Bookmark,
   ChevronLeft,
   ChevronRight,
   CheckCircle2,
@@ -46,10 +47,21 @@ import {
   Eye,
   AlertTriangle,
   Sparkles,
-  Sparkles as SparklesIcon
+  Sparkles as SparklesIcon,
+  User,
+  Lock
 } from "lucide-react";
 import VirtualTourViewer from "@/components/VirtualTourViewer";
 import VideoTourPlayer from "@/components/VideoTourPlayer";
+import NotificationBell from "@/components/NotificationBell";
+import PropertyChatModal from "@/components/PropertyChatModal";
+import {
+  formatAllowedHoursLabel,
+  isChatAllowedByPreference,
+  isPhoneAllowedByPreference,
+  isWithinAllowedHours,
+  normalizeContactPreference
+} from "@/lib/contactSchedule";
 import { TourRoom } from "@/data/properties";
 import { useUser } from "@/context/UserContext";
 
@@ -61,7 +73,7 @@ export default function PropertyDetailPage() {
   const [property, setProperty] = useState<Property | null>(() => getPropertyById(id) || null);
   const [loading, setLoading] = useState<boolean>(!property);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const { isFavorite, toggleFavorite } = useUser();
+  const { isFavorite, toggleFavorite, baseUser, currentRole } = useUser();
 
   const [activeImageIndex, setActiveImageIndex] = useState<number>(0);
   const [phoneRevealed, setPhoneRevealed] = useState<boolean>(false);
@@ -69,6 +81,28 @@ export default function PropertyDetailPage() {
   const [bookingSuccess, setBookingSuccess] = useState<boolean>(false);
   const [mediaMode, setMediaMode] = useState<"photos" | "video" | "tour360">("photos");
   const [customDeposit, setCustomDeposit] = useState<number>(0);
+  const [shareCopied, setShareCopied] = useState<boolean>(false);
+  const [chatModalOpen, setChatModalOpen] = useState<boolean>(false);
+
+  const handleShareProperty = async () => {
+    const shareUrl = typeof window !== "undefined" ? window.location.href : "";
+    const shareTitle = property?.title || "آگهی ملکی در یه خونه";
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title: shareTitle, url: shareUrl });
+        return;
+      } catch {
+        // User cancelled native share sheet or unsupported; fall back to clipboard copy
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setShareCopied(true);
+      setTimeout(() => setShareCopied(false), 2500);
+    } catch {
+      // Ignore clipboard failure
+    }
+  };
 
   useEffect(() => {
     let isMounted = true;
@@ -247,77 +281,75 @@ export default function PropertyDetailPage() {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
       {/* Top Bar Navigation */}
-      <header className="sticky top-0 z-40 bg-slate-950/85 backdrop-blur-md border-b border-slate-800 px-4 lg:px-8 py-3.5">
-        <div className="max-w-7xl mx-auto flex items-center justify-between">
-          <Link
-            href="/"
-            className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-300 hover:text-amber-400 transition-colors"
-          >
-            <ArrowRight className="w-4 h-4 text-amber-400" />
-            <span>بازگشت به جستجوی املاک</span>
-          </Link>
+      <header className="sticky top-0 z-40 bg-slate-950/90 backdrop-blur-md border-b border-slate-800/80 px-4 lg:px-8 py-3">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-amber-500/40 text-xs sm:text-sm font-bold text-slate-200 hover:text-amber-300 transition-all shrink-0 group"
+            >
+              <ArrowRight className="w-4 h-4 text-amber-400 group-hover:-translate-x-0.5 transition-transform" />
+              <span>بازگشت به جستجوی املاک</span>
+            </Link>
 
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => {
-                if (navigator.share) {
-                  navigator.share({
-                    title: property.title,
-                    url: window.location.href,
-                  });
-                } else {
-                  navigator.clipboard.writeText(window.location.href);
-                  alert("لینک این ملک در کلیپ‌بورد کپی شد!");
-                }
-              }}
-              className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 hover:text-white transition-colors"
-              title="اشتراک‌گذاری"
+            <Link
+              href="/"
+              className="hidden sm:inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl hover:bg-slate-900/80 transition-colors shrink-0"
             >
-              <Share2 className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => toggleFavorite(id)}
-              className={`p-2 rounded-xl bg-slate-900 border transition-all ${
-                isFavorite(id)
-                  ? "text-rose-500 fill-rose-500 border-rose-500/40 bg-rose-500/10 shadow-sm"
-                  : "border-slate-800 text-slate-300 hover:text-rose-400"
-              }`}
-              title={isFavorite(id) ? "حذف از نشان‌شده‌ها" : "نشان کردن ملک"}
-            >
-              <Heart className={`w-4 h-4 ${isFavorite(id) ? "fill-rose-500 text-rose-500" : ""}`} />
-            </button>
+              <div className="relative w-7 h-7 rounded-lg overflow-hidden border border-amber-500/30">
+                <Image src="/logo.jpg" alt="یه خونه" fill className="object-cover" />
+              </div>
+              <span className="text-sm font-black text-amber-400">یه خونه</span>
+            </Link>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <NotificationBell align="left" />
+            {baseUser && currentRole !== "guest" ? (
+              <Link
+                href="/profile"
+                className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-amber-500/40 text-xs font-bold text-slate-200 hover:text-white transition-all"
+              >
+                <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                <span className="max-w-[110px] truncate">{baseUser.fullName || "پروفایل من"}</span>
+              </Link>
+            ) : (
+              <Link
+                href="/auth"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-200 hover:text-amber-300 transition-all"
+              >
+                <User className="w-3.5 h-3.5 text-amber-400" />
+                <span>ورود / ثبت‌نام</span>
+              </Link>
+            )}
           </div>
         </div>
       </header>
 
       {/* Main Content */}
       <main className="max-w-7xl mx-auto px-4 lg:px-8 py-6 flex-1 w-full">
-        {/* Breadcrumb & Header Info */}
-        <div className="mb-6">
-          <div className="flex items-center gap-2 text-xs text-slate-500 mb-2">
-            <Link href="/" className="hover:text-slate-300">
-              خانه
-            </Link>
-            <span>/</span>
-            <span>تهران</span>
-            <span>/</span>
-            <span className="text-slate-300">{property.district}</span>
-            <span>/</span>
-            <span className="text-amber-400">کد فایل: YK-{property.id + 1040}</span>
-          </div>
+        {/* Enterprise Property Hero Header: Breadcrumb + Title + Save/Share Action Cluster */}
+        <div className="mb-7 pb-6 border-b border-slate-800/80 space-y-4">
+          {/* Row 1: Breadcrumb & Official Verification Badges */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <nav aria-label="مسیر صفحه" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+              <Link href="/" className="hover:text-slate-300 transition-colors">
+                خانه
+              </Link>
+              <span>/</span>
+              <span>تهران</span>
+              <span>/</span>
+              <span className="text-slate-300">{property.district}</span>
+              <span>/</span>
+              <span className="text-amber-400 font-semibold">کد فایل: YK-{property.id + 1040}</span>
+            </nav>
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <h1 className="text-xl sm:text-2xl lg:text-3xl font-extrabold text-white leading-snug">
-              {property.title}
-            </h1>
-            <div className="flex items-center gap-2 shrink-0">
-              <span className={`px-3 py-1 rounded-xl text-xs font-bold ${
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={`px-3 py-1 rounded-xl text-xs font-black whitespace-nowrap ${
                 property.type === "partnership" || property.isPartnership
                   ? "bg-emerald-500 text-slate-950"
                   : property.type === "barter" || property.isBarter
                   ? "bg-sky-500 text-slate-950"
-                  : property.type === "rent"
-                  ? "bg-amber-500 text-slate-950"
                   : "bg-amber-500 text-slate-950"
               }`}>
                 {property.type === "partnership" || property.isPartnership
@@ -328,46 +360,94 @@ export default function PropertyDetailPage() {
                   ? "رهن و اجاره"
                   : "فروش قطعی"}
               </span>
-              <span className="px-3 py-1 rounded-xl text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                تایید شده توسط کارشناس
+              <span className="px-3 py-1 rounded-xl text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/25 inline-flex items-center gap-1.5 whitespace-nowrap">
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                <span>تایید شده توسط کارشناس</span>
               </span>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 mt-2 text-xs sm:text-sm text-slate-400">
-            <div className="flex items-center gap-1.5">
-              <MapPin className="w-4 h-4 text-amber-400 shrink-0" />
-              <span>{property.address}</span>
+          {/* Row 2: Title & Meta (Right) + Enterprise Action Pills: Save & Share (Left) */}
+          <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+            <div className="min-w-0 flex-1 space-y-2.5">
+              <h1 className="text-xl sm:text-2xl lg:text-3xl font-black text-white leading-snug">
+                {property.title}
+              </h1>
+
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs sm:text-sm text-slate-400">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <MapPin className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span>{property.address}</span>
+                </div>
+
+                {property.locationVisibility !== "hidden" && (
+                  <Link
+                    href={`/map?propertyId=${property.id}`}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 text-xs font-bold transition-all shadow-sm group whitespace-nowrap"
+                  >
+                    <Compass className="w-3.5 h-3.5 text-amber-400 group-hover:rotate-45 transition-transform shrink-0" />
+                    <span>مشاهده روی نقشه هوشمند تهران</span>
+                  </Link>
+                )}
+
+                <span className="text-slate-700 hidden sm:inline">•</span>
+                <span className="text-slate-500 whitespace-nowrap">
+                  {property.createdAt
+                    ? (property.createdAt.includes("T")
+                        ? new Date(property.createdAt).toLocaleDateString("fa-IR")
+                        : property.createdAt)
+                    : "به‌روزرسانی امروز"}
+                </span>
+
+                {property.lastAlgorithmicBump && (
+                  <>
+                    <span className="text-slate-700 hidden sm:inline">•</span>
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 text-[11px] font-medium whitespace-nowrap">
+                      <RotateCw className="w-3 h-3 text-indigo-400 shrink-0" />
+                      <span>چرخش الگوریتمی: {property.lastAlgorithmicBump}</span>
+                    </span>
+                  </>
+                )}
+              </div>
             </div>
 
-            {property.locationVisibility !== "hidden" && (
-              <Link
-                href={`/map?propertyId=${property.id}`}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 text-xs font-bold transition-all shadow-sm group"
+            {/* Enterprise Save & Share Action Cluster (Sotheby's / Compass / Zillow Style) */}
+            <div className="flex items-center gap-2.5 shrink-0 pt-1 lg:pt-0">
+              <button
+                type="button"
+                onClick={() => toggleFavorite(id)}
+                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold border transition-all cursor-pointer whitespace-nowrap ${
+                  isFavorite(id)
+                    ? "bg-amber-500/15 border-amber-500/50 text-amber-300 shadow-lg shadow-amber-500/10 hover:bg-amber-500/25"
+                    : "bg-slate-900 hover:bg-slate-800 border-slate-700/90 hover:border-amber-500/50 text-slate-200 hover:text-amber-300"
+                }`}
               >
-                <Compass className="w-3.5 h-3.5 text-amber-400 group-hover:rotate-45 transition-transform" />
-                <span>مشاهده این ملک روی نقشه هوشمند تهران</span>
-              </Link>
-            )}
+                <Bookmark className={`w-4 h-4 shrink-0 ${isFavorite(id) ? "fill-amber-400 text-amber-400" : ""}`} />
+                <span>{isFavorite(id) ? "نشان‌شده" : "نشان کردن"}</span>
+              </button>
 
-            <span className="text-slate-600 mr-2">•</span>
-            <span className="text-slate-500">
-              {property.createdAt
-                ? (property.createdAt.includes("T")
-                    ? new Date(property.createdAt).toLocaleDateString("fa-IR")
-                    : property.createdAt)
-                : "به‌روزرسانی امروز"}
-            </span>
-            {property.lastAlgorithmicBump && (
-              <>
-                <span className="text-slate-600 mr-2">•</span>
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 text-[11px] font-medium">
-                  <RotateCw className="w-3 h-3 text-indigo-400" />
-                  <span>نردبان هوشمند الگوریتمی: {property.lastAlgorithmicBump}</span>
-                </span>
-              </>
-            )}
+              <button
+                type="button"
+                onClick={handleShareProperty}
+                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold border transition-all cursor-pointer whitespace-nowrap ${
+                  shareCopied
+                    ? "bg-emerald-500/15 border-emerald-500/45 text-emerald-300"
+                    : "bg-slate-900 hover:bg-slate-800 border-slate-700/90 hover:border-slate-600 text-slate-200 hover:text-white"
+                }`}
+              >
+                {shareCopied ? (
+                  <>
+                    <Check className="w-4 h-4 shrink-0 text-emerald-400" />
+                    <span>لینک کپی شد</span>
+                  </>
+                ) : (
+                  <>
+                    <Share2 className="w-4 h-4 shrink-0" />
+                    <span>اشتراک‌گذاری</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -375,50 +455,65 @@ export default function PropertyDetailPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           {/* Column 1 & 2: Gallery & Details */}
           <div className="lg:col-span-2 space-y-6">
-            {/* Media Mode Switcher (Photos / Video / 360 Virtual Tour / Map) */}
-            <div className="bg-slate-900 border border-slate-800 p-2 rounded-2xl shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
+            {/* Enterprise Media Mode Switcher (Zero clipping, full wrap & breathing room) */}
+            <div className="bg-slate-900/95 border border-slate-800 p-3 rounded-2xl shadow-xl space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2">
                 {/* Mode 1: Static Photos */}
                 <button
+                  type="button"
                   onClick={() => setMediaMode("photos")}
-                  className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+                  className={`inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
                     mediaMode === "photos"
                       ? "bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20"
                       : "bg-slate-950/80 text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800/80"
                   }`}
                 >
-                  <ImageIcon className="w-4 h-4" />
-                  <span>تصاویر ({propertyImages.length})</span>
+                  <ImageIcon className="w-4 h-4 shrink-0" />
+                  <span>تصاویر ({formatPersianNumber(propertyImages.length)})</span>
                 </button>
 
                 {/* Mode 2: Video Walkthrough */}
                 <button
+                  type="button"
                   onClick={() => setMediaMode("video")}
-                  className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+                  className={`inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
                     mediaMode === "video"
                       ? "bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20"
                       : "bg-slate-950/80 text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800/80"
                   }`}
                 >
-                  <Video className="w-4 h-4 text-red-400" />
+                  <Video className={`w-4 h-4 shrink-0 ${mediaMode === "video" ? "text-slate-950" : "text-red-400"}`} />
                   <span>ویدیو تور ملک</span>
-                  <span className="px-1.5 py-0.2 rounded-md bg-red-500/20 text-red-400 text-[10px] font-extrabold border border-red-500/30">
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold border ${
+                      mediaMode === "video"
+                        ? "bg-slate-950/20 text-slate-950 border-slate-950/30"
+                        : "bg-red-500/15 text-red-400 border-red-500/30"
+                    }`}
+                  >
                     4K
                   </span>
                 </button>
 
                 {/* Mode 3: 360 Virtual Tour */}
                 <button
+                  type="button"
                   onClick={() => setMediaMode("tour360")}
-                  className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+                  className={`inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
                     mediaMode === "tour360"
                       ? "bg-gradient-to-l from-indigo-500 via-purple-500 to-amber-500 text-white shadow-lg shadow-indigo-500/25"
                       : "bg-slate-950/80 text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800/80"
                   }`}
                 >
-                  <Eye className="w-4 h-4 text-amber-400" />
+                  <Eye className={`w-4 h-4 shrink-0 ${mediaMode === "tour360" ? "text-white" : "text-amber-400"}`} />
                   <span>تور مجازی ۳۶۰°</span>
-                  <span className="px-1.5 py-0.2 rounded-md bg-amber-500/20 text-amber-300 text-[10px] font-extrabold border border-amber-500/30 animate-pulse">
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold border ${
+                      mediaMode === "tour360"
+                        ? "bg-white/20 text-white border-white/30"
+                        : "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                    }`}
+                  >
                     فوق‌پیشرفته
                   </span>
                 </button>
@@ -427,17 +522,22 @@ export default function PropertyDetailPage() {
                 {property.locationVisibility !== "hidden" && (
                   <Link
                     href={`/map?propertyId=${property.id}`}
-                    className="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap bg-slate-950/80 text-amber-400 hover:text-white hover:bg-slate-800 border border-amber-500/30 shadow-sm"
+                    className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap bg-slate-950/80 text-amber-400 hover:text-white hover:bg-slate-800 border border-amber-500/30 shadow-sm"
                   >
-                    <Building2 className="w-4 h-4 text-amber-400" />
+                    <Building2 className="w-4 h-4 text-amber-400 shrink-0" />
                     <span>نمایش روی نقشه</span>
                   </Link>
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5 text-[11px] text-slate-400 px-2">
-                <SparklesIcon className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span>بازدید هوشمند بدون نیاز به حضور فیزیکی</span>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/70 text-[11px] text-slate-400 px-1">
+                <span className="inline-flex items-center gap-1.5">
+                  <SparklesIcon className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>بازدید هوشمند بدون نیاز به حضور فیزیکی</span>
+                </span>
+                <span className="text-slate-500 hidden sm:inline">
+                  نمایش تمام‌صفحه و تعاملی
+                </span>
               </div>
             </div>
 
@@ -860,29 +960,38 @@ export default function PropertyDetailPage() {
                     <div className="flex justify-between text-xs mb-2">
                       <span className="text-slate-400">ودیعه پیشنهادی شما:</span>
                       <span className="font-bold text-amber-400 text-sm">
-                        {formatPersianNumber(customDeposit)} میلیون تومان
+                        {formatMillionsToPersian(customDeposit)}
                       </span>
                     </div>
                     <input
                       type="range"
-                      min="100"
-                      max={Math.round(baseTotalRahnMillions)}
-                      step="50"
-                      value={customDeposit}
+                      min="0"
+                      max={Math.max(100, Math.round(baseTotalRahnMillions))}
+                      step={baseTotalRahnMillions >= 10000 ? 100 : baseTotalRahnMillions >= 2000 ? 50 : 10}
+                      value={Math.min(customDeposit, Math.max(100, Math.round(baseTotalRahnMillions)))}
                       onChange={(e) => setCustomDeposit(Number(e.target.value))}
                       className="w-full accent-amber-500 cursor-pointer"
                     />
+                    <div className="flex justify-between text-[10px] text-slate-500 mt-1">
+                      <span>۰ تومان</span>
+                      <span>{formatMillionsToPersian(baseTotalRahnMillions)}</span>
+                    </div>
                   </div>
 
-                  <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-between">
+                  <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
                       <span className="text-xs text-slate-400 block mb-0.5">اجاره ماهانه تخمینی:</span>
-                      <span className="text-xl font-extrabold text-white">
-                        {formatPersianNumber(Math.round(calculatedRentMillions))} میلیون تومان
+                      <span className="text-lg sm:text-xl font-extrabold text-white">
+                        {calculatedRentMillions <= 0
+                          ? "رهن کامل (بدون اجاره)"
+                          : formatMillionsToPersian(calculatedRentMillions)}
                       </span>
                     </div>
-                    <div className="text-left text-[11px] text-slate-500">
-                      معادل رهن کامل: {formatPersianNumber(Math.round(baseTotalRahnMillions))} م
+                    <div className="text-right sm:text-left text-[11px] text-slate-400">
+                      <span className="text-slate-500 block">معادل رهن کامل:</span>
+                      <span className="font-bold text-slate-300">
+                        {formatMillionsToPersian(baseTotalRahnMillions)}
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -1023,34 +1132,188 @@ export default function PropertyDetailPage() {
                   </span>
                 </div>
 
-                {/* Direct Call Button */}
-                {phoneRevealed ? (
-                  <a
-                    href={`tel:${property.agentPhone || "02191000000"}`}
-                    className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm shadow-xl shadow-emerald-500/20 transition-all"
-                  >
-                    <Phone className="w-5 h-5" />
-                    <span dir="ltr">{property.agentPhone || "۰۲۱-۹۱۰۰۰۰۰۰"}</span>
-                    <span className="text-xs font-medium mr-1">(تماس تلفنی)</span>
-                  </a>
-                ) : (
-                  <button
-                    onClick={() => setPhoneRevealed(true)}
-                    className="w-full flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-gradient-to-l from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-bold text-sm shadow-xl shadow-amber-500/20 transition-all hover:scale-[1.02]"
-                  >
-                    <Phone className="w-5 h-5" />
-                    <span>نمایش شماره مستقیم مشاور</span>
-                  </button>
-                )}
+                {/* Contact Schedule & Auth-Gated Call + Chat Controls */}
+                {(() => {
+                  const isAuthenticated = Boolean(baseUser && currentRole !== "guest");
+                  const pref = normalizeContactPreference(property.contactPreference);
+                  const phoneEnabled = isPhoneAllowedByPreference(pref);
+                  const chatEnabled = isChatAllowedByPreference(pref);
+                  const callHoursLabel = formatAllowedHoursLabel(
+                    property.callHoursAllDay,
+                    property.callStartHour,
+                    property.callEndHour
+                  );
+                  const chatHoursLabel = formatAllowedHoursLabel(
+                    property.chatHoursAllDay,
+                    property.chatStartHour,
+                    property.chatEndHour
+                  );
+                  const isOwnPost = Boolean(
+                    baseUser?.id && property.userId && baseUser.id === property.userId
+                  );
+                  const callAllowedNow =
+                    isOwnPost ||
+                    isWithinAllowedHours(
+                      property.callHoursAllDay,
+                      property.callStartHour,
+                      property.callEndHour
+                    );
+                  const chatAllowedNow =
+                    isOwnPost ||
+                    isWithinAllowedHours(
+                      property.chatHoursAllDay,
+                      property.chatStartHour,
+                      property.chatEndHour
+                    );
+
+                  return (
+                    <div className="space-y-3">
+                      {/* Availability Hours Banner */}
+                      <div className="p-3 rounded-2xl bg-slate-950/90 border border-slate-800 space-y-2 text-[11px]">
+                        {phoneEnabled && (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-slate-400 flex items-center gap-1.5">
+                              <Clock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                              <span>ساعات تماس تلفنی:</span>
+                            </span>
+                            <span className="font-bold text-slate-200">{callHoursLabel}</span>
+                          </div>
+                        )}
+                        {chatEnabled && (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-slate-400 flex items-center gap-1.5">
+                              <MessageSquare className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                              <span>ساعات چت آنلاین:</span>
+                            </span>
+                            <span className="font-bold text-slate-200">{chatHoursLabel}</span>
+                          </div>
+                        )}
+                        {!phoneEnabled && (
+                          <p className="text-sky-300/90 font-semibold">
+                            ارتباط با این آگهی‌دهنده فقط از طریق چت آنلاین است (شماره مخفی).
+                          </p>
+                        )}
+                      </div>
+
+                      {!isAuthenticated ? (
+                        /* Guest Lock Gate */
+                        <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/35 space-y-3 text-center">
+                          <div className="flex items-center justify-center gap-1.5 text-amber-300 text-xs font-black">
+                            <Lock className="w-4 h-4 shrink-0" />
+                            <span>ویژه اعضای سامانه یه خونه</span>
+                          </div>
+                          <p className="text-[11px] text-slate-300 leading-relaxed">
+                            برای مشاهده شماره تماس و شروع چت آنلاین با آگهی‌دهنده، ابتدا وارد حساب کاربری خود شوید.
+                          </p>
+                          <Link
+                            href={`/auth?next=${encodeURIComponent(`/property/${property.id}`)}`}
+                            className="flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-gradient-to-l from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-xs sm:text-sm shadow-lg shadow-amber-500/20 transition-all"
+                          >
+                            <span>ورود یا ثبت‌نام برای تماس و چت</span>
+                          </Link>
+                        </div>
+                      ) : (
+                        /* Authenticated Actions */
+                        <div className="space-y-2.5">
+                          {/* Phone Reveal (Only if enabled AND within allowed call hours) */}
+                          {phoneEnabled && (
+                            callAllowedNow && property.agentPhone ? (
+                              phoneRevealed ? (
+                                <a
+                                  href={`tel:${property.agentPhone}`}
+                                  className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm shadow-xl shadow-emerald-500/20 transition-all"
+                                >
+                                  <Phone className="w-5 h-5" />
+                                  <span dir="ltr">{property.agentPhone}</span>
+                                  <span className="text-xs font-medium mr-1">(تماس تلفنی)</span>
+                                </a>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setPhoneRevealed(true)}
+                                  className="w-full flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-gradient-to-l from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-bold text-sm shadow-xl shadow-amber-500/20 transition-all hover:scale-[1.01] cursor-pointer"
+                                >
+                                  <Phone className="w-5 h-5" />
+                                  <span>نمایش شماره مستقیم</span>
+                                </button>
+                              )
+                            ) : (
+                              <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/35 space-y-1">
+                                <div className="flex items-center gap-1.5 text-xs font-black text-amber-300">
+                                  <Clock className="w-4 h-4 shrink-0" />
+                                  <span>خارج از ساعت پاسخگویی تلفنی</span>
+                                </div>
+                                <p className="text-[11px] text-slate-300 leading-relaxed">
+                                  شماره تماس فقط <strong>{callHoursLabel}</strong> نمایش داده می‌شود.
+                                </p>
+                              </div>
+                            )
+                          )}
+
+                          {/* Live Online Chat Button (Only if enabled) */}
+                          {chatEnabled && (
+                            <button
+                              type="button"
+                              onClick={() => setChatModalOpen(true)}
+                              className="w-full py-3 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 font-bold text-xs sm:text-sm border border-sky-500/40 transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                            >
+                              <MessageSquare className="w-4 h-4 shrink-0" />
+                              <span>
+                                {chatAllowedNow ? "شروع چت آنلاین با آگهی‌دهنده" : "ارسال پیام در چت"}
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Schedule Viewing CTA */}
                 <button
                   onClick={() => setBookingModalOpen(true)}
-                  className="w-full py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs border border-slate-700 transition-colors flex items-center justify-center gap-2"
+                  className="w-full py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs border border-slate-700 transition-colors flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Calendar className="w-4 h-4 text-amber-400" />
                   <span>درخواست هماهنگی بازدید حضوری</span>
                 </button>
+
+                {/* Secondary Quick Actions inside Sticky Card: Save & Share */}
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => toggleFavorite(id)}
+                    className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                      isFavorite(id)
+                        ? "bg-amber-500/15 border-amber-500/45 text-amber-300"
+                        : "bg-slate-950/80 hover:bg-slate-800 border-slate-800 text-slate-300 hover:text-amber-300"
+                    }`}
+                  >
+                    <Bookmark className={`w-3.5 h-3.5 shrink-0 ${isFavorite(id) ? "fill-amber-400 text-amber-400" : ""}`} />
+                    <span>{isFavorite(id) ? "نشان‌شده" : "نشان کردن"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleShareProperty}
+                    className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                      shareCopied
+                        ? "bg-emerald-500/15 border-emerald-500/45 text-emerald-300"
+                        : "bg-slate-950/80 hover:bg-slate-800 border-slate-800 text-slate-300 hover:text-white"
+                    }`}
+                  >
+                    {shareCopied ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
+                        <span>کپی شد</span>
+                      </>
+                    ) : (
+                      <>
+                        <Share2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>اشتراک‌گذاری</span>
+                      </>
+                    )}
+                  </button>
+                </div>
 
                 <p className="text-[11px] text-slate-500 text-center leading-relaxed">
                   🛡️ تمامی اطلاعات این آگهی توسط تیم بازرسی «یه خونه» بررسی شده است. بدون پرداخت کمیسیون به پلتفرم.
@@ -1108,6 +1371,19 @@ export default function PropertyDetailPage() {
           </section>
         )}
       </main>
+
+      {/* ==================== LIVE PROPERTY CHAT MODAL ==================== */}
+      <PropertyChatModal
+        isOpen={chatModalOpen}
+        onClose={() => setChatModalOpen(false)}
+        propertyId={property.id}
+        propertyTitle={property.title}
+        propertyDistrict={property.district}
+        ownerName={property.agentName}
+        chatHoursAllDay={property.chatHoursAllDay}
+        chatStartHour={property.chatStartHour}
+        chatEndHour={property.chatEndHour}
+      />
 
       {/* ==================== BOOKING MODAL ==================== */}
       {bookingModalOpen && (

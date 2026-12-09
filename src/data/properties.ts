@@ -74,6 +74,14 @@ export interface Property {
   coordinates: { lat: number; lng: number };
   locationVisibility?: "exact" | "approximate" | "hidden";
   locationRadiusMeters?: number;
+  contactPreference?: "both" | "phone_only" | "chat_only";
+  callHoursAllDay?: boolean;
+  callStartHour?: number;
+  callEndHour?: number;
+  chatHoursAllDay?: boolean;
+  chatStartHour?: number;
+  chatEndHour?: number;
+  userId?: string | null;
   createdAt: string;
   lastAlgorithmicBump?: string;
   nextAlgorithmicBump?: string;
@@ -895,4 +903,25 @@ export function formatPersianNumber(num: number | string): string {
   const parsed = Number(cleaned);
   if (isNaN(parsed)) return str;
   return new Intl.NumberFormat("fa-IR").format(parsed);
+}
+
+export function formatMillionsToPersian(millions: number): string {
+  if (!Number.isFinite(millions) || millions <= 0) return "۰ تومان";
+  if (millions < 1) {
+    const thousands = Math.round(millions * 1000);
+    if (thousands <= 0) return "۰ تومان";
+    return `${formatPersianNumber(thousands)} هزار تومان`;
+  }
+  if (millions < 1000) {
+    const rounded = Math.round(millions * 10) / 10;
+    if (rounded >= 1000) return "۱ میلیارد تومان";
+    return `${formatPersianNumber(rounded)} میلیون تومان`;
+  }
+  const roundedMillions = Math.round(millions);
+  const billions = Math.floor(roundedMillions / 1000);
+  const remMillions = roundedMillions % 1000;
+  if (remMillions === 0) {
+    return `${formatPersianNumber(billions)} میلیارد تومان`;
+  }
+  return `${formatPersianNumber(billions)} میلیارد و ${formatPersianNumber(remMillions)} میلیون تومان`;
 }

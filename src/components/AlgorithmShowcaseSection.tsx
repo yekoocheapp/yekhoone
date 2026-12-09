@@ -16,7 +16,12 @@ import {
   ArrowLeft,
   Timer,
   TrendingUp,
-  Award
+  Award,
+  ChevronLeft,
+  ChevronRight,
+  Pause,
+  Play,
+  Lightbulb
 } from "lucide-react";
 
 const CYCLE_STEPS = [
@@ -28,7 +33,14 @@ const CYCLE_STEPS = [
     desc: "هر آگهی جدید بلافاصله پس از ثبت به مدت ۱۵ دقیقه در ۲ ردیف نخست (سهمیه تازه‌واردها) می‌ماند تا هیچ فایل قدیمیِ نردبانی آن را پایین نبرد.",
     badge: "۱۵ دقیقه محافظت",
     color: "emerald",
-    angle: -90
+    angle: -90,
+    highlights: [
+      "ورود خودکار به سهمیه اختصاصی ۲ ردیف اول بلافاصله پس از انتشار آگهی",
+      "محافظت کامل در برابر دفن شدن زیر حجم بالای فایل‌های قدیمی‌تر",
+      "انتقال نرم و تدریجی به صف چرخشی محله پس از پایان ۱۵ دقیقه بدون سقوط ناگهانی"
+    ],
+    example:
+      "اگر ساعت ۱۸:۰۰ در اوج شلوغی یک آپارتمان در سعادت‌آباد ثبت کنید، تا ۱۸:۱۵ در ۲ ردیف بالای فهرست می‌ماند تا اولین موج خریداران واقعی آن را ببینند."
   },
   {
     id: 2,
@@ -38,7 +50,14 @@ const CYCLE_STEPS = [
     desc: "الگوریتم به‌صورت ریاضی قیمت هر متر مربع را با میانه همان محله مقایسه می‌کند؛ قیمت منصفانه امتیاز کامل و قیمت فضایی/غیرمنطقی چرخش کندتر می‌گیرد.",
     badge: "۳۵ امتیاز",
     color: "amber",
-    angle: -18
+    angle: -18,
+    highlights: [
+      "محاسبه خودکار قیمت هر متر مربع و مقایسه با میانه واقعی همان محله و نوع معامله",
+      "تخصیص بیشترین وزن الگوریتم (۳۵ امتیاز از ۱۰۰) به منصفانه بودن قیمت",
+      "ارسال راهنمای شفاف در پنل مالک/مشاور در صورت فاصله غیرمنطقی از عرف بازار"
+    ],
+    example:
+      "اگر میانه محله متری ۱۱۰ میلیون باشد، فایل ۱۱۲ میلیونی امتیاز انصاف کامل می‌گیرد، اما فایل ۱۸۰ میلیونی بدون حذف شدن، با سرعت کمتری چرخش می‌کند."
   },
   {
     id: 3,
@@ -48,7 +67,14 @@ const CYCLE_STEPS = [
     desc: "فایل‌های دارای عکس واقعی، موقعیت روی نقشه، تور ۳۶۰ درجه، سند شفاف و توضیحات دقیق امتیاز کیفیت بالاتری کسب می‌کنند.",
     badge: "۳۰ امتیاز",
     color: "sky",
-    angle: 54
+    angle: 54,
+    highlights: [
+      "امتیاز ویژه برای تصاویر واقعی باکیفیت و تور ۳۶۰ درجه به‌جای آگهی بدون عکس",
+      "تأثیر مستقیم ثبت موقعیت نقشه (دقیق یا محدوده تقریبی)، نوع سند و امکانات سازه",
+      "نمایش چک‌لیست دقیق بهبود امتیاز در پروفایل برای افزایش دیده‌شدن رایگان"
+    ],
+    example:
+      "آگهی دارای ۵ عکس واقعی، موقعیت نقشه، نوع سند و توضیحات شفاف، تا ۳۰ امتیاز کامل کیفیت می‌گیرد و در چرخه نمایش از فایل‌های ناقص جلوتر قرار می‌گیرد."
   },
   {
     id: 4,
@@ -58,7 +84,14 @@ const CYCLE_STEPS = [
     desc: "بازدید واقعی، ذخیره در علاقه‌مندی‌ها (با محافظت ۲۴ ساعته برای آگهی‌های جدید) و نداشتن گزارش تخلف، جایگاه واقعی فایل را تقویت می‌کند.",
     badge: "۲۵ + ۱۰ امتیاز",
     color: "indigo",
-    angle: 126
+    angle: 126,
+    highlights: [
+      "۲۵ امتیاز بر اساس بازدید واقعی و ذخیره آگهی در علاقه‌مندی‌های خریداران",
+      "محافظت ۲۴ ساعته برای فایل‌های تازه‌ثبت‌شده تا به خاطر کم بودن بازدید اولیه جریمه نشوند",
+      "۱۰ امتیاز سلامت و اعتبار برای آگهی‌های واقعی و بدون گزارش تخلف یا قیمت صوری"
+    ],
+    example:
+      "فایلی که خریداران آن را بررسی و نشان (ذخیره) می‌کنند و گزارش تخلف ندارد، سیگنال اعتماد واقعی به موتور الگوریتم می‌فرستد و جایگاهش تقویت می‌شود."
   },
   {
     id: 5,
@@ -68,7 +101,14 @@ const CYCLE_STEPS = [
     desc: "بر اساس فرمول «امتیاز شایستگی × ضریب نوبت چرخشی»، هر ۳۰ دقیقه چرخش آرام انجام می‌شود؛ فایل‌های عالی هر ۱.۵ ساعت و فایل‌های گران/ناقص هر ۱۰ ساعت به صدر برمی‌گردند.",
     badge: "۰٪ نردبان پولی",
     color: "violet",
-    angle: 198
+    angle: 198,
+    highlights: [
+      "اجرای خودکار و ابری چرخش هر ۳۰ دقیقه یک‌بار بدون نیاز به یک کلیک دستی یا ربات",
+      "بازگشت سریع فایل‌های طلایی (هر ۱.۵ ساعت) و چرخش کندتر فایل‌های گران/ناقص (هر ۱۰ ساعت)",
+      "حذف کامل نردبان پولی و رانت تبلیغاتی برای عدالت پایدار میان همه مالکین و مشاوران"
+    ],
+    example:
+      "حتی اگر شب استراحت کنید، موتور چرخش هر ۳۰ دقیقه نوبت فایل شما را به‌روزرسانی می‌کند و بر اساس امتیاز شایستگی، آن را به‌صورت منظم به بالای فهرست برمی‌گرداند."
   }
 ];
 
@@ -131,14 +171,26 @@ const COMPARISON_ROWS = [
 ];
 
 export default function AlgorithmShowcaseSection() {
-  const [activeStepIndex, setActiveStepIndex] = useState(1);
+  const [activeStepIndex, setActiveStepIndex] = useState(0);
+  const [isAutoPlaying, setIsAutoPlaying] = useState(true);
 
   useEffect(() => {
+    if (!isAutoPlaying) return;
     const timer = setInterval(() => {
       setActiveStepIndex((prev) => (prev + 1) % CYCLE_STEPS.length);
     }, 4500);
     return () => clearInterval(timer);
-  }, []);
+  }, [isAutoPlaying]);
+
+  const handleSelectStep = (idx: number) => {
+    setActiveStepIndex(idx);
+    setIsAutoPlaying(false);
+  };
+
+  const handleStepDelta = (delta: number) => {
+    setActiveStepIndex((prev) => (prev + delta + CYCLE_STEPS.length) % CYCLE_STEPS.length);
+    setIsAutoPlaying(false);
+  };
 
   const activeStep = CYCLE_STEPS[activeStepIndex];
 
@@ -286,7 +338,7 @@ export default function AlgorithmShowcaseSection() {
                     return (
                       <g
                         key={step.id}
-                        onClick={() => setActiveStepIndex(idx)}
+                        onClick={() => handleSelectStep(idx)}
                         className="cursor-pointer transition-all"
                       >
                         {isActive && (
@@ -441,7 +493,18 @@ export default function AlgorithmShowcaseSection() {
               <Clock className="w-5 h-5 text-indigo-400" />
               <span>اینفوگرافیک ۵ مرحله‌ای مسیر یک آگهی در «یه خونه»</span>
             </h3>
-            <span className="text-[11px] text-slate-400">برای مشاهده جزئیات روی هر مرحله کلیک کنید</span>
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] text-slate-400">برای مشاهده جزئیات روی هر مرحله کلیک کنید</span>
+              <button
+                type="button"
+                onClick={() => setIsAutoPlaying((prev) => !prev)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700/80 hover:border-amber-500/50 text-[11px] font-bold text-slate-300 hover:text-amber-300 transition-colors cursor-pointer"
+                title={isAutoPlaying ? "توقف پخش خودکار" : "شروع پخش خودکار"}
+              >
+                {isAutoPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                <span>{isAutoPlaying ? "توقف خودکار" : "پخش خودکار"}</span>
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
@@ -451,16 +514,17 @@ export default function AlgorithmShowcaseSection() {
                 <button
                   key={step.id}
                   type="button"
-                  onClick={() => setActiveStepIndex(idx)}
-                  className={`text-right p-4 rounded-2xl border transition-all relative group ${
+                  aria-pressed={isSelected}
+                  onClick={() => handleSelectStep(idx)}
+                  className={`text-right p-4 rounded-2xl border transition-all relative group cursor-pointer ${
                     isSelected
-                      ? "bg-gradient-to-b from-amber-500/15 to-slate-900 border-amber-500/60 shadow-lg shadow-amber-500/10"
-                      : "bg-slate-900/60 border-slate-800 hover:border-slate-700"
+                      ? "bg-gradient-to-b from-amber-500/15 to-slate-900 border-amber-500/60 shadow-lg shadow-amber-500/10 ring-1 ring-amber-400/30"
+                      : "bg-slate-900/60 border-slate-800 hover:border-slate-700 hover:bg-slate-900/90"
                   }`}
                 >
                   <div className="flex items-center justify-between mb-2.5">
                     <span
-                      className={`w-8 h-8 rounded-xl font-black text-xs flex items-center justify-center ${
+                      className={`w-8 h-8 rounded-xl font-black text-xs flex items-center justify-center transition-colors ${
                         isSelected
                           ? "bg-amber-500 text-slate-950"
                           : "bg-slate-800 text-slate-300 group-hover:bg-slate-700"
@@ -479,11 +543,80 @@ export default function AlgorithmShowcaseSection() {
                     {step.desc}
                   </p>
                   {idx < CYCLE_STEPS.length - 1 && (
-                    <ArrowLeft className="hidden lg:block w-4 h-4 text-slate-600 absolute -left-3.5 top-1/2 -translate-y-1/2 z-20" />
+                    <ArrowLeft className="hidden lg:block w-4 h-4 text-slate-600 absolute -left-3.5 top-1/2 -translate-y-1/2 z-20 pointer-events-none" />
                   )}
                 </button>
               );
             })}
+          </div>
+
+          {/* Interactive Selected Step Details Panel */}
+          <div className="rounded-3xl bg-gradient-to-l from-amber-500/10 via-slate-900/95 to-slate-900 border border-amber-500/35 p-5 sm:p-6 shadow-xl transition-all">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-800/80">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-amber-500 text-slate-950 font-black text-base flex items-center justify-center shrink-0 shadow-lg shadow-amber-500/20">
+                  {activeStep.stepNum}
+                </div>
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[11px] font-bold text-amber-400">
+                      جزئیات مرحله {activeStep.stepNum} از ۰۵
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-black">
+                      {activeStep.badge}
+                    </span>
+                  </div>
+                  <h4 className="text-sm sm:text-base font-black text-white mt-0.5">
+                    {activeStep.shortTitle} — {activeStep.title}
+                  </h4>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleStepDelta(-1)}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-950/90 border border-slate-700 hover:border-amber-500/50 text-xs font-bold text-slate-200 hover:text-amber-300 transition-colors cursor-pointer"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                  <span>مرحله قبل</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleStepDelta(1)}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-950/90 border border-slate-700 hover:border-amber-500/50 text-xs font-bold text-slate-200 hover:text-amber-300 transition-colors cursor-pointer"
+                >
+                  <span>مرحله بعد</span>
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-4 space-y-4">
+              <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                {activeStep.desc}
+              </p>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {activeStep.highlights.map((item, i) => (
+                  <div
+                    key={i}
+                    className="flex items-start gap-2.5 p-3.5 rounded-2xl bg-slate-950/75 border border-slate-800/90"
+                  >
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                    <span className="text-xs text-slate-300 leading-relaxed">{item}</span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex items-start gap-2.5 p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/25">
+                <Lightbulb className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <p className="text-xs text-amber-100/90 leading-relaxed">
+                  <strong className="text-amber-300 ml-1">مثال واقعی:</strong>
+                  {activeStep.example}
+                </p>
+              </div>
+            </div>
           </div>
         </div>
 

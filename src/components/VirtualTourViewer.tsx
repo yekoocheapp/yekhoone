@@ -704,8 +704,8 @@ export default function VirtualTourViewer({
       )}
 
       {/* Bottom Room Selector Pill Bar */}
-      <div className="absolute bottom-4 right-4 left-4 flex items-center justify-between gap-3 pointer-events-none z-20">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 max-w-full scrollbar-none pointer-events-auto bg-slate-950/85 backdrop-blur-md p-1.5 rounded-2xl border border-slate-800 shadow-2xl">
+      <div className="absolute bottom-3 inset-x-3 flex items-center justify-between gap-3 pointer-events-none z-20">
+        <div className="flex items-center gap-1.5 overflow-x-auto min-w-0 max-w-full scrollbar-none pointer-events-auto bg-slate-950/85 backdrop-blur-md p-1.5 rounded-2xl border border-slate-800 shadow-2xl">
           <span className="text-[11px] font-bold text-slate-400 px-2 hidden md:inline">
             اتاق‌ها و فضاها:
           </span>

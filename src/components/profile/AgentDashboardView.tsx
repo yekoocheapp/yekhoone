@@ -7,8 +7,14 @@ import TehranDistrictSelect from "@/components/TehranDistrictSelect";
 import PropertyMediaUpload from "@/components/PropertyMediaUpload";
 import PersianPriceInput from "@/components/PersianPriceInput";
 import PropertySubmissionForm from "@/components/PropertySubmissionForm";
+import BookmarkedPropertiesPanel from "@/components/profile/BookmarkedPropertiesPanel";
+import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
+import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
 import {
   Building2,
+  Bookmark,
+  BarChart3,
+  MessageSquare,
   Phone,
   CheckCircle2,
   Save,
@@ -206,7 +212,7 @@ const TEHRAN_DISTRICTS = [
   "صادقیه"
 ];
 
-export type AgentTab = "listings" | "affiliation" | "leads" | "neshasst" | "license";
+export type AgentTab = "listings" | "chat" | "analytics" | "favorites" | "affiliation" | "leads" | "neshasst" | "license";
 
 interface AgentDashboardViewProps {
   initialTab?: AgentTab;
@@ -220,6 +226,10 @@ export default function AgentDashboardView({
   onOpenSettings
 }: AgentDashboardViewProps = {}) {
   const [activeTab, setActiveTab] = useState<AgentTab>(initialTab);
+
+  useEffect(() => {
+    if (initialTab) setActiveTab(initialTab);
+  }, [initialTab]);
   const [, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -859,6 +869,45 @@ export default function AgentDashboardView({
 
           <button
             type="button"
+            onClick={() => setActiveTab("chat")}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
+              activeTab === "chat"
+                ? "bg-gradient-to-l from-amber-500 to-amber-600 text-slate-950 shadow-md shadow-amber-500/20"
+                : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
+            }`}
+          >
+            <MessageSquare className="w-4 h-4" />
+            <span>گفتگوها و چت</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("analytics")}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
+              activeTab === "analytics"
+                ? "bg-gradient-to-l from-amber-500 to-amber-600 text-slate-950 shadow-md shadow-amber-500/20"
+                : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
+            }`}
+          >
+            <BarChart3 className="w-4 h-4" />
+            <span>آمار بازدید</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("favorites")}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
+              activeTab === "favorites"
+                ? "bg-gradient-to-l from-amber-500 to-amber-600 text-slate-950 shadow-md shadow-amber-500/20"
+                : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
+            }`}
+          >
+            <Bookmark className="w-4 h-4" />
+            <span>نشان‌شده‌ها</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveTab("license")}
             className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
               activeTab === "license"
@@ -882,6 +931,15 @@ export default function AgentDashboardView({
           )}
         </div>
       )}
+
+      {/* TAB: Chat Inbox */}
+      {activeTab === "chat" && <ChatInboxPanel />}
+
+      {/* TAB: Views Analytics */}
+      {activeTab === "analytics" && <ViewsAnalyticsPanel />}
+
+      {/* TAB: Bookmarked Properties */}
+      {activeTab === "favorites" && <BookmarkedPropertiesPanel />}
 
       {/* TAB 1: Overview & Managed Listings */}
       {activeTab === "listings" && (
@@ -986,7 +1044,7 @@ export default function AgentDashboardView({
               </div>
 
               {/* Deal Type Pills */}
-              <div className="flex flex-wrap items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {[
                   { id: "all", label: "همه فایل‌ها" },
                   { id: "sale", label: "فروش قطعی" },
@@ -1084,31 +1142,42 @@ export default function AgentDashboardView({
                         </div>
                       )}
 
-                    <div className="absolute top-3 right-3 px-2.5 py-1 rounded-xl bg-slate-950/80 backdrop-blur-md text-[11px] font-bold text-amber-400 border border-slate-800">
-                      {prop.district}
+                    <div className="absolute top-2.5 inset-x-2.5 flex items-start justify-between gap-2 pointer-events-none">
+                      <span
+                        title={prop.district}
+                        className="px-2.5 py-1 rounded-xl bg-slate-950/85 backdrop-blur-md text-[11px] font-bold text-amber-400 border border-slate-800 max-w-full truncate"
+                      >
+                        {prop.district}
+                      </span>
                     </div>
 
-                    {prop.isBarter && (
-                      <div className="absolute bottom-3 right-3 px-2 py-0.5 rounded-lg bg-amber-500 text-slate-950 text-[10px] font-black">
-                        تهاتر
-                      </div>
-                    )}
-
-                    {prop.isPartnership && (
-                      <div className="absolute bottom-3 right-3 px-2 py-0.5 rounded-lg bg-emerald-500 text-slate-950 text-[10px] font-black">
-                        مشارکت در ساخت
+                    {(prop.isBarter || prop.isPartnership) && (
+                      <div className="absolute bottom-2.5 inset-x-2.5 flex flex-wrap items-center gap-1.5 pointer-events-none">
+                        {prop.isBarter && (
+                          <span className="px-2 py-0.5 rounded-lg bg-amber-500 text-slate-950 text-[10px] font-black whitespace-nowrap">
+                            تهاتر
+                          </span>
+                        )}
+                        {prop.isPartnership && (
+                          <span className="px-2 py-0.5 rounded-lg bg-emerald-500 text-slate-950 text-[10px] font-black whitespace-nowrap">
+                            مشارکت در ساخت
+                          </span>
+                        )}
                       </div>
                     )}
                   </div>
 
                   <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
                     <div>
-                      <div className="flex items-center justify-between gap-2 mb-1">
-                        <span className="text-[10px] px-2 py-0.5 rounded-md bg-slate-950 text-slate-400 border border-slate-800">
+                      <div className="flex items-center justify-between gap-2 mb-1 min-w-0">
+                        <span className="text-[10px] px-2 py-0.5 rounded-md bg-slate-950 text-slate-400 border border-slate-800 shrink-0 whitespace-nowrap">
                           {prop.propertyType || "آپارتمان"}
                         </span>
                         {prop.agencyName && (
-                          <span className="text-[10px] text-blue-400 font-medium">
+                          <span
+                            title={prop.agencyName}
+                            className="text-[10px] text-blue-400 font-medium truncate min-w-0"
+                          >
                             {prop.agencyName}
                           </span>
                         )}
