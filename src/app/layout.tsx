@@ -1,11 +1,19 @@
 import type { Metadata } from "next";
 import { Vazirmatn } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 
 const vazirmatn = Vazirmatn({
   subsets: ["arabic", "latin"],
   weight: ["300", "400", "500", "600", "700", "800", "900"],
   variable: "--font-vazirmatn",
+  display: "swap",
+});
+
+const iranNastaliq = localFont({
+  src: "./fonts/IranNastaliq-Web.woff2",
+  variable: "--font-nastaliq",
+  weight: "400",
   display: "swap",
 });
 
@@ -17,6 +25,12 @@ export const metadata: Metadata = {
   description: "سامانه هوشمند و یکپارچه معاملات مسکن در ۳۱ استان و تمامی شهرها و شهرستان‌های ایران با نقشه هوشمند ۲ بعدی، تور مجازی املاک و اتاق نشست آنلاین قرارداد.",
   icons: {
     icon: "/logo.jpg",
+    apple: "/logo.jpg",
+  },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "یه خونه",
   },
   openGraph: {
     type: "website",
@@ -43,6 +57,7 @@ export const metadata: Metadata = {
 
 import { UserProvider } from "@/context/UserContext";
 import PersianFormValidation from "@/components/PersianFormValidation";
+import IosPwaInstallBanner from "@/components/IosPwaInstallBanner";
 
 export default function RootLayout({
   children,
@@ -50,7 +65,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="fa" dir="ltr" className={`${vazirmatn.variable} h-full antialiased`} suppressHydrationWarning>
+    <html lang="fa" dir="ltr" className={`${vazirmatn.variable} ${iranNastaliq.variable} h-full antialiased`} suppressHydrationWarning>
       <head>
         <link rel="icon" href="/logo.jpg" />
         <meta name="theme-color" content="#1e1b4b" />
@@ -62,6 +77,7 @@ export default function RootLayout({
       >
         <PersianFormValidation />
         <UserProvider>{children}</UserProvider>
+        <IosPwaInstallBanner />
       </body>
     </html>
   );

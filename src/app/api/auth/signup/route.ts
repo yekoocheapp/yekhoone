@@ -1,7 +1,15 @@
 import { NextResponse } from "next/server";
 import crypto from "crypto";
 import prisma from "@/lib/prisma";
-import { hashPassword, signToken, COOKIE_NAME } from "@/lib/auth";
+import {
+  ACCESS_TOKEN_TTL_SECONDS,
+  COOKIE_NAME,
+  createRefreshToken,
+  hashPassword,
+  isMobileAuthRequest,
+  signAccessToken,
+  signToken,
+} from "@/lib/auth";
 import {
   DEFAULT_CITY,
   DEFAULT_PROVINCE,
@@ -279,9 +287,35 @@ export async function POST(request: Request) {
       fullName: newUser.fullName
     });
 
+    const wantsMobileTokens = isMobileAuthRequest(request, body);
+    let mobileTokens:
+      | { accessToken: string; refreshToken: string; expiresIn: number; refreshExpiresAt: string }
+      | undefined;
+
+    if (wantsMobileTokens) {
+      const accessToken = signAccessToken({
+        userId: newUser.id,
+        contact: newUser.contact,
+        role: newUser.role,
+        fullName: newUser.fullName,
+      });
+      const { refreshToken, expiresAt } = await createRefreshToken({
+        userId: newUser.id,
+        deviceName: typeof body.deviceName === "string" ? body.deviceName : request.headers.get("x-device-name"),
+        platform: typeof body.platform === "string" ? body.platform : request.headers.get("x-client-platform"),
+      });
+      mobileTokens = {
+        accessToken,
+        refreshToken,
+        expiresIn: ACCESS_TOKEN_TTL_SECONDS,
+        refreshExpiresAt: expiresAt.toISOString(),
+      };
+    }
+
     const response = NextResponse.json({
       success: true,
       message: `حساب کاربری «${fullName}» با موفقیت ایجاد شد.`,
+      ...(mobileTokens ? mobileTokens : {}),
       user: {
         id: newUser.id,
         fullName: newUser.fullName,

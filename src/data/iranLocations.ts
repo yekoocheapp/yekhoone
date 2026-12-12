@@ -1533,28 +1533,28 @@ export const PROVINCE_HERO_IMAGES: Record<string, ProvinceHeroArtwork> = {
     ready: true
   },
   "مازندران": {
-    src: "/tehran-night-hero.jpg",
+    src: "/province-heroes/mazandaran.jpg",
     alt: "نمای هنری شبانه مازندران — ساحل شبانه خزر و جنگل‌های ابر هیرکانی",
     landmark: "ساحل شبانه خزر و جنگل‌های ابر هیرکانی",
-    ready: false
+    ready: true
   },
   "گلستان": {
-    src: "/tehran-night-hero.jpg",
+    src: "/province-heroes/golestan.jpg",
     alt: "نمای هنری شبانه گلستان — برج آجری گنبد قابوس و جنگل ناهارخوران",
     landmark: "برج آجری گنبد قابوس و جنگل ناهارخوران",
-    ready: false
+    ready: true
   },
   "خوزستان": {
-    src: "/tehran-night-hero.jpg",
+    src: "/province-heroes/khuzestan.jpg",
     alt: "نمای هنری شبانه خوزستان — پل سفید اهواز روی کارون",
     landmark: "پل سفید (پل معلق اهواز) روی کارون با انعکاس نور طلایی",
-    ready: false
+    ready: true
   },
   "قم": {
-    src: "/tehran-night-hero.jpg",
+    src: "/province-heroes/qom.jpg",
     alt: "نمای هنری شبانه قم — کاروانسرای تاریخی دیر گچین و دریاچه نمک حوض سلطان",
     landmark: "کاروانسرای تاریخی دیر گچین و دریاچه نمک حوض سلطان",
-    ready: false
+    ready: true
   },
   "کرمانشاه": {
     src: "/tehran-night-hero.jpg",
@@ -1563,22 +1563,22 @@ export const PROVINCE_HERO_IMAGES: Record<string, ProvinceHeroArtwork> = {
     ready: false
   },
   "کرمان": {
-    src: "/tehran-night-hero.jpg",
+    src: "/province-heroes/kerman.jpg",
     alt: "نمای هنری شبانه کرمان — ارگ تاریخی بم و کلوت‌های شهداد",
     landmark: "ارگ تاریخی بم و کلوت‌های افسانه‌ای شهداد زیر کهکشان کویر لوت",
-    ready: false
+    ready: true
   },
   "یزد": {
-    src: "/tehran-night-hero.jpg",
+    src: "/province-heroes/yazd.jpg",
     alt: "نمای هنری شبانه یزد — بافت تاریخی بادگیرهای خشتی و باغ دولت‌آباد",
     landmark: "بافت تاریخی بادگیرهای خشتی یزد و باغ دولت‌آباد",
-    ready: false
+    ready: true
   },
   "هرمزگان": {
-    src: "/tehran-night-hero.jpg",
+    src: "/province-heroes/hormozgan.jpg",
     alt: "نمای هنری شبانه هرمزگان — ساحل شبانه خلیج پارس و کشتی یونانی کیش",
     landmark: "ساحل شبانه خلیج پارس و کشتی یونانی کیش",
-    ready: false
+    ready: true
   },
   "بوشهر": {
     src: "/tehran-night-hero.jpg",

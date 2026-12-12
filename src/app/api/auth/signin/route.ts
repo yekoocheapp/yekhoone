@@ -1,6 +1,14 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { comparePassword, signToken, COOKIE_NAME } from "@/lib/auth";
+import {
+  ACCESS_TOKEN_TTL_SECONDS,
+  comparePassword,
+  COOKIE_NAME,
+  createRefreshToken,
+  isMobileAuthRequest,
+  signAccessToken,
+  signToken,
+} from "@/lib/auth";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { DEFAULT_CITY, DEFAULT_PROVINCE, normalizeIranMobile } from "@/data/iranLocations";
 
@@ -67,6 +75,31 @@ export async function POST(request: Request) {
       fullName: user.fullName
     });
 
+    const wantsMobileTokens = isMobileAuthRequest(request, body);
+    let mobileTokens:
+      | { accessToken: string; refreshToken: string; expiresIn: number; refreshExpiresAt: string }
+      | undefined;
+
+    if (wantsMobileTokens) {
+      const accessToken = signAccessToken({
+        userId: user.id,
+        contact: user.contact,
+        role: user.role,
+        fullName: user.fullName,
+      });
+      const { refreshToken, expiresAt } = await createRefreshToken({
+        userId: user.id,
+        deviceName: typeof body.deviceName === "string" ? body.deviceName : request.headers.get("x-device-name"),
+        platform: typeof body.platform === "string" ? body.platform : request.headers.get("x-client-platform"),
+      });
+      mobileTokens = {
+        accessToken,
+        refreshToken,
+        expiresIn: ACCESS_TOKEN_TTL_SECONDS,
+        refreshExpiresAt: expiresAt.toISOString(),
+      };
+    }
+
     let province = (user as unknown as { province?: string }).province;
     let city = (user as unknown as { city?: string }).city;
     if (!province || !city) {
@@ -85,6 +118,7 @@ export async function POST(request: Request) {
     const response = NextResponse.json({
       success: true,
       message: `خوش آمدید ${user.fullName}!`,
+      ...(mobileTokens ? mobileTokens : {}),
       user: {
         id: user.id,
         fullName: user.fullName,

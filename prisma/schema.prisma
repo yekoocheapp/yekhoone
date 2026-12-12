@@ -43,6 +43,8 @@ model User {
   buyerConversations  ChatConversation[]   @relation("ChatAsBuyer")
   ownerConversations  ChatConversation[]   @relation("ChatAsOwner")
   sentChatMessages    ChatMessage[]        @relation("SentMessages")
+  refreshTokens       RefreshToken[]
+  pushTokens          DevicePushToken[]
 }
 
 model BuyerProfile {
@@ -458,4 +460,32 @@ model ChatMessage {
   createdAt       DateTime         @default(now())
 
   @@index([conversationId, createdAt])
+}
+
+model RefreshToken {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique
+  deviceName String?
+  platform   String?   // android, ios
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model DevicePushToken {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token     String   @unique
+  platform  String   // android, ios, web_pwa
+  provider  String   @default("expo") // expo, fcm, apns, webpush
+  isActive  Boolean  @default(true)
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+
+  @@index([userId, isActive])
 }

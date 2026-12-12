@@ -12,6 +12,124 @@ body {
   overflow-x: hidden;
 }
 
+.font-nastaliq {
+  font-family: var(--font-nastaliq), "IranNastaliq", serif;
+  font-feature-settings: "liga" 1, "calt" 1, "kern" 1;
+}
+
+.yk-hero-nastaliq {
+  font-family: var(--font-nastaliq), "IranNastaliq", serif;
+  font-feature-settings: "liga" 1, "calt" 1, "kern" 1;
+  font-weight: 400;
+  font-size: clamp(2.9rem, 4.95vw, 5.6rem);
+  line-height: 1.48;
+  letter-spacing: 0;
+}
+
+.yk-hero-nastaliq-span {
+  display: inline-block;
+  padding: 0.14em 0.1em;
+}
+
+.yk-hero-nastaliq-line2 {
+  display: block;
+  margin-top: -0.12em;
+}
+
+@keyframes yk-gold-shimmer {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes yk-gold-glow {
+  0%, 100% {
+    filter: drop-shadow(0 5px 14px rgba(2, 6, 23, 1)) drop-shadow(0 0 18px rgba(245, 158, 11, 0.35));
+  }
+  50% {
+    filter: drop-shadow(0 5px 18px rgba(2, 6, 23, 1)) drop-shadow(0 0 36px rgba(253, 224, 71, 0.72));
+  }
+}
+
+@keyframes yk-hero-glide {
+  0% {
+    opacity: 0;
+    transform: translateY(14px);
+    filter: blur(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+.yk-gold-shimmer-light {
+  background-image: linear-gradient(
+    115deg,
+    #d97706 0%,
+    #fbbf24 22%,
+    #fef08a 38%,
+    #ffffff 48%,
+    #fde047 58%,
+    #f59e0b 78%,
+    #b45309 100%
+  );
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-stroke: 0.45px rgba(253, 224, 71, 0.45);
+  animation: yk-gold-shimmer 3.8s ease-in-out infinite;
+}
+
+.yk-gold-shimmer-rich {
+  background-image: linear-gradient(
+    115deg,
+    #b45309 0%,
+    #f59e0b 24%,
+    #fde68a 40%,
+    #ffffff 50%,
+    #fbbf24 62%,
+    #ea580c 82%,
+    #d97706 100%
+  );
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-stroke: 0.45px rgba(251, 191, 36, 0.45);
+  animation: yk-gold-shimmer 4.4s ease-in-out infinite;
+}
+
+.yk-gold-glow {
+  animation: yk-gold-glow 5.5s ease-in-out infinite;
+}
+
+.yk-hero-glide {
+  animation: yk-hero-glide 0.95s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.yk-hero-glide-delay {
+  animation: yk-hero-glide 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.16s both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yk-gold-shimmer-light,
+  .yk-gold-shimmer-rich,
+  .yk-gold-glow,
+  .yk-hero-glide,
+  .yk-hero-glide-delay {
+    animation: none !important;
+  }
+}
+
 /* Custom scrollbar for horizontal categories and filters */
 ::-webkit-scrollbar {
   width: 6px;
