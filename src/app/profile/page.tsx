@@ -25,10 +25,12 @@ import {
   RefreshCw,
   Bookmark,
   HardHat,
-  MapPin
+  MapPin,
+  Radio
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
 import CityLocationModal from "@/components/CityLocationModal";
+import MessengerAlertsPanel from "@/components/MessengerAlertsPanel";
 import BuyerDashboardView from "@/components/profile/BuyerDashboardView";
 import AgentDashboardView from "@/components/profile/AgentDashboardView";
 import SellerDashboardView from "@/components/profile/SellerDashboardView";
@@ -219,6 +221,14 @@ export default function ProfilePage() {
 
           <div className="flex items-center gap-2">
             <NotificationBell align="left" />
+            <a
+              href="#messenger-bots-panel"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-sky-500/40 text-xs font-semibold text-slate-300 hover:text-sky-300 transition-all shadow-sm"
+              title="اتصال ربات تلگرام، بله، واتساپ و ایتا"
+            >
+              <Radio className="w-3.5 h-3.5 text-sky-400" />
+              <span className="hidden md:inline">ربات‌های پیام‌رسان</span>
+            </a>
             <Link
               href="/profile/favorites"
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-amber-500/40 text-xs font-semibold text-slate-300 hover:text-amber-300 transition-all shadow-sm"
@@ -388,6 +398,9 @@ export default function ProfilePage() {
         ) : (
           <BuyerDashboardView initialTab={requestedTab === "chat" ? "chat" : undefined} />
         )}
+
+        {/* Omni-Channel Messenger Bots & Real-Time Property Alert Panel */}
+        <MessengerAlertsPanel />
       </main>
 
       {/* ==================== SETTINGS MODAL: ROLE CHANGE & DANGER ZONE ==================== */}

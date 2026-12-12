@@ -13,6 +13,7 @@ import {
   getCityCenter,
   isValidIranProvinceCity
 } from "@/data/iranLocations";
+import { dispatchPropertyAlerts } from "@/lib/messenger";
 
 const ALLOWED_CREATOR_ROLES = ["buyer", "seller", "developer", "agent", "agency", "admin"];
 const ALLOWED_DEAL_TYPES = ["sale", "rent", "barter", "partnership"];
@@ -590,6 +591,27 @@ export async function POST(request: Request) {
       `;
 
       return { ...createdProperty, province: resolvedProvince, city: resolvedCity };
+    });
+
+    // Fire-and-forget omni-channel real-time alert dispatch (in-app, Telegram, Bale, WhatsApp, Eitaa)
+    void dispatchPropertyAlerts({
+      ...property,
+      barterTerms: isBarter && barterTerms
+        ? {
+            targetAssetLabel: barterTerms.targetAssetLabel || "تهاتر با ملک دیگر",
+            cashDeltaTomans: barterTerms.cashDeltaTomans ? String(barterTerms.cashDeltaTomans) : null,
+            isDirectSwap: Boolean(barterTerms.isDirectSwap)
+          }
+        : null,
+      partnershipTerms: isPartnership && partnershipTerms
+        ? {
+            ownerSharePercent: Number(partnershipTerms.ownerSharePercent) || 60,
+            builderSharePercent: Number(partnershipTerms.builderSharePercent) || 40,
+            belaAvazTomans: partnershipTerms.belaAvazTomans ? String(partnershipTerms.belaAvazTomans) : null
+          }
+        : null
+    }).catch((err) => {
+      console.error("Omni-channel alert dispatch error:", err);
     });
 
     return NextResponse.json({

@@ -2,6 +2,29 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 
+const ALLOWED_CHANNELS = new Set(["in_app", "telegram", "bale", "whatsapp", "eitaa"]);
+
+function parseNotifyChannels(raw?: string | null): string[] {
+  if (!raw) return ["in_app", "telegram", "bale", "whatsapp"];
+  try {
+    const arr = JSON.parse(raw);
+    if (Array.isArray(arr)) {
+      return arr.map(String).filter((c) => ALLOWED_CHANNELS.has(c));
+    }
+  } catch {
+    // ignore
+  }
+  return ["in_app", "telegram", "bale", "whatsapp"];
+}
+
+function sanitizeNotifyChannels(input: unknown): string[] | null {
+  if (!Array.isArray(input)) return null;
+  const cleaned = Array.from(
+    new Set(input.map((c) => String(c).toLowerCase()).filter((c) => ALLOWED_CHANNELS.has(c)))
+  );
+  return cleaned;
+}
+
 export async function GET() {
   try {
     const user = await getCurrentUser();
@@ -25,6 +48,8 @@ export async function GET() {
         id: s.id,
         title: s.title,
         filters,
+        isAlertEnabled: s.isAlertEnabled,
+        notifyChannels: parseNotifyChannels(s.notifyChannels),
         createdAt: s.createdAt,
         updatedAt: s.updatedAt
       };
@@ -48,11 +73,18 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
-    const { title, filters } = body;
+    const { title, filters, isAlertEnabled, notifyChannels } = body;
 
     if (!filters || typeof filters !== "object") {
       return NextResponse.json({ error: "فیلترهای جستجو نامعتبر است." }, { status: 400 });
     }
+
+    const sanitizedChannels = sanitizeNotifyChannels(notifyChannels) || [
+      "in_app",
+      "telegram",
+      "bale",
+      "whatsapp"
+    ];
 
     // Auto-generate title if missing or empty
     let finalTitle = typeof title === "string" ? title.trim() : "";
@@ -83,17 +115,21 @@ export async function POST(request: Request) {
       data: {
         userId: user.id,
         title: finalTitle,
-        filtersJson: JSON.stringify(filters)
+        filtersJson: JSON.stringify(filters),
+        isAlertEnabled: isAlertEnabled === undefined ? true : Boolean(isAlertEnabled),
+        notifyChannels: JSON.stringify(sanitizedChannels)
       }
     });
 
     return NextResponse.json({
       success: true,
-      message: "جستجو با موفقیت در حساب کاربری شما ذخیره شد.",
+      message: "جستجو و گوش‌به‌زنگ هوشمند با موفقیت در حساب کاربری شما ذخیره شد.",
       savedSearch: {
         id: savedSearch.id,
         title: savedSearch.title,
         filters,
+        isAlertEnabled: savedSearch.isAlertEnabled,
+        notifyChannels: sanitizedChannels,
         createdAt: savedSearch.createdAt,
         updatedAt: savedSearch.updatedAt
       }
@@ -112,15 +148,37 @@ export async function PATCH(request: Request) {
     }
 
     const body = await request.json();
-    const { id, title } = body;
+    const { id, title, isAlertEnabled, notifyChannels } = body;
 
     if (!id || typeof id !== "string") {
       return NextResponse.json({ error: "شناسه جستجو الزامی است." }, { status: 400 });
     }
 
-    const trimmedTitle = typeof title === "string" ? title.trim() : "";
-    if (!trimmedTitle || trimmedTitle.length < 1) {
-      return NextResponse.json({ error: "عنوان جستجو نمی‌تواند خالی باشد." }, { status: 400 });
+    const updateData: {
+      title?: string;
+      isAlertEnabled?: boolean;
+      notifyChannels?: string;
+    } = {};
+
+    if (title !== undefined) {
+      const trimmedTitle = typeof title === "string" ? title.trim() : "";
+      if (!trimmedTitle || trimmedTitle.length < 1) {
+        return NextResponse.json({ error: "عنوان جستجو نمی‌تواند خالی باشد." }, { status: 400 });
+      }
+      updateData.title = trimmedTitle.slice(0, 120);
+    }
+
+    if (isAlertEnabled !== undefined) {
+      updateData.isAlertEnabled = Boolean(isAlertEnabled);
+    }
+
+    const sanitizedChannels = sanitizeNotifyChannels(notifyChannels);
+    if (sanitizedChannels !== null) {
+      updateData.notifyChannels = JSON.stringify(sanitizedChannels);
+    }
+
+    if (Object.keys(updateData).length === 0) {
+      return NextResponse.json({ error: "هیچ فیلدی برای به‌روزرسانی ارسال نشده است." }, { status: 400 });
     }
 
     const result = await prisma.savedSearch.updateMany({
@@ -128,9 +186,7 @@ export async function PATCH(request: Request) {
         id,
         userId: user.id
       },
-      data: {
-        title: trimmedTitle.slice(0, 120)
-      }
+      data: updateData
     });
 
     if (result.count === 0) {
@@ -139,9 +195,11 @@ export async function PATCH(request: Request) {
 
     return NextResponse.json({
       success: true,
-      message: "عنوان جستجو با موفقیت به‌روزرسانی شد.",
+      message: "تنظیمات گوش‌به‌زنگ با موفقیت به‌روزرسانی شد.",
       id,
-      title: trimmedTitle.slice(0, 120)
+      ...(updateData.title !== undefined ? { title: updateData.title } : {}),
+      ...(updateData.isAlertEnabled !== undefined ? { isAlertEnabled: updateData.isAlertEnabled } : {}),
+      ...(sanitizedChannels !== null ? { notifyChannels: sanitizedChannels } : {})
     });
   } catch (error) {
     console.error("PATCH /api/saved-searches error:", error);

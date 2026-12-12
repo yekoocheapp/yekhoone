@@ -43,8 +43,11 @@ model User {
   buyerConversations  ChatConversation[]   @relation("ChatAsBuyer")
   ownerConversations  ChatConversation[]   @relation("ChatAsOwner")
   sentChatMessages    ChatMessage[]        @relation("SentMessages")
-  refreshTokens       RefreshToken[]
-  pushTokens          DevicePushToken[]
+  refreshTokens        RefreshToken[]
+  pushTokens           DevicePushToken[]
+  messengerConnections MessengerConnection[]
+  messengerLinkTokens  MessengerLinkToken[]
+  alertDeliveryLogs    AlertDeliveryLog[]
 }
 
 model BuyerProfile {
@@ -245,6 +248,7 @@ model Property {
   neshasstSessions NeshasstSession[]
   views            PropertyView[]
   conversations    ChatConversation[]
+  alertLogs        AlertDeliveryLog[]
 
   @@index([province, city])
 }
@@ -305,15 +309,20 @@ model NeshasstSession {
 }
 
 model SavedSearch {
-  id          String   @id @default(cuid())
-  userId      String
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  title       String
-  filtersJson String   // JSON string of filter parameters (dealType, propertyType, district, etc.)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title          String
+  filtersJson    String   // JSON string of filter parameters (dealType, propertyType, district, etc.)
+  isAlertEnabled Boolean  @default(true)
+  notifyChannels String   @default("[\"in_app\",\"telegram\",\"bale\",\"whatsapp\"]") // JSON array of enabled alert channels
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  alertLogs AlertDeliveryLog[]
 
   @@index([userId])
+  @@index([isAlertEnabled])
 }
 
 model AgencyInvitation {
@@ -488,4 +497,56 @@ model DevicePushToken {
   createdAt DateTime @default(now())
 
   @@index([userId, isActive])
+}
+
+model MessengerConnection {
+  id               String   @id @default(cuid())
+  userId           String
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platform         String   // telegram, bale, whatsapp, eitaa
+  externalChatId   String   // Telegram/Bale chat_id, WhatsApp E.164 phone, Eitaa channel chat_id
+  externalUsername String?
+  displayLabel     String?
+  isVerified       Boolean  @default(true)
+  isActive         Boolean  @default(true)
+  linkedAt         DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([platform, externalChatId])
+  @@index([userId, platform])
+  @@index([platform, isActive])
+}
+
+model MessengerLinkToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platform  String    // telegram, bale, whatsapp
+  code      String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, platform])
+  @@index([expiresAt])
+}
+
+model AlertDeliveryLog {
+  id                String       @id @default(cuid())
+  savedSearchId     String?
+  savedSearch       SavedSearch? @relation(fields: [savedSearchId], references: [id], onDelete: SetNull)
+  userId            String?
+  user              User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  propertyId        Int
+  property          Property     @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  platform          String       // in_app, telegram, bale, whatsapp, eitaa
+  recipientId       String       // external chat_id / phone / channel / userId
+  status            String       // sent, skipped, failed
+  externalMessageId String?
+  errorMessage      String?
+  createdAt         DateTime     @default(now())
+
+  @@unique([savedSearchId, propertyId, platform])
+  @@index([propertyId, platform])
+  @@index([userId, createdAt])
 }

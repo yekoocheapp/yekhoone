@@ -1581,22 +1581,22 @@ export const PROVINCE_HERO_IMAGES: Record<string, ProvinceHeroArtwork> = {
     ready: true
   },
   "بوشهر": {
-    src: "/tehran-night-hero.jpg",
+    src: "/province-heroes/bushehr.jpg",
     alt: "نمای هنری شبانه بوشهر — عمارت‌های ساحلی بافت قدیم بوشهر و خلیج پارس",
     landmark: "عمارت‌های ساحلی بافت قدیم بوشهر با پنجره‌های رنگی و لنج‌ها روی خلیج پارس",
-    ready: false
+    ready: true
   },
   "سیستان و بلوچستان": {
-    src: "/tehran-night-hero.jpg",
+    src: "/province-heroes/sistan-baluchestan.jpg",
     alt: "نمای هنری شبانه سیستان و بلوچستان — قله تفتان و قلعه تاریخی ناصری",
     landmark: "قله آتشفشانی تفتان و قلعه تاریخی ناصری",
-    ready: false
+    ready: true
   },
   "همدان": {
-    src: "/tehran-night-hero.jpg",
+    src: "/province-heroes/hamedan.jpg",
     alt: "نمای هنری شبانه همدان — آرامگاه بوعلی‌سینا و رشته‌کوه الوند",
     landmark: "آرامگاه بوعلی‌سینا با نورپردازی طلایی و رشته‌کوه الوند",
-    ready: false
+    ready: true
   },
   "اردبیل": {
     src: "/tehran-night-hero.jpg",
