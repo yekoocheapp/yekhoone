@@ -3,11 +3,14 @@
 import React, { useState, useCallback, useMemo, useEffect } from "react";
 import { useUser } from "@/context/UserContext";
 import SmartCaptcha from "./SmartCaptcha";
+import ProvinceCitySelect from "./ProvinceCitySelect";
 import { UserRole } from "@/data/users";
+import { isValidIranMobile, normalizeIranMobile } from "@/data/iranLocations";
 import {
   User,
-  Mail,
+  Phone,
   Lock,
+  MapPin,
   ArrowLeft,
   CheckCircle2,
   AlertCircle,
@@ -17,6 +20,7 @@ import {
   KeyRound,
   Briefcase,
   Building2,
+  HardHat,
   Check
 } from "lucide-react";
 
@@ -40,9 +44,15 @@ const ROLES_CONFIG: {
   },
   {
     role: "seller",
-    label: "مالک و سازنده",
-    shortDesc: "ثبت مستقیم فایل ملکی، کارشناسی سند و انتشار روی نقشه هوشمند",
+    label: "مالک شخصی",
+    shortDesc: "ثبت مستقیم ملک شخصی برای فروش، اجاره، تهاتر یا عرضه کلنگی جهت مشارکت",
     icon: KeyRound
+  },
+  {
+    role: "developer",
+    label: "سازنده و انبوه‌ساز",
+    shortDesc: "ثبت برند و شرکت ساختمانی، پیش‌فروش پروژه‌ها، رزومه ساخت و مشارکت",
+    icon: HardHat
   },
   {
     role: "agent",
@@ -63,10 +73,19 @@ export default function ClassicSignUpForm({
   className = "",
   defaultMode = "signup"
 }: ClassicSignUpFormProps) {
-  const { signUpClassic, signInClassic } = useUser();
+  const { signUpClassic, signInClassic, activeProvince, activeCity, hasExplicitLocation } = useUser();
   const [mode, setMode] = useState<"signup" | "signin">(defaultMode);
 
-  // Form Fields
+  // Form Fields (auto pre-filled from guest's previously selected city)
+  const [province, setProvince] = useState(hasExplicitLocation ? activeProvince : "");
+  const [city, setCity] = useState(hasExplicitLocation ? activeCity : "");
+
+  useEffect(() => {
+    if (hasExplicitLocation && !province && !city && activeProvince && activeCity) {
+      setProvince(activeProvince);
+      setCity(activeCity);
+    }
+  }, [hasExplicitLocation, activeProvince, activeCity, province, city]);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [contact, setContact] = useState("");
@@ -81,6 +100,13 @@ export default function ClassicSignUpForm({
   const [agencyRegistrationNumber, setAgencyRegistrationNumber] = useState("");
   const [agencyOwnerNationalCode, setAgencyOwnerNationalCode] = useState("");
   const [agencyLicenseNumber, setAgencyLicenseNumber] = useState("");
+
+  // Developer / Mass Builder fields
+  const [developerCompanyName, setDeveloperCompanyName] = useState("");
+  const [developerLegalEntityType, setDeveloperLegalEntityType] = useState("شرکت ساختمانی و انبوه‌سازی");
+  const [developerRegistrationNumber, setDeveloperRegistrationNumber] = useState("");
+  const [developerConstructionLicense, setDeveloperConstructionLicense] = useState("");
+  const [developerGrade, setDeveloperGrade] = useState("پایه ۱ انبوه‌سازی");
 
   // Agent-specific fields
   const [agentAffiliationType, setAgentAffiliationType] = useState<"independent" | "agency">("independent");
@@ -129,8 +155,17 @@ export default function ClassicSignUpForm({
       return;
     }
 
-    if (!contact.trim() || contact.trim().length < 5) {
-      setErrorMsg("لطفاً شماره تلفن همراه معتبر (مثلاً ۰۹۱۲...) یا ایمیل خود را وارد کنید.");
+    if (mode === "signup") {
+      if (!province || !city) {
+        setErrorMsg("لطفاً ابتدا استان و شهر خود را انتخاب نمایید.");
+        return;
+      }
+      if (contact.includes("@") || !isValidIranMobile(contact)) {
+        setErrorMsg("ثبت‌نام فقط با شماره تلفن همراه معتبر ایرانی (۱۱ رقم با شروع ۰۹) امکان‌پذیر است و ایمیل پذیرفته نمی‌شود.");
+        return;
+      }
+    } else if (!contact.trim() || contact.trim().length < 5) {
+      setErrorMsg("لطفاً شماره تلفن همراه معتبر خود را وارد کنید.");
       return;
     }
 
@@ -158,6 +193,12 @@ export default function ClassicSignUpForm({
         return;
       }
 
+      if (selectedRole === "developer" && !developerCompanyName.trim()) {
+        setErrorMsg("لطفاً نام شرکت، هلدینگ یا گروه ساختمانی را وارد کنید.");
+        setLoading(false);
+        return;
+      }
+
       if (selectedRole === "agency" && !agencyLegalName.trim()) {
         setErrorMsg("لطفاً نام حقوقی و رسمی آژانس املاک را وارد کنید.");
         setLoading(false);
@@ -171,7 +212,13 @@ export default function ClassicSignUpForm({
       }
 
       const extraFields: Record<string, unknown> = {};
-      if (selectedRole === "agency") {
+      if (selectedRole === "developer") {
+        extraFields.developerCompanyName = developerCompanyName.trim();
+        extraFields.developerLegalEntityType = developerLegalEntityType;
+        extraFields.developerRegistrationNumber = developerRegistrationNumber.trim();
+        extraFields.developerConstructionLicense = developerConstructionLicense.trim();
+        extraFields.developerGrade = developerGrade;
+      } else if (selectedRole === "agency") {
         extraFields.agencyLegalName = agencyLegalName.trim();
         extraFields.agencyRegistrationNumber = agencyRegistrationNumber.trim();
         extraFields.agencyOwnerNationalCode = agencyOwnerNationalCode.trim();
@@ -186,9 +233,11 @@ export default function ClassicSignUpForm({
       const res = await signUpClassic({
         firstName: firstName.trim(),
         lastName: lastName.trim(),
-        contact: contact.trim(),
+        contact: normalizeIranMobile(contact),
         password,
         role: selectedRole,
+        province,
+        city,
         extraFields
       });
 
@@ -272,6 +321,26 @@ export default function ClassicSignUpForm({
       {/* Form */}
       <form onSubmit={handleSubmit} className="space-y-3.5">
         {mode === "signup" && (
+          <div className="p-3 rounded-xl bg-amber-500/5 border border-amber-500/25 space-y-2">
+            <div className="flex items-center gap-1.5 text-[11px] font-black text-amber-300">
+              <MapPin className="w-3.5 h-3.5 text-amber-400" />
+              <span>استان و شهر محل سکونت / فعالیت:</span>
+            </div>
+            <ProvinceCitySelect
+              province={province}
+              city={city}
+              onChange={(p, c) => {
+                setProvince(p);
+                setCity(c);
+              }}
+              compact={true}
+              showLabels={false}
+              required={true}
+            />
+          </div>
+        )}
+
+        {mode === "signup" && (
           <div className="space-y-1.5">
             <label className="block text-[11px] font-bold text-slate-300">
               نقش شما در سامانه:
@@ -350,24 +419,84 @@ export default function ClassicSignUpForm({
           </div>
         )}
 
-        {/* Contact Input */}
+        {/* Contact Input (Mobile Phone Only) */}
         <div>
           <label className="block text-[11px] font-bold text-slate-300 mb-1">
-            شماره موبایل یا ایمیل
+            شماره تلفن همراه
           </label>
           <div className="relative">
-            <Mail className="w-3.5 h-3.5 text-slate-500 absolute right-3 top-2.5" />
+            <Phone className="w-3.5 h-3.5 text-slate-500 absolute right-3 top-2.5" />
             <input
-              type="text"
+              type="tel"
+              inputMode="numeric"
               required
               dir="ltr"
-              placeholder="۰۹۱۲۳۴۵۶۷۸۹ یا name@domain.com"
+              maxLength={14}
+              placeholder="۰۹۱۲۳۴۵۶۷۸۹"
               value={contact}
               onChange={(e) => setContact(e.target.value)}
               className="w-full bg-slate-950 border border-slate-800 rounded-xl pr-8 pl-3 py-2 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-amber-500 text-left font-sans font-semibold"
             />
           </div>
         </div>
+
+        {/* Role-Specific Fields for Corporate Developer / Mass Builder */}
+        {mode === "signup" && selectedRole === "developer" && (
+          <div className="p-3 rounded-xl bg-teal-500/5 border border-teal-500/25 space-y-2">
+            <div className="text-[11px] font-black text-teal-300 flex items-center gap-1.5">
+              <HardHat className="w-3.5 h-3.5" />
+              مشخصات حقوقی شرکت سازنده / انبوه‌ساز (نام بالا متعلق به مدیرعامل یا نماینده است)
+            </div>
+            <input
+              type="text"
+              required
+              placeholder="نام شرکت، هلدینگ یا گروه ساختمانی *"
+              value={developerCompanyName}
+              onChange={(e) => setDeveloperCompanyName(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-teal-500 font-semibold"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={developerLegalEntityType}
+                onChange={(e) => setDeveloperLegalEntityType(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-teal-500"
+              >
+                <option value="شرکت ساختمانی و انبوه‌سازی">شرکت سهامی / مسئولیت محدود</option>
+                <option value="هلدینگ عمرانی">هلدینگ ساختمانی و عمرانی</option>
+                <option value="تعاونی مسکن">تعاونی مسکن</option>
+                <option value="گروه معماری و ساخت">گروه معماری و ساخت</option>
+              </select>
+              <select
+                value={developerGrade}
+                onChange={(e) => setDeveloperGrade(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-teal-500"
+              >
+                <option value="انبوه‌ساز ممتاز">انبوه‌ساز ممتاز</option>
+                <option value="پایه ۱ انبوه‌سازی">پایه ۱ انبوه‌سازی</option>
+                <option value="پایه ۲ انبوه‌سازی">پایه ۲ انبوه‌سازی</option>
+                <option value="پایه ۳ / سازنده حرفه‌ای">پایه ۳ / سازنده حرفه‌ای</option>
+              </select>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input
+                type="text"
+                dir="ltr"
+                placeholder="شماره ثبت / شناسه ملی"
+                value={developerRegistrationNumber}
+                onChange={(e) => setDeveloperRegistrationNumber(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600 placeholder:text-right focus:outline-none focus:border-teal-500 text-left font-sans"
+              />
+              <input
+                type="text"
+                dir="ltr"
+                placeholder="شماره پروانه انبوه‌سازی"
+                value={developerConstructionLicense}
+                onChange={(e) => setDeveloperConstructionLicense(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600 placeholder:text-right focus:outline-none focus:border-teal-500 text-left font-sans"
+              />
+            </div>
+          </div>
+        )}
 
         {/* Role-Specific Fields for Agency */}
         {mode === "signup" && selectedRole === "agency" && (

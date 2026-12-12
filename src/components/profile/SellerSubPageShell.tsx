@@ -48,7 +48,7 @@ export default function SellerSubPageShell({ tab, title, subtitle }: SellerSubPa
               className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-200 hover:text-white transition-all group"
             >
               <ArrowRight className="w-4 h-4 text-amber-400 group-hover:-translate-x-0.5 transition-transform" />
-              <span>بازگشت به پروفایل مالک و سازنده</span>
+              <span>بازگشت به پروفایل مالک شخصی</span>
             </Link>
 
             <div className="hidden sm:block">

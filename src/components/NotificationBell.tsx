@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
-import { Bell, Bookmark, MessageSquare, CheckCheck, Clock, ExternalLink } from "lucide-react";
+import { Bell, Bookmark, MessageSquare, Share2, CheckCheck, Clock, ExternalLink } from "lucide-react";
 import { useUser } from "@/context/UserContext";
 
 interface NotificationItem {
@@ -207,6 +207,8 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
                     >
                       {item.type === "chat" ? (
                         <MessageSquare className="w-4 h-4" />
+                      ) : item.type === "property_share" ? (
+                        <Share2 className="w-4 h-4" />
                       ) : (
                         <Bookmark className="w-4 h-4 fill-current" />
                       )}

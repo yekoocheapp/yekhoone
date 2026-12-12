@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   User,
@@ -22,30 +23,44 @@ import {
   Trash2,
   CheckCircle2,
   RefreshCw,
-  Bookmark
+  Bookmark,
+  HardHat,
+  MapPin
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
+import CityLocationModal from "@/components/CityLocationModal";
 import BuyerDashboardView from "@/components/profile/BuyerDashboardView";
 import AgentDashboardView from "@/components/profile/AgentDashboardView";
 import SellerDashboardView from "@/components/profile/SellerDashboardView";
+import DeveloperDashboardView from "@/components/profile/DeveloperDashboardView";
 import AgencyDashboardView from "@/components/profile/AgencyDashboardView";
 import AdminDashboardView from "@/components/profile/AdminDashboardView";
 import NotificationBell from "@/components/NotificationBell";
 
 export default function ProfilePage() {
-  const { currentRole, setCurrentRole, baseUser, buyerProfile, logout } = useUser();
+  const router = useRouter();
+  const { currentRole, setCurrentRole, baseUser, activeProvince, activeCity, buyerProfile, logout } = useUser();
+  const [cityModalOpen, setCityModalOpen] = useState(false);
   const [requestedTab, setRequestedTab] = useState<string | null>(null);
   const [roleSwitching, setRoleSwitching] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
+    setHydrated(true);
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       const t = params.get("tab");
       if (t) setRequestedTab(t);
     }
   }, []);
+
+  useEffect(() => {
+    if (hydrated && (!baseUser || currentRole === "guest")) {
+      router.replace("/");
+    }
+  }, [hydrated, baseUser, currentRole, router]);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
-  const [selectedNewRole, setSelectedNewRole] = useState<"buyer" | "seller" | "agent" | "agency">(
+  const [selectedNewRole, setSelectedNewRole] = useState<"buyer" | "seller" | "developer" | "agent" | "agency">(
     currentRole === "admin" ? "buyer" : (currentRole as any)
   );
   const [upgradeNationalCode, setUpgradeNationalCode] = useState("");
@@ -57,7 +72,7 @@ export default function ProfilePage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  const handleSwitchRole = async (newRole: "buyer" | "seller" | "agent" | "agency") => {
+  const handleSwitchRole = async (newRole: "buyer" | "seller" | "developer" | "agent" | "agency") => {
     if (newRole === currentRole) return;
     setRoleSwitching(true);
     setRoleErrorMsg(null);
@@ -135,10 +150,16 @@ export default function ProfilePage() {
       icon: Briefcase
     },
     seller: {
-      title: "مالک یا سازنده مسکن",
-      dashboardTitle: "میز کار مالک و سازنده",
+      title: "مالک شخصی",
+      dashboardTitle: "میز کار مالک شخصی",
       badgeColor: "bg-emerald-500/10 text-emerald-400 border-emerald-500/30",
       icon: KeyRound
+    },
+    developer: {
+      title: "سازنده و انبوه‌ساز شرکتی",
+      dashboardTitle: "میز کار سازنده و انبوه‌ساز",
+      badgeColor: "bg-teal-500/10 text-teal-300 border-teal-500/30",
+      icon: HardHat
     },
     agency: {
       title: "دفتر و مدیریت آژانس",
@@ -163,57 +184,11 @@ export default function ProfilePage() {
   const currentRoleInfo = ROLE_PRESENTATION[currentRole] || ROLE_PRESENTATION.buyer;
   const RoleIcon = currentRoleInfo.icon;
 
-  // Guest State Screen
+  // Redirect unauthenticated guests straight to homepage without rendering a guest screen
   if (!baseUser || currentRole === "guest") {
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
-        <header className="sticky top-0 z-40 bg-slate-950/90 backdrop-blur-md border-b border-slate-800 px-4 sm:px-8 py-3.5">
-          <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
-            <Link
-              href="/"
-              className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-300 hover:text-white transition-all group"
-            >
-              <ArrowRight className="w-4 h-4 text-amber-400 group-hover:-translate-x-0.5 transition-transform" />
-              <span>بازگشت به صفحه اصلی</span>
-            </Link>
-            <div className="flex items-center gap-2.5">
-              <div className="relative w-8 h-8 rounded-xl overflow-hidden border border-amber-500/30">
-                <Image src="/logo.jpg" alt="یه خونه" fill className="object-cover" />
-              </div>
-              <span className="text-base font-extrabold bg-gradient-to-l from-amber-400 to-white bg-clip-text text-transparent">
-                یه خونه
-              </span>
-            </div>
-          </div>
-        </header>
-
-        <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-8 flex items-center justify-center">
-          <div className="text-center p-8 sm:p-12 rounded-3xl bg-slate-900/60 border border-slate-800 max-w-md w-full shadow-2xl backdrop-blur-xl">
-            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-500/20 to-amber-600/10 border border-amber-500/30 text-amber-400 flex items-center justify-center mx-auto mb-5 shadow-lg shadow-amber-500/10">
-              <User className="w-8 h-8" />
-            </div>
-            <h1 className="text-xl sm:text-2xl font-black text-white mb-2">
-              ورود به میز کار متقاضی مسکن
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-400 leading-relaxed mb-6">
-              برای دسترسی به مشخصات تقاضا، ذخیره علاقه‌مندی‌ها، کیف دارایی‌های تهاتر و اتاق قرارداد آنلاین، لطفاً وارد حساب خود شوید.
-            </p>
-            <div className="space-y-3">
-              <Link
-                href="/auth?next=/profile"
-                className="block w-full py-3 px-4 rounded-xl bg-gradient-to-l from-amber-500 to-amber-600 hover:from-amber-400 text-slate-950 font-bold text-sm shadow-lg shadow-amber-500/20 transition-all hover:scale-[1.02]"
-              >
-                ورود یا ثبت‌نام متقاضی
-              </Link>
-              <Link
-                href="/"
-                className="block w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition-all"
-              >
-                مشاهده املاک صفحه اصلی
-              </Link>
-            </div>
-          </div>
-        </main>
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+        <div className="w-8 h-8 border-2 border-amber-500 border-t-transparent rounded-full animate-spin" />
       </div>
     );
   }
@@ -257,7 +232,7 @@ export default function ProfilePage() {
                 </span>
               )}
             </Link>
-            {currentRole !== "buyer" && currentRole !== "agent" && currentRole !== "seller" && (
+            {currentRole !== "buyer" && currentRole !== "agent" && currentRole !== "seller" && currentRole !== "developer" && currentRole !== "agency" && (
               <button
                 type="button"
                 onClick={() => {
@@ -342,6 +317,24 @@ export default function ProfilePage() {
                 </div>
               </div>
             </div>
+
+            {/* Active Province & City Switcher (Triggers Mandatory Warning Before Changing) */}
+            <div className="flex items-center gap-2.5 shrink-0">
+              <div className="px-3.5 py-2 rounded-2xl bg-slate-950/80 border border-slate-800 flex items-center gap-2 text-xs">
+                <MapPin className="w-4 h-4 text-amber-400 shrink-0" />
+                <span className="text-slate-400">شهر فعال:</span>
+                <strong className="text-white font-black">
+                  {activeProvince}، {activeCity}
+                </strong>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCityModalOpen(true)}
+                className="px-3.5 py-2 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-bold transition-all cursor-pointer whitespace-nowrap"
+              >
+                تغییر استان / شهر
+              </button>
+            </div>
           </div>
         </section>
 
@@ -370,8 +363,28 @@ export default function ProfilePage() {
               setSettingsModalOpen(true);
             }}
           />
+        ) : currentRole === "developer" ? (
+          <DeveloperDashboardView
+            initialTab={requestedTab === "chat" ? "chat" : undefined}
+            onOpenSettings={() => {
+              setSelectedNewRole(currentRole as any);
+              setRoleErrorMsg(null);
+              setRoleSuccessMsg(null);
+              setConfirmDelete(false);
+              setSettingsModalOpen(true);
+            }}
+          />
         ) : currentRole === "agency" ? (
-          <AgencyDashboardView initialTab={requestedTab === "chat" ? "chat" : undefined} />
+          <AgencyDashboardView
+            initialTab={requestedTab === "chat" ? "chat" : undefined}
+            onOpenSettings={() => {
+              setSelectedNewRole(currentRole as any);
+              setRoleErrorMsg(null);
+              setRoleSuccessMsg(null);
+              setConfirmDelete(false);
+              setSettingsModalOpen(true);
+            }}
+          />
         ) : (
           <BuyerDashboardView initialTab={requestedTab === "chat" ? "chat" : undefined} />
         )}
@@ -439,7 +452,7 @@ export default function ProfilePage() {
                   رسته کاربری شما نوع دسترسی‌ها، امکانات اختصاصی و میز کار فعال شما را در سامانه یه خونه مشخص می‌نماید. در صورت لزوم می‌توانید رسته خود را از میان گزینه‌های زیر تغییر دهید:
                 </p>
 
-                {/* 4 Role Selector Cards */}
+                {/* 5 Role Selector Cards */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                   {[
                     {
@@ -450,9 +463,15 @@ export default function ProfilePage() {
                     },
                     {
                       role: "seller" as const,
-                      title: "مالک یا سازنده مسکن",
-                      desc: "ثبت مستقیم فایل، فروش نقدی، تهاتر و مشارکت در ساخت روی نقشه هوشمند",
+                      title: "مالک شخصی",
+                      desc: "ثبت مستقیم ملک شخصی برای فروش، اجاره، تهاتر یا مشارکت در ساخت",
                       icon: KeyRound
+                    },
+                    {
+                      role: "developer" as const,
+                      title: "سازنده و انبوه‌ساز شرکتی",
+                      desc: "مدیریت پروژه‌های ساختمانی، پیش‌فروش واحدها، رزومه و هویت حقوقی شرکت",
+                      icon: HardHat
                     },
                     {
                       role: "agent" as const,
@@ -489,7 +508,7 @@ export default function ProfilePage() {
                             <span className={`font-bold text-xs ${isSelected ? "text-amber-300" : "text-white"}`}>
                               {r.title}
                             </span>
-                            {(r.role === "agent" || r.role === "agency") && currentRole !== r.role && (
+                            {(r.role === "developer" || r.role === "agent" || r.role === "agency") && currentRole !== r.role && (
                               <span className="text-[10px] px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/30 font-bold">
                                 نیازمند تأیید مدیریت
                               </span>
@@ -504,7 +523,7 @@ export default function ProfilePage() {
                   })}
                 </div>
 
-                {(selectedNewRole === "agent" || selectedNewRole === "agency") && selectedNewRole !== currentRole && (
+                {(selectedNewRole === "developer" || selectedNewRole === "agent" || selectedNewRole === "agency") && selectedNewRole !== currentRole && (
                   <div className="p-4 rounded-2xl bg-slate-900 border border-violet-500/30 space-y-3">
                     <div className="flex items-center gap-2 text-xs font-black text-violet-300">
                       <ShieldCheck className="w-4 h-4 text-violet-400 shrink-0" />
@@ -524,7 +543,9 @@ export default function ProfilePage() {
                         />
                       </div>
                       <div className="space-y-1">
-                        <label className="text-[11px] font-bold text-slate-300">شماره پروانه تخصصی / جواز کسب</label>
+                        <label className="text-[11px] font-bold text-slate-300">
+                          {selectedNewRole === "developer" ? "شماره پروانه انبوه‌سازی / صلاحیت ساخت" : "شماره پروانه تخصصی / جواز کسب"}
+                        </label>
                         <input
                           type="text"
                           dir="ltr"
@@ -535,14 +556,16 @@ export default function ProfilePage() {
                         />
                       </div>
                     </div>
-                    {selectedNewRole === "agency" && (
+                    {(selectedNewRole === "agency" || selectedNewRole === "developer") && (
                       <div className="space-y-1">
-                        <label className="text-[11px] font-bold text-slate-300">نام دفتر یا دپارتمان املاک <span className="text-rose-400">*</span></label>
+                        <label className="text-[11px] font-bold text-slate-300">
+                          {selectedNewRole === "developer" ? "نام شرکت یا گروه ساختمانی" : "نام دفتر یا دپارتمان املاک"} <span className="text-rose-400">*</span>
+                        </label>
                         <input
                           type="text"
                           value={upgradeAgencyName}
                           onChange={(e) => setUpgradeAgencyName(e.target.value)}
-                          placeholder="مثال: دپارتمان املاک پایتخت سعادت‌آباد"
+                          placeholder={selectedNewRole === "developer" ? "مثال: گروه ساختمانی و انبوه‌سازی آریا سازه" : "مثال: دپارتمان املاک پایتخت سعادت‌آباد"}
                           className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-violet-500"
                         />
                       </div>
@@ -576,7 +599,7 @@ export default function ProfilePage() {
                       <>
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         <span>
-                          {(selectedNewRole === "agent" || selectedNewRole === "agency") && selectedNewRole !== currentRole
+                          {(selectedNewRole === "developer" || selectedNewRole === "agent" || selectedNewRole === "agency") && selectedNewRole !== currentRole
                             ? "ارسال درخواست ارتقا برای تأیید مدیریت"
                             : "تغییر و ذخیره رسته کاربری"}
                         </span>
@@ -639,6 +662,10 @@ export default function ProfilePage() {
           </div>
         </div>
       )}
+      <CityLocationModal
+        isOpen={cityModalOpen}
+        onClose={() => setCityModalOpen(false)}
+      />
     </div>
   );
 }

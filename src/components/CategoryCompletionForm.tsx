@@ -57,7 +57,9 @@ export default function CategoryCompletionForm({
   } = useUser();
 
   const [selectedCategory, setSelectedCategory] = useState<"buyer" | "seller" | "agent" | "agency">(
-    baseUser?.selectedCategory && baseUser.selectedCategory !== "admin"
+    baseUser?.selectedCategory &&
+      baseUser.selectedCategory !== "admin" &&
+      baseUser.selectedCategory !== "developer"
       ? baseUser.selectedCategory
       : "buyer"
   );

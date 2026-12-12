@@ -7,8 +7,14 @@ import {
   isWithinAllowedHours,
   normalizeContactPreference
 } from "@/lib/contactSchedule";
+import {
+  DEFAULT_CITY,
+  DEFAULT_PROVINCE,
+  getCityCenter,
+  isValidIranProvinceCity
+} from "@/data/iranLocations";
 
-const ALLOWED_CREATOR_ROLES = ["buyer", "seller", "agent", "agency", "admin"];
+const ALLOWED_CREATOR_ROLES = ["buyer", "seller", "developer", "agent", "agency", "admin"];
 const ALLOWED_DEAL_TYPES = ["sale", "rent", "barter", "partnership"];
 
 function sanitizeImageUrls(rawImages: unknown): string[] {
@@ -45,6 +51,8 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const dealType = searchParams.get("type"); // rent, sale, barter, partnership
     const propertyType = searchParams.get("propertyType"); // آپارتمان, ویلایی, زمین, باغ, کلنگی
+    const provinceParam = (searchParams.get("province") || "").trim();
+    const cityParam = (searchParams.get("city") || "").trim();
     const district = searchParams.get("district");
     const search = searchParams.get("search");
     const onlyVirtualTour = searchParams.get("virtualTour") === "true";
@@ -95,7 +103,7 @@ export async function GET(request: Request) {
       }
     }
 
-    const [properties, benchmarkPool, openReports] = await Promise.all([
+    const [properties, benchmarkPool, openReports, propertyLocRows] = await Promise.all([
       prisma.property.findMany({
         where,
         include: {
@@ -133,8 +141,33 @@ export async function GET(request: Request) {
           status: { in: ["pending", "reviewing"] }
         },
         _count: { id: true }
-      })
+      }),
+      prisma
+        .$queryRaw<Array<{ id: number; province: string | null; city: string | null }>>`
+          SELECT id, province, city FROM Property
+        `
+        .catch(() => [] as Array<{ id: number; province: string | null; city: string | null }>)
     ]);
+
+    const locMap = new Map<number, { province: string; city: string }>();
+    for (const row of propertyLocRows) {
+      locMap.set(Number(row.id), {
+        province: row.province || DEFAULT_PROVINCE,
+        city: row.city || DEFAULT_CITY
+      });
+    }
+
+    // Strict province & city scoping: listings only appear in the city they were registered for
+    const scopedProperties = properties.filter((p) => {
+      const loc = locMap.get(p.id) || { province: DEFAULT_PROVINCE, city: DEFAULT_CITY };
+      if (provinceParam && provinceParam !== "همه" && loc.province !== provinceParam) {
+        return false;
+      }
+      if (cityParam && cityParam !== "همه" && loc.city !== cityParam) {
+        return false;
+      }
+      return true;
+    });
 
     const reportCountMap = new Map<string, number>();
     for (const r of openReports) {
@@ -142,7 +175,8 @@ export async function GET(request: Request) {
     }
 
     // Parse JSON fields (images, tags, virtualTourData)
-    const formatted = properties.map((p) => {
+    const formatted = scopedProperties.map((p) => {
+      const loc = locMap.get(p.id) || { province: DEFAULT_PROVINCE, city: DEFAULT_CITY };
       let tags: string[] = [];
       try {
         tags = p.tags ? JSON.parse(p.tags) : [];
@@ -194,6 +228,8 @@ export async function GET(request: Request) {
 
       return {
         ...restProp,
+        province: loc.province,
+        city: loc.city,
         agentPhone: canSeePhone ? p.agentPhone : "",
         agencyPhone: canSeePhone ? p.agencyPhone : "",
         agency: p.agency
@@ -257,6 +293,8 @@ export async function POST(request: Request) {
     const body = await request.json();
     const {
       title,
+      province: rawProvince,
+      city: rawCity,
       district,
       address,
       type = "sale",
@@ -375,11 +413,31 @@ export async function POST(request: Request) {
     const resolvedAgentRole =
       user.role === "buyer"
         ? "متقاضی"
+        : user.role === "developer"
+        ? "سازنده و انبوه‌ساز"
         : user.role === "agent"
         ? "مشاور"
         : user.role === "agency"
         ? "آژانس"
         : "مالک";
+
+    let developerCompanyName: string | null = null;
+    if (user.role === "developer") {
+      try {
+        if ("developerProfile" in prisma && typeof (prisma as any).developerProfile?.findUnique === "function") {
+          const devProf = await (prisma as any).developerProfile.findUnique({
+            where: { userId: user.id },
+            select: { companyName: true }
+          });
+          developerCompanyName = devProf?.companyName || null;
+        } else {
+          const rows = await prisma.$queryRaw<Array<{ companyName: string | null }>>`
+            SELECT companyName FROM DeveloperProfile WHERE userId = ${user.id} LIMIT 1
+          `;
+          developerCompanyName = rows[0]?.companyName || null;
+        }
+      } catch {}
+    }
     const dealTagLabel =
       type === "rent"
         ? "رهن و اجاره"
@@ -392,6 +450,29 @@ export async function POST(request: Request) {
       ? ["درخواست متقاضی", propertyType, trimmedDistrict, dealTagLabel]
       : [propertyType, trimmedDistrict, dealTagLabel];
 
+    // Resolve property province & city (prefer explicit valid body value, else user's active province/city)
+    let userLoc = { province: DEFAULT_PROVINCE, city: DEFAULT_CITY };
+    try {
+      const uRows = await prisma.$queryRaw<Array<{ province: string | null; city: string | null }>>`
+        SELECT province, city FROM User WHERE id = ${user.id} LIMIT 1
+      `;
+      if (uRows[0]?.province && uRows[0]?.city) {
+        userLoc = { province: uRows[0].province, city: uRows[0].city };
+      }
+    } catch {}
+
+    const reqProvince = typeof rawProvince === "string" ? rawProvince.trim() : "";
+    const reqCity = typeof rawCity === "string" ? rawCity.trim() : "";
+    const resolvedProvince =
+      reqProvince && reqCity && isValidIranProvinceCity(reqProvince, reqCity)
+        ? reqProvince
+        : userLoc.province;
+    const resolvedCity =
+      reqProvince && reqCity && isValidIranProvinceCity(reqProvince, reqCity)
+        ? reqCity
+        : userLoc.city;
+    const defaultCenter = getCityCenter(resolvedProvince, resolvedCity);
+
     // Derived strictly from authenticated identity — never trust client-supplied owner ID
     const property = await prisma.$transaction(async (tx) => {
       const createdProperty = await tx.property.create({
@@ -399,7 +480,7 @@ export async function POST(request: Request) {
           title: trimmedTitle,
           slug,
           district: trimmedDistrict,
-          address: address ? String(address).trim() : `تهران، ${trimmedDistrict}`,
+          address: address ? String(address).trim() : `${resolvedCity}، ${trimmedDistrict}`,
           type: String(type),
           propertyType: String(propertyType),
           meters: parsedMeters,
@@ -442,8 +523,8 @@ export async function POST(request: Request) {
             ? (typeof virtualTourData === "string" ? virtualTourData : JSON.stringify(virtualTourData))
             : (virtualTour ? JSON.stringify(virtualTour) : null),
           tags: JSON.stringify(tagsList),
-          lat: Number(lat) || 35.79,
-          lng: Number(lng) || 51.37,
+          lat: Number(lat) || defaultCenter.lat,
+          lng: Number(lng) || defaultCenter.lng,
           locationVisibility: ["exact", "approximate", "hidden"].includes(String(locationVisibility))
             ? String(locationVisibility)
             : "approximate",
@@ -462,7 +543,9 @@ export async function POST(request: Request) {
           agencyId: user.agencyId || null,
           agencyName:
             user.agency?.name ||
-            (user.role === "agent"
+            (user.role === "developer"
+              ? developerCompanyName || "سازنده و انبوه‌ساز"
+              : user.role === "agent"
               ? "مشاور مستقل"
               : isBuyerRequest
               ? "درخواست متقاضی"
@@ -502,7 +585,11 @@ export async function POST(request: Request) {
         });
       }
 
-      return createdProperty;
+      await tx.$executeRaw`
+        UPDATE Property SET province = ${resolvedProvince}, city = ${resolvedCity} WHERE id = ${createdProperty.id}
+      `;
+
+      return { ...createdProperty, province: resolvedProvince, city: resolvedCity };
     });
 
     return NextResponse.json({

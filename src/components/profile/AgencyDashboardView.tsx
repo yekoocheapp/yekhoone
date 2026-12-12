@@ -6,6 +6,9 @@ import Image from "next/image";
 import BookmarkedPropertiesPanel from "@/components/profile/BookmarkedPropertiesPanel";
 import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
 import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
+import { UndoDeleteToast, type PendingUndoItem } from "@/components/UndoDeleteToast";
+import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
+import { formatRelativePostedTime } from "@/lib/relativeTime";
 import {
   Building2,
   Bookmark,
@@ -28,7 +31,10 @@ import {
   Search,
   AlertTriangle,
   Phone,
-  Key
+  Key,
+  Settings,
+  Share2,
+  Clock
 } from "lucide-react";
 import { formatPersianNumber } from "@/data/properties";
 
@@ -56,6 +62,7 @@ interface AgencyProperty {
   district: string;
   meters: number;
   bedrooms: number;
+  createdAt?: string;
   totalPrice?: string | null;
   deposit?: string | null;
   rent?: string | null;
@@ -125,9 +132,11 @@ interface AgencyMetrics {
 }
 
 export default function AgencyDashboardView({
-  initialTab = "listings"
+  initialTab = "listings",
+  onOpenSettings
 }: {
   initialTab?: "listings" | "agents" | "neshasst" | "barter_jv" | "chat" | "analytics" | "favorites" | "legal_settings";
+  onOpenSettings?: () => void;
 } = {}) {
   const [activeTab, setActiveTab] = useState<"listings" | "agents" | "neshasst" | "barter_jv" | "chat" | "analytics" | "favorites" | "legal_settings">(initialTab);
 
@@ -199,10 +208,11 @@ export default function AgencyDashboardView({
   const [addExistingError, setAddExistingError] = useState<string | null>(null);
   const [processingRequestId, setProcessingRequestId] = useState<string | null>(null);
 
-  // Property Actions (Bump & Delete)
-  const [bumpingPropertyId, setBumpingPropertyId] = useState<number | null>(null);
+  // Property Actions (Delete with 5s Undo)
   const [deletingProperty, setDeletingProperty] = useState<AgencyProperty | null>(null);
   const [isDeletingPropertyLoading, setIsDeletingPropertyLoading] = useState(false);
+  const [pendingUndoDelete, setPendingUndoDelete] = useState<PendingUndoItem | null>(null);
+  const [shareProperty, setShareProperty] = useState<ShareableProperty | null>(null);
 
   // Invitations Management State
   const [invitationsList, setInvitationsList] = useState<Array<{
@@ -488,56 +498,44 @@ export default function AgencyDashboardView({
     }
   };
 
-  // Bump Property Listing (POST /api/properties/bump)
-  const handleBumpProperty = async (propertyId: number) => {
-    setBumpingPropertyId(propertyId);
-    setErrorMessage(null);
-    try {
-      const res = await fetch("/api/properties/bump", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ propertyId })
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "خطا در نردبان کردن فایل");
-
-      showSuccess("فایل ملکی با موفقیت نردبان شد و در صدر نتایج جستجو قرار گرفت.");
-      setAgencyProperties(prev =>
-        prev.map(p =>
-          p.id === propertyId
-            ? { ...p, lastAlgorithmicBump: new Date().toISOString() }
-            : p
-        )
-      );
-    } catch (err: unknown) {
-      setErrorMessage(err instanceof Error ? err.message : "خطا در عملیات نردبان فایل");
-    } finally {
-      setBumpingPropertyId(null);
-    }
-  };
-
-  // Delete Property Listing (DELETE /api/properties/[id])
-  const handleConfirmDeleteProperty = async () => {
+  // Delete Property Listing with 5-second Undo countdown (DELETE /api/properties/[id])
+  const handleConfirmDeleteProperty = () => {
     if (!deletingProperty) return;
-    setIsDeletingPropertyLoading(true);
+    const target = deletingProperty;
     setErrorMessage(null);
-    try {
-      const res = await fetch(`/api/properties/${deletingProperty.id}`, {
-        method: "DELETE"
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "خطا در حذف فایل ملکی");
-      }
+    setDeletingProperty(null);
+    setAgencyProperties((prev) => prev.filter((p) => p.id !== target.id));
 
-      setAgencyProperties(prev => prev.filter(p => p.id !== deletingProperty.id));
-      setDeletingProperty(null);
-      showSuccess("فایل ملکی با موفقیت حذف گردید.");
-    } catch (err: unknown) {
-      setErrorMessage(err instanceof Error ? err.message : "خطا در حذف فایل ملکی");
-    } finally {
-      setIsDeletingPropertyLoading(false);
-    }
+    setPendingUndoDelete({
+      id: `agency-prop-${target.id}-${Date.now()}`,
+      label: `حذف فایل «${target.title}»`,
+      sublabel: "تا ۵ ثانیه فرصت بازگشت دارید...",
+      durationMs: 5000,
+      onUndo: () => {
+        setAgencyProperties((prev) =>
+          prev.some((p) => p.id === target.id) ? prev : [target, ...prev]
+        );
+        showSuccess("حذف فایل ملکی لغو شد و به فهرست بازگشت.");
+      },
+      onCommit: async () => {
+        setIsDeletingPropertyLoading(true);
+        try {
+          const res = await fetch(`/api/properties/${target.id}`, { method: "DELETE" });
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.error || "خطا در حذف فایل ملکی");
+          }
+          showSuccess("فایل ملکی با موفقیت حذف گردید.");
+        } catch (err: unknown) {
+          setAgencyProperties((prev) =>
+            prev.some((p) => p.id === target.id) ? prev : [target, ...prev]
+          );
+          setErrorMessage(err instanceof Error ? err.message : "خطا در حذف فایل ملکی");
+        } finally {
+          setIsDeletingPropertyLoading(false);
+        }
+      }
+    });
   };
 
   const toggleDistrict = (district: string) => {
@@ -852,110 +850,121 @@ export default function AgencyDashboardView({
       </div>
 
       {/* Tab Navigation */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-2 border-b border-slate-800/80 scrollbar-none">
+      <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-slate-800/80">
         <button
           type="button"
           onClick={() => setActiveTab("listings")}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
+          className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
             activeTab === "listings"
               ? "bg-gradient-to-l from-purple-500 to-indigo-600 text-white shadow-md shadow-purple-500/20"
-              : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800"
+              : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
           }`}
         >
-          <Building2 className="w-4 h-4" />
-          <span>فایلینگ جامع دپارتمان ({formatPersianNumber(totalListingsCount)})</span>
+          <Building2 className="w-3.5 h-3.5 shrink-0" />
+          <span>فایلینگ دپارتمان ({formatPersianNumber(totalListingsCount)})</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab("agents")}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
+          className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
             activeTab === "agents"
               ? "bg-gradient-to-l from-purple-500 to-indigo-600 text-white shadow-md shadow-purple-500/20"
-              : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800"
+              : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
           }`}
         >
-          <Users className="w-4 h-4" />
-          <span>مدیریت مشاوران و رنج‌ها ({formatPersianNumber(totalAgentsCount)})</span>
+          <Users className="w-3.5 h-3.5 shrink-0" />
+          <span>مشاوران و رنج‌ها ({formatPersianNumber(totalAgentsCount)})</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab("neshasst")}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
+          className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
             activeTab === "neshasst"
               ? "bg-gradient-to-l from-purple-500 to-indigo-600 text-white shadow-md shadow-purple-500/20"
-              : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800"
+              : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
           }`}
         >
-          <Calendar className="w-4 h-4" />
-          <span>نظارت بر اتاق‌های نشست ({formatPersianNumber(neshasstSessions.length)})</span>
+          <Calendar className="w-3.5 h-3.5 shrink-0" />
+          <span>اتاق‌های نشست ({formatPersianNumber(neshasstSessions.length)})</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab("barter_jv")}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
+          className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
             activeTab === "barter_jv"
               ? "bg-gradient-to-l from-purple-500 to-indigo-600 text-white shadow-md shadow-purple-500/20"
-              : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800"
+              : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
           }`}
         >
-          <ArrowRightLeft className="w-4 h-4" />
-          <span>میز تهاتر و مشارکت ({formatPersianNumber(barterAndJvProperties.length)})</span>
+          <ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />
+          <span>تهاتر و مشارکت ({formatPersianNumber(barterAndJvProperties.length)})</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab("chat")}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
+          className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
             activeTab === "chat"
               ? "bg-gradient-to-l from-purple-500 to-indigo-600 text-white shadow-md shadow-purple-500/20"
-              : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800"
+              : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
           }`}
         >
-          <MessageSquare className="w-4 h-4" />
+          <MessageSquare className="w-3.5 h-3.5 shrink-0" />
           <span>گفتگوها و چت</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab("analytics")}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
+          className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
             activeTab === "analytics"
               ? "bg-gradient-to-l from-purple-500 to-indigo-600 text-white shadow-md shadow-purple-500/20"
-              : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800"
+              : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
           }`}
         >
-          <BarChart3 className="w-4 h-4" />
+          <BarChart3 className="w-3.5 h-3.5 shrink-0" />
           <span>آمار بازدید</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab("favorites")}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
+          className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
             activeTab === "favorites"
               ? "bg-gradient-to-l from-purple-500 to-indigo-600 text-white shadow-md shadow-purple-500/20"
-              : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800"
+              : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
           }`}
         >
-          <Bookmark className="w-4 h-4" />
+          <Bookmark className="w-3.5 h-3.5 shrink-0" />
           <span>نشان‌شده‌ها</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab("legal_settings")}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
+          className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
             activeTab === "legal_settings"
               ? "bg-gradient-to-l from-purple-500 to-indigo-600 text-white shadow-md shadow-purple-500/20"
-              : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800"
+              : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
           }`}
         >
-          <ShieldCheck className="w-4 h-4" />
-          <span>اطلاعات حقوقی و پروانه دپارتمان</span>
+          <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+          <span>اطلاعات حقوقی و پروانه</span>
         </button>
+
+        {onOpenSettings && (
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all shrink-0 bg-slate-900/60 text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800/60"
+          >
+            <Settings className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span>تنظیمات</span>
+          </button>
+        )}
       </div>
 
       {/* TAB: Chat Inbox */}
@@ -1123,6 +1132,14 @@ export default function AgencyDashboardView({
                         </span>
                       </div>
 
+                      <div className="flex items-center justify-between text-[11px] text-slate-500">
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="w-3 h-3 text-slate-400" />
+                          <span>{formatRelativePostedTime(prop.createdAt)}</span>
+                        </span>
+                        <span>شناسه: #{prop.id}</span>
+                      </div>
+
                       <div className="pt-2 flex items-center gap-2">
                         <Link
                           href={`/property/${prop.id}`}
@@ -1133,13 +1150,22 @@ export default function AgencyDashboardView({
 
                         <button
                           type="button"
-                          disabled={bumpingPropertyId === prop.id}
-                          onClick={() => handleBumpProperty(prop.id)}
-                          className="px-3 py-2 rounded-xl bg-purple-600/20 hover:bg-purple-600/40 border border-purple-500/30 text-purple-300 hover:text-white text-xs font-bold flex items-center gap-1.5 transition-all disabled:opacity-50"
-                          title="نردبان فایل در نتایج جستجو"
+                          onClick={() =>
+                            setShareProperty({
+                              id: prop.id,
+                              title: prop.title,
+                              district: prop.district,
+                              priceLabel:
+                                prop.type === "rent"
+                                  ? `رهن: ${prop.deposit || "توافقی"} / اجاره: ${prop.rent || "توافقی"}`
+                                  : prop.totalPrice || "توافقی"
+                            })
+                          }
+                          className="px-3 py-2 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 text-sky-300 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+                          title="اشتراک‌گذاری آگهی"
                         >
-                          <ArrowUpCircle className="w-4 h-4" />
-                          <span>نردبان</span>
+                          <Share2 className="w-3.5 h-3.5" />
+                          <span>اشتراک</span>
                         </button>
 
                         <button
@@ -1895,6 +1921,16 @@ export default function AgencyDashboardView({
           </div>
         </div>
       )}
+
+      <UndoDeleteToast
+        item={pendingUndoDelete}
+        onClear={() => setPendingUndoDelete(null)}
+      />
+
+      <PropertyShareModal
+        property={shareProperty}
+        onClose={() => setShareProperty(null)}
+      />
     </div>
   );
 }

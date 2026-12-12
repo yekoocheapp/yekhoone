@@ -1,6 +1,14 @@
 import { NextResponse } from "next/server";
+import crypto from "crypto";
 import prisma from "@/lib/prisma";
 import { hashPassword, signToken, COOKIE_NAME } from "@/lib/auth";
+import {
+  DEFAULT_CITY,
+  DEFAULT_PROVINCE,
+  isValidIranMobile,
+  isValidIranProvinceCity,
+  normalizeIranMobile
+} from "@/data/iranLocations";
 
 export async function POST(request: Request) {
   try {
@@ -11,6 +19,8 @@ export async function POST(request: Request) {
       contact,
       password,
       role = "buyer",
+      province: rawProvince,
+      city: rawCity,
       // Agency fields
       agencyLegalName,
       agencyRegistrationNumber,
@@ -23,10 +33,20 @@ export async function POST(request: Request) {
       selectedAgencyId,
       agentNationalCode,
       agentLicenseCode,
-      agentSpecialtyDistrict
+      agentSpecialtyDistrict,
+      // Corporate Developer / Mass Builder fields
+      developerCompanyName,
+      developerLegalEntityType,
+      developerRegistrationNumber,
+      developerNationalId,
+      developerCeoName,
+      developerConstructionLicense,
+      developerGrade,
+      developerOfficePhone,
+      developerOfficeAddress
     } = body;
 
-    const allowedRegistrationRoles = ["buyer", "seller", "agent", "agency"];
+    const allowedRegistrationRoles = ["buyer", "seller", "developer", "agent", "agency"];
     const safeRole = allowedRegistrationRoles.includes(role) ? role : "buyer";
 
     if (!firstName || !lastName || !contact || !password) {
@@ -44,6 +64,15 @@ export async function POST(request: Request) {
     }
 
     // Role-specific validations
+    if (safeRole === "developer") {
+      if (!developerCompanyName || String(developerCompanyName).trim().length < 2) {
+        return NextResponse.json(
+          { error: "برای ثبت‌نام سازنده و انبوه‌ساز شرکتی، وارد کردن نام شرکت یا گروه ساختمانی الزامی است." },
+          { status: 400 }
+        );
+      }
+    }
+
     if (safeRole === "agency") {
       if (!agencyLegalName || String(agencyLegalName).trim().length < 2) {
         return NextResponse.json(
@@ -79,8 +108,25 @@ export async function POST(request: Request) {
       }
     }
 
-    const normalizedContact = contact.trim().toLowerCase();
-    const isEmail = normalizedContact.includes("@");
+    const province = typeof rawProvince === "string" ? rawProvince.trim() : "";
+    const city = typeof rawCity === "string" ? rawCity.trim() : "";
+
+    if (!province || !city || !isValidIranProvinceCity(province, city)) {
+      return NextResponse.json(
+        { error: "لطفاً ابتدا استان و شهر (یا شهرستان) محل سکونت/فعالیت خود را به‌درستی انتخاب نمایید." },
+        { status: 400 }
+      );
+    }
+
+    if (String(contact).includes("@") || !isValidIranMobile(String(contact))) {
+      return NextResponse.json(
+        { error: "ثبت‌نام در «یه خونه» صرفاً با شماره تلفن همراه معتبر ایرانی (۱۱ رقم با شروع ۰۹) امکان‌پذیر است و ایمیل پذیرفته نمی‌شود." },
+        { status: 400 }
+      );
+    }
+
+    const normalizedContact = normalizeIranMobile(String(contact));
+    const isEmail = false;
 
     const existing = await prisma.user.findUnique({
       where: { contact: normalizedContact }
@@ -88,7 +134,7 @@ export async function POST(request: Request) {
 
     if (existing) {
       return NextResponse.json(
-        { error: "کاربری با این شماره یا ایمیل قبلاً در سامانه ثبت‌نام کرده است." },
+        { error: "کاربری با این شماره تلفن همراه قبلاً در سامانه ثبت‌نام کرده است." },
         { status: 409 }
       );
     }
@@ -111,14 +157,17 @@ export async function POST(request: Request) {
             phone: normalizedContact,
             officePhone: agencyOfficePhone ? String(agencyOfficePhone).trim() : null,
             address: agencyAddress ? String(agencyAddress).trim() : null,
-            city: "تهران",
+            city: city || DEFAULT_CITY,
             isVerified: false
           }
         });
         createdAgencyId = createdAgency.id;
+        await tx.$executeRaw`
+          UPDATE Agency SET province = ${province || DEFAULT_PROVINCE}, city = ${city || DEFAULT_CITY} WHERE id = ${createdAgency.id}
+        `;
       }
 
-      return tx.user.create({
+      const createdUser = await tx.user.create({
         data: {
           firstName: firstName.trim(),
           lastName: lastName.trim(),
@@ -143,6 +192,7 @@ export async function POST(request: Request) {
             safeRole === "seller"
               ? {
                   create: {
+                    sellerType: "owner",
                     nationalIdVerified: false
                   }
                 }
@@ -171,6 +221,55 @@ export async function POST(request: Request) {
           agency: true
         }
       });
+
+      if (safeRole === "developer") {
+        const devCompany = String(developerCompanyName || fullName).trim();
+        const devLegal = developerLegalEntityType ? String(developerLegalEntityType).trim() : "شرکت ساختمانی و انبوه‌سازی";
+        const devReg = developerRegistrationNumber ? String(developerRegistrationNumber).trim() : null;
+        const devNat = developerNationalId ? String(developerNationalId).trim() : null;
+        const devCeo = developerCeoName ? String(developerCeoName).trim() : fullName;
+        const devLic = developerConstructionLicense ? String(developerConstructionLicense).trim() : null;
+        const devGrade = developerGrade ? String(developerGrade).trim() : "پایه ۱ انبوه‌سازی";
+        const devPhone = developerOfficePhone ? String(developerOfficePhone).trim() : null;
+        const devAddr = developerOfficeAddress ? String(developerOfficeAddress).trim() : null;
+
+        if ("developerProfile" in tx && typeof (tx as any).developerProfile?.create === "function") {
+          await (tx as any).developerProfile.create({
+            data: {
+              userId: createdUser.id,
+              companyName: devCompany,
+              legalEntityType: devLegal,
+              registrationNumber: devReg,
+              nationalId: devNat,
+              ceoName: devCeo,
+              constructionLicense: devLic,
+              grade: devGrade,
+              officePhone: devPhone,
+              officeAddress: devAddr,
+              isVerifiedDeveloper: false
+            }
+          });
+        } else {
+          const nowIso = new Date().toISOString();
+          await tx.$executeRaw`
+            INSERT INTO DeveloperProfile (
+              id, userId, companyName, legalEntityType, registrationNumber, nationalId,
+              ceoName, constructionLicense, grade, officePhone, officeAddress,
+              completedUnitsCount, yearsExperience, isVerifiedDeveloper, createdAt, updatedAt
+            ) VALUES (
+              ${crypto.randomUUID()}, ${createdUser.id}, ${devCompany}, ${devLegal}, ${devReg}, ${devNat},
+              ${devCeo}, ${devLic}, ${devGrade}, ${devPhone}, ${devAddr},
+              0, 0, 0, ${nowIso}, ${nowIso}
+            )
+          `;
+        }
+      }
+
+      await tx.$executeRaw`
+        UPDATE User SET province = ${province}, city = ${city} WHERE id = ${createdUser.id}
+      `;
+
+      return createdUser;
     });
 
     const token = signToken({
@@ -187,7 +286,10 @@ export async function POST(request: Request) {
         id: newUser.id,
         fullName: newUser.fullName,
         contact: newUser.contact,
+        phone: newUser.phone,
         role: newUser.role,
+        province,
+        city,
         buyerProfile: newUser.buyerProfile,
         sellerProfile: newUser.sellerProfile,
         agentProfile: newUser.agentProfile,

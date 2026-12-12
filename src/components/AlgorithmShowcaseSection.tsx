@@ -170,7 +170,15 @@ const COMPARISON_ROWS = [
   }
 ];
 
-export default function AlgorithmShowcaseSection() {
+interface AlgorithmShowcaseSectionProps {
+  heroImageSrc?: string;
+  heroImageAlt?: string;
+}
+
+export default function AlgorithmShowcaseSection({
+  heroImageSrc = "/tehran-night-hero.jpg",
+  heroImageAlt = "نمای شب و چرخه هوشمند عدالت شایسته‌محور یه خونه"
+}: AlgorithmShowcaseSectionProps) {
   const [activeStepIndex, setActiveStepIndex] = useState(0);
   const [isAutoPlaying, setIsAutoPlaying] = useState(true);
 
@@ -247,8 +255,9 @@ export default function AlgorithmShowcaseSection() {
           {/* RIGHT SIDE (6 cols): Rich Atmospheric Artwork + Interactive Orbital Cycle SVG */}
           <div className="lg:col-span-6 relative rounded-3xl overflow-hidden border border-slate-800 bg-slate-950 min-h-[390px] sm:min-h-[440px] flex flex-col justify-between p-5 sm:p-6 shadow-2xl">
             <Image
-              src="/tehran-night-hero.jpg"
-              alt="نمای شب تهران و چرخه هوشمند عدالت شایسته‌محور یه خونه"
+              key={heroImageSrc}
+              src={heroImageSrc}
+              alt={heroImageAlt}
               fill
               className="object-cover opacity-25 scale-105"
             />

@@ -6,6 +6,8 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import LocationMapPicker from "@/components/LocationMapPicker";
 import NavigationAppLinks from "@/components/NavigationAppLinks";
+import PropertyShareModal from "@/components/PropertyShareModal";
+import { formatRelativePostedTime } from "@/lib/relativeTime";
 import {
   getPropertyById,
   formatPersianNumber,
@@ -73,7 +75,7 @@ export default function PropertyDetailPage() {
   const [property, setProperty] = useState<Property | null>(() => getPropertyById(id) || null);
   const [loading, setLoading] = useState<boolean>(!property);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const { isFavorite, toggleFavorite, baseUser, currentRole } = useUser();
+  const { isFavorite, toggleFavorite, baseUser, currentRole, captureDeepLinkLocation } = useUser();
 
   const [activeImageIndex, setActiveImageIndex] = useState<number>(0);
   const [phoneRevealed, setPhoneRevealed] = useState<boolean>(false);
@@ -82,26 +84,11 @@ export default function PropertyDetailPage() {
   const [mediaMode, setMediaMode] = useState<"photos" | "video" | "tour360">("photos");
   const [customDeposit, setCustomDeposit] = useState<number>(0);
   const [shareCopied, setShareCopied] = useState<boolean>(false);
+  const [shareModalOpen, setShareModalOpen] = useState<boolean>(false);
   const [chatModalOpen, setChatModalOpen] = useState<boolean>(false);
 
-  const handleShareProperty = async () => {
-    const shareUrl = typeof window !== "undefined" ? window.location.href : "";
-    const shareTitle = property?.title || "آگهی ملکی در یه خونه";
-    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
-      try {
-        await navigator.share({ title: shareTitle, url: shareUrl });
-        return;
-      } catch {
-        // User cancelled native share sheet or unsupported; fall back to clipboard copy
-      }
-    }
-    try {
-      await navigator.clipboard.writeText(shareUrl);
-      setShareCopied(true);
-      setTimeout(() => setShareCopied(false), 2500);
-    } catch {
-      // Ignore clipboard failure
-    }
+  const handleShareProperty = () => {
+    setShareModalOpen(true);
   };
 
   useEffect(() => {
@@ -130,6 +117,9 @@ export default function PropertyDetailPage() {
             }
             const depNum = Number(String(p.deposit || 0).replace(/[,_\s]/g, "")) || 0;
             setCustomDeposit(depNum / 1000000);
+            if (p.province && p.city) {
+              captureDeepLinkLocation(p.province, p.city);
+            }
             return;
           }
         }
@@ -391,12 +381,9 @@ export default function PropertyDetailPage() {
                 )}
 
                 <span className="text-slate-700 hidden sm:inline">•</span>
-                <span className="text-slate-500 whitespace-nowrap">
-                  {property.createdAt
-                    ? (property.createdAt.includes("T")
-                        ? new Date(property.createdAt).toLocaleDateString("fa-IR")
-                        : property.createdAt)
-                    : "به‌روزرسانی امروز"}
+                <span className="inline-flex items-center gap-1 text-slate-400 whitespace-nowrap">
+                  <Clock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  <span>{formatRelativePostedTime(property.createdAt)}</span>
                 </span>
 
                 {property.lastAlgorithmicBump && (
@@ -1124,14 +1111,6 @@ export default function PropertyDetailPage() {
                   </div>
                 </div>
 
-                {/* Rating & Performance Pill */}
-                <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs">
-                  <span className="text-slate-400">امتیاز رضایت مشتریان:</span>
-                  <span className="font-bold text-amber-400 flex items-center gap-1">
-                    ★ {property.agentRating || 4.9} ({property.agentDealsCount || 0} معامله موفق)
-                  </span>
-                </div>
-
                 {/* Contact Schedule & Auth-Gated Call + Chat Controls */}
                 {(() => {
                   const isAuthenticated = Boolean(baseUser && currentRole !== "guest");
@@ -1480,6 +1459,24 @@ export default function PropertyDetailPage() {
           </div>
         </div>
       )}
+      <PropertyShareModal
+        property={
+          shareModalOpen && property
+            ? {
+                id: property.id,
+                title: property.title,
+                district: property.district,
+                priceLabel:
+                  property.type === "rent"
+                    ? `رهن: ${property.deposit || "توافقی"} / اجاره: ${property.rent || "توافقی"}`
+                    : property.totalPrice
+                    ? `${formatPersianNumber(property.totalPrice)} تومان`
+                    : "توافقی"
+              }
+            : null
+        }
+        onClose={() => setShareModalOpen(false)}
+      />
     </div>
   );
 }

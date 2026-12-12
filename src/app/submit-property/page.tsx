@@ -71,7 +71,15 @@ export default function SubmitPropertyPage() {
               <span className="text-slate-400">کاربر:</span>
               <span className="font-bold text-white">{baseUser?.fullName}</span>
               <span className="px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-300 font-bold text-[11px]">
-                {currentRole === "seller" ? "مالک/سازنده" : currentRole === "agent" ? "مشاور" : currentRole === "agency" ? "آژانس" : "متقاضی"}
+                {currentRole === "seller"
+                  ? "مالک شخصی"
+                  : currentRole === "developer"
+                  ? "سازنده و انبوه‌ساز"
+                  : currentRole === "agent"
+                  ? "مشاور"
+                  : currentRole === "agency"
+                  ? "آژانس"
+                  : "متقاضی"}
               </span>
             </div>
           )}

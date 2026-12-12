@@ -7,6 +7,9 @@ import { useSearchParams } from "next/navigation";
 import Tehran3DMap from "@/components/Tehran3DMap";
 import BuildingInspectorDrawer from "@/components/BuildingInspectorDrawer";
 import BuildingManagementModal from "@/components/BuildingManagementModal";
+import CityLocationModal from "@/components/CityLocationModal";
+import { useUser } from "@/context/UserContext";
+import { getCityCenter } from "@/data/iranLocations";
 import {
   TehranBuilding,
   BuildingFloor,
@@ -41,7 +44,9 @@ import {
 
 function MapPageContent() {
   const searchParams = useSearchParams();
-  const [buildingsList, setBuildingsList] = useState<TehranBuilding[]>(TEHRAN_BUILDINGS);
+  const { activeProvince, activeCity } = useUser();
+  const [cityModalOpen, setCityModalOpen] = useState<boolean>(false);
+  const [buildingsList, setBuildingsList] = useState<TehranBuilding[]>([]);
   const [selectedBuilding, setSelectedBuilding] = useState<TehranBuilding | null>(null);
   const [activeDistrictId, setActiveDistrictId] = useState<string>("saadat-abad");
   const [districtDropdownOpen, setDistrictDropdownOpen] = useState<boolean>(false);
@@ -56,26 +61,96 @@ function MapPageContent() {
   const [editingUnit, setEditingUnit] = useState<BuildingUnit | null>(null);
   const [editingFloor, setEditingFloor] = useState<BuildingFloor | null>(null);
 
-  // Parse query params for initial building or property focus
+  // Load real database properties onto the 2D map scoped to activeProvince & activeCity
   useEffect(() => {
-    const buildingIdParam = searchParams.get("buildingId");
-    const propertyIdParam = searchParams.get("propertyId");
+    let mounted = true;
+    const params = new URLSearchParams();
+    if (activeProvince) params.set("province", activeProvince);
+    if (activeCity) params.set("city", activeCity);
+    fetch(`/api/properties?${params.toString()}`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (!mounted || !data?.success || !Array.isArray(data.properties)) return;
+        const mapped: TehranBuilding[] = data.properties
+          .filter(
+            (p: any) =>
+              p.locationVisibility !== "hidden" &&
+              p.coordinates &&
+              typeof p.coordinates.lat === "number" &&
+              typeof p.coordinates.lng === "number"
+          )
+          .map((p: any) => {
+            const unitStatus = p.type === "rent" ? "rent" : "sale";
+            const totalFloors = Math.max(1, Number(p.totalFloors) || 1);
+            const floorNum = Math.max(1, Number(p.floor) || 1);
+            return {
+              id: `prop-bldg-${p.id}`,
+              name: p.title,
+              district: p.district || activeCity || "تهران",
+              street: p.address || p.district || activeCity || "تهران",
+              plaque: `کد YK-${Number(p.id) + 1040}`,
+              fullAddress: p.address || p.district || activeCity || "تهران",
+              totalFloors,
+              unitsCount: Math.max(1, totalFloors * (Number(p.unitsPerFloor) || 1)),
+              age: Number(p.age) || 0,
+              architecturalStyle: "modern-glass" as const,
+              amenities: {
+                hasElevator: Boolean(p.hasElevator),
+                hasParking: Boolean(p.hasParking),
+                hasStorage: Boolean(p.hasStorage),
+                hasLobby: false,
+                hasLobbyMan: false,
+                hasRoofGarden: Boolean(p.hasRoofGarden),
+                hasPool: Boolean(p.hasPoolSaunaJacuzzi),
+                hasGym: false
+              },
+              coordinates: {
+                lat: p.coordinates.lat,
+                lng: p.coordinates.lng
+              },
+              worldPosition: { x: 0, z: 0 },
+              dimensions: { width: 14, depth: 14, height: totalFloors * 3.5 },
+              floors: [
+                {
+                  floorNumber: floorNum,
+                  floorLabel: `طبقه ${floorNum}`,
+                  units: [
+                    {
+                      id: `unit-prop-${p.id}`,
+                      unitNumber: p.propertyType || "واحد آگهی‌شده",
+                      floor: floorNum,
+                      meters: Number(p.meters) || 0,
+                      bedrooms: Number(p.bedrooms) || 0,
+                      status: unitStatus,
+                      propertyId: Number(p.id),
+                      deposit: Number(String(p.deposit || 0).replace(/[,_\s]/g, "")) || 0,
+                      rent: Number(String(p.rent || 0).replace(/[,_\s]/g, "")) || 0,
+                      totalPrice: Number(String(p.totalPrice || 0).replace(/[,_\s]/g, "")) || 0,
+                      hasVirtualTour: Boolean(p.hasVirtualTour)
+                    }
+                  ]
+                }
+              ]
+            };
+          });
+        setBuildingsList(mapped);
 
-    if (propertyIdParam) {
-      const bldg = getBuildingByPropertyId(Number(propertyIdParam));
-      if (bldg) {
-        setSelectedBuilding(bldg);
-        return;
-      }
-    }
+        const propertyIdParam = searchParams.get("propertyId");
+        const buildingIdParam = searchParams.get("buildingId");
+        if (propertyIdParam) {
+          const match = mapped.find((b) => b.id === `prop-bldg-${Number(propertyIdParam)}`);
+          if (match) setSelectedBuilding(match);
+        } else if (buildingIdParam) {
+          const match = mapped.find((b) => b.id === buildingIdParam);
+          if (match) setSelectedBuilding(match);
+        }
+      })
+      .catch(() => {});
 
-    if (buildingIdParam) {
-      const bldg = getBuildingById(buildingIdParam);
-      if (bldg) {
-        setSelectedBuilding(bldg);
-      }
-    }
-  }, [searchParams]);
+    return () => {
+      mounted = false;
+    };
+  }, [searchParams, activeProvince, activeCity]);
 
   // Search filtered buildings
   const searchResults =
@@ -150,7 +225,19 @@ function MapPageContent() {
               </span>
             </Link>
 
-            {/* Compact District Selector Dropdown */}
+            {/* Nationwide Active City Switcher Button */}
+            <button
+              type="button"
+              onClick={() => setCityModalOpen(true)}
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-2xl bg-slate-950/90 hover:bg-slate-900 border border-amber-500/40 text-amber-300 hover:text-amber-200 transition-all backdrop-blur-md shadow-xl text-xs font-bold cursor-pointer"
+              title="تغییر استان و شهر نقشه"
+            >
+              <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span className="max-w-[90px] sm:max-w-none truncate">{activeCity}</span>
+            </button>
+
+            {/* Compact District Selector Dropdown (Tehran quick districts) */}
+            {activeCity === "تهران" && (
             <div className="relative">
               <button
                 onClick={() => setDistrictDropdownOpen((prev) => !prev)}
@@ -200,6 +287,7 @@ function MapPageContent() {
                 </>
               )}
             </div>
+            )}
           </div>
 
           {/* Left Section: Role Switcher & Search */}
@@ -312,7 +400,8 @@ function MapPageContent() {
         <Tehran3DMap
           onSelectBuilding={handleSelectBuildingFromMap}
           selectedBuildingId={selectedBuilding?.id}
-          activeDistrictId={activeDistrictId}
+          activeDistrictId={activeCity === "تهران" ? activeDistrictId : undefined}
+          centerCoords={getCityCenter(activeProvince, activeCity)}
           buildings={buildingsList}
           userRole={userRole}
         />
@@ -346,6 +435,11 @@ function MapPageContent() {
           onSaveBuilding={handleSaveBuildingUpdates}
         />
       )}
+      <CityLocationModal
+        isOpen={cityModalOpen}
+        onClose={() => setCityModalOpen(false)}
+        onChanged={() => setSelectedBuilding(null)}
+      />
     </div>
   );
 }

@@ -11,7 +11,7 @@ function AuthPageWrapper() {
   const next = searchParams.get("next") || "/";
   const notice = searchParams.get("notice") || undefined;
   const roleParam = searchParams.get("role") as UserRole | null;
-  const initialRole = (roleParam && ["buyer", "seller", "agent", "agency"].includes(roleParam)) ? roleParam : undefined;
+  const initialRole = (roleParam && ["buyer", "seller", "developer", "agent", "agency"].includes(roleParam)) ? roleParam : undefined;
 
   return <AuthPageContent defaultMode={mode} nextUrl={next} notice={notice} initialRole={initialRole} />;
 }

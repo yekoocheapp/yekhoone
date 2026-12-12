@@ -15,7 +15,8 @@ const hasLatestModels = Boolean(
   "notification" in existingPrisma &&
   "propertyView" in existingPrisma &&
   "chatConversation" in existingPrisma &&
-  "chatMessage" in existingPrisma
+  "chatMessage" in existingPrisma &&
+  "developerProfile" in existingPrisma
 );
 
 export const prisma = hasLatestModels

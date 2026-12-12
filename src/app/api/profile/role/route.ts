@@ -35,7 +35,7 @@ export async function PUT(request: Request) {
     const body = await request.json();
     const { role, nationalCode, licenseCode, agencyName, notes } = body;
 
-    if (!role || !["buyer", "seller", "agent", "agency"].includes(role)) {
+    if (!role || !["buyer", "seller", "developer", "agent", "agency"].includes(role)) {
       return NextResponse.json({ error: "نقش نامعتبر است." }, { status: 400 });
     }
 
@@ -48,9 +48,9 @@ export async function PUT(request: Request) {
     }
 
     // Controlled Upgrade Gate:
-    // Regular users (buyer / seller) CANNOT freely self-promote to professional roles (agent / agency).
+    // Regular users (buyer / seller) CANNOT freely self-promote to professional/corporate roles (developer / agent / agency).
     // They must submit a verification request that awaits admin approval.
-    const isProfessionalRole = role === "agent" || role === "agency";
+    const isProfessionalRole = role === "developer" || role === "agent" || role === "agency";
     const requiresAdminApproval = isProfessionalRole && user.role !== "admin";
 
     if (requiresAdminApproval) {
@@ -66,9 +66,14 @@ export async function PUT(request: Request) {
         );
       }
 
-      if (role === "agency" && trimmedAgency.length < 2) {
+      if ((role === "agency" || role === "developer") && trimmedAgency.length < 2) {
         return NextResponse.json(
-          { error: "برای درخواست رسته آژانس املاک، وارد کردن نام دپارتمان یا دفتر املاک الزامی است." },
+          {
+            error:
+              role === "developer"
+                ? "برای درخواست رسته سازنده و انبوه‌ساز، وارد کردن نام شرکت یا گروه ساختمانی الزامی است."
+                : "برای درخواست رسته آژانس املاک، وارد کردن نام دپارتمان یا دفتر املاک الزامی است."
+          },
           { status: 400 }
         );
       }
@@ -112,7 +117,11 @@ export async function PUT(request: Request) {
         upgradeRequest,
         role: user.role,
         message: `درخواست ارتقای رسته به «${
-          role === "agent" ? "مشاور املاک" : "آژانس و دپارتمان املاک"
+          role === "agent"
+            ? "مشاور املاک"
+            : role === "developer"
+            ? "سازنده و انبوه‌ساز شرکتی"
+            : "آژانس و دپارتمان املاک"
         }» با موفقیت ثبت شد و پس از بررسی و تأیید مدیریت فعال خواهد شد.`
       });
     }

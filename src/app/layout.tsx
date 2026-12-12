@@ -9,11 +9,35 @@ const vazirmatn = Vazirmatn({
   display: "swap",
 });
 
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://yekhoone.ir";
+
 export const metadata: Metadata = {
-  title: "یه خونه | سامانه هوشمند املاک و نقشه تهران (YeKhoone)",
-  description: "سامانه هوشمند و یکپارچه معاملات مسکن تهران با نقشه هوشمند تهران، تور ویدیویی املاک و اتاق نشست آنلاین قرارداد.",
+  metadataBase: new URL(SITE_URL),
+  title: "یه خونه | سامانه هوشمند املاک و نقشه سراسر ایران (YeKhoone)",
+  description: "سامانه هوشمند و یکپارچه معاملات مسکن در ۳۱ استان و تمامی شهرها و شهرستان‌های ایران با نقشه هوشمند ۲ بعدی، تور مجازی املاک و اتاق نشست آنلاین قرارداد.",
   icons: {
     icon: "/logo.jpg",
+  },
+  openGraph: {
+    type: "website",
+    locale: "fa_IR",
+    siteName: "یه خونه",
+    title: "یه خونه | سامانه هوشمند املاک سراسر ایران",
+    description: "سامانه هوشمند معاملات مسکن در سراسر ایران با نقشه ۲ بعدی، تور مجازی ۳۶۰ درجه و عدالت شایسته‌محور.",
+    images: [
+      {
+        url: "/tehran-night-hero.jpg",
+        width: 1200,
+        height: 630,
+        alt: "یه خونه - سامانه هوشمند املاک سراسر ایران",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "یه خونه | سامانه هوشمند املاک سراسر ایران",
+    description: "سامانه هوشمند معاملات مسکن در سراسر ایران با نقشه ۲ بعدی، تور مجازی ۳۶۰ درجه و عدالت شایسته‌محور.",
+    images: ["/tehran-night-hero.jpg"],
   },
 };
 

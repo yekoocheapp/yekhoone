@@ -6,9 +6,15 @@ import Image from "next/image";
 import TehranDistrictSelect from "@/components/TehranDistrictSelect";
 import PropertyMediaUpload from "@/components/PropertyMediaUpload";
 import PersianPriceInput from "@/components/PersianPriceInput";
+import PropertyAddressMapSection from "@/components/PropertyAddressMapSection";
+import PropertySubmissionForm from "@/components/PropertySubmissionForm";
+import { TEHRAN_DISTRICT_CENTERS } from "@/components/LocationMapPicker";
 import BookmarkedPropertiesPanel from "@/components/profile/BookmarkedPropertiesPanel";
 import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
 import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
+import { UndoDeleteToast, type PendingUndoItem } from "@/components/UndoDeleteToast";
+import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
+import { formatRelativePostedTime } from "@/lib/relativeTime";
 import {
   Building2,
   Bookmark,
@@ -35,7 +41,8 @@ import {
   AlertTriangle,
   Clock,
   MapPin,
-  Settings
+  Settings,
+  Share2
 } from "lucide-react";
 import { formatPersianNumber } from "@/data/properties";
 
@@ -63,6 +70,7 @@ interface SellerProperty {
   title: string;
   address: string;
   district: string;
+  createdAt?: string;
   type?: string;
   propertyType?: string;
   meters: number;
@@ -196,9 +204,10 @@ export default function SellerDashboardView({
   const [filterDealType, setFilterDealType] = useState<string>("all");
 
   // Property Actions State
-  const [bumpingPropertyId, setBumpingPropertyId] = useState<number | null>(null);
   const [deletingPropertyId, setDeletingPropertyId] = useState<number | null>(null);
   const [confirmDeleteProperty, setConfirmDeleteProperty] = useState<SellerProperty | null>(null);
+  const [pendingUndoDelete, setPendingUndoDelete] = useState<PendingUndoItem | null>(null);
+  const [shareProperty, setShareProperty] = useState<ShareableProperty | null>(null);
 
   // Create & Edit Listing Modal State
   const [isCreateOrEditOpen, setIsCreateOrEditOpen] = useState(false);
@@ -210,6 +219,11 @@ export default function SellerDashboardView({
   const [formTitle, setFormTitle] = useState("");
   const [formDistrict, setFormDistrict] = useState("سعادت‌آباد");
   const [formAddress, setFormAddress] = useState("");
+  const [formLocationVisibility, setFormLocationVisibility] = useState<"hidden" | "approximate" | "exact">("hidden");
+  const [formCoords, setFormCoords] = useState<{ lat: number; lng: number }>(
+    TEHRAN_DISTRICT_CENTERS["سعادت‌آباد"] || { lat: 35.7825, lng: 51.375 }
+  );
+  const [formLocationRadiusMeters, setFormLocationRadiusMeters] = useState<number>(250);
   const [formMeters, setFormMeters] = useState("");
   const [formBedrooms, setFormBedrooms] = useState("2");
   const [formFloor, setFormFloor] = useState("1");
@@ -263,6 +277,9 @@ export default function SellerDashboardView({
     setFormTitle("");
     setFormDistrict("سعادت‌آباد");
     setFormAddress("");
+    setFormLocationVisibility("hidden");
+    setFormCoords(TEHRAN_DISTRICT_CENTERS["سعادت‌آباد"] || { lat: 35.7825, lng: 51.375 });
+    setFormLocationRadiusMeters(250);
     setFormMeters("");
     setFormBedrooms("2");
     setFormFloor("1");
@@ -303,6 +320,20 @@ export default function SellerDashboardView({
     setFormTitle(prop.title || "");
     setFormDistrict(prop.district || "سعادت‌آباد");
     setFormAddress(prop.address || "");
+    const propAny = prop as unknown as Record<string, unknown>;
+    const existingVis =
+      propAny.locationVisibility === "exact" || propAny.locationVisibility === "approximate"
+        ? (propAny.locationVisibility as "exact" | "approximate")
+        : "hidden";
+    setFormLocationVisibility(existingVis);
+    const existingLat = Number(propAny.lat);
+    const existingLng = Number(propAny.lng);
+    if (Number.isFinite(existingLat) && Number.isFinite(existingLng) && existingLat !== 0 && existingLng !== 0) {
+      setFormCoords({ lat: existingLat, lng: existingLng });
+    } else {
+      setFormCoords(TEHRAN_DISTRICT_CENTERS[prop.district || "سعادت‌آباد"] || { lat: 35.7825, lng: 51.375 });
+    }
+    setFormLocationRadiusMeters(Number(propAny.locationRadiusMeters) || 250);
     setFormMeters(prop.meters ? String(prop.meters) : "");
     setFormBedrooms(prop.bedrooms !== undefined ? String(prop.bedrooms) : "2");
     setFormFloor(prop.floor !== undefined ? String(prop.floor) : "1");
@@ -389,6 +420,11 @@ export default function SellerDashboardView({
       setFormSubmitting(false);
       return;
     }
+    if (!formAddress.trim() && formLocationVisibility === "hidden") {
+      setErrorMessage("لطفاً آدرس نوشتاری ملک را وارد کنید یا موقعیت (دقیق / محدوده تقریبی) را روی نقشه مشخص نمایید.");
+      setFormSubmitting(false);
+      return;
+    }
     if (isNaN(parsedMeters) || parsedMeters <= 0) {
       setErrorMessage("متراژ وارد شده باید یک عدد مثبت معتبر باشد.");
       setFormSubmitting(false);
@@ -415,10 +451,20 @@ export default function SellerDashboardView({
     const isBarter = formDealType === "barter";
     const isPartnership = formDealType === "partnership";
 
+    const resolvedAddress =
+      formAddress.trim() ||
+      (formLocationVisibility === "exact"
+        ? `تهران، ${trimmedDistrict}`
+        : `محدوده تقریبی ${trimmedDistrict} (شعاع ${formLocationRadiusMeters.toLocaleString("fa-IR")} متر)`);
+
     const payload: Record<string, unknown> = {
       title: trimmedTitle,
       district: trimmedDistrict,
-      address: formAddress.trim() || `تهران، ${trimmedDistrict}`,
+      address: resolvedAddress,
+      lat: formCoords.lat,
+      lng: formCoords.lng,
+      locationVisibility: formLocationVisibility,
+      locationRadiusMeters: formLocationRadiusMeters,
       type: formDealType,
       propertyType: formPropertyType,
       meters: parsedMeters,
@@ -632,53 +678,44 @@ export default function SellerDashboardView({
     setTimeout(() => setActionToast(null), 5000);
   };
 
-  // Bump Property Action
-  const handleBumpProperty = async (propId: number, propTitle: string) => {
-    setBumpingPropertyId(propId);
+  // Delete Property Action with 5-second Undo countdown
+  const handleDeleteProperty = (propId: number) => {
+    const target = ownedProperties.find((p) => p.id === propId);
+    if (!target) return;
     setErrorMessage(null);
-    try {
-      const res = await fetch("/api/properties/bump", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ propertyId: propId })
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "خطا در نردبان فایل");
-      setActionToast(`ملک «${propTitle}» با موفقیت نردبان شد و در صدر فایل‌های سامانه قرار گرفت.`);
-      setOwnedProperties(prev =>
-        prev.map(p =>
-          p.id === propId
-            ? { ...p, lastAlgorithmicBump: "لحظاتی پیش", nextAlgorithmicBump: "۶ ساعت دیگر" }
-            : p
-        )
-      );
-    } catch (err: unknown) {
-      setErrorMessage(err instanceof Error ? err.message : "خطا در نردبان ملک");
-    } finally {
-      setBumpingPropertyId(null);
-      setTimeout(() => setActionToast(null), 5000);
-    }
-  };
+    setConfirmDeleteProperty(null);
+    setOwnedProperties((prev) => prev.filter((p) => p.id !== propId));
 
-  // Delete Property Action
-  const handleDeleteProperty = async (propId: number) => {
-    setDeletingPropertyId(propId);
-    setErrorMessage(null);
-    try {
-      const res = await fetch(`/api/properties/${propId}`, {
-        method: "DELETE"
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "خطا در حذف فایل ملکی");
-      setOwnedProperties(prev => prev.filter(p => p.id !== propId));
-      setConfirmDeleteProperty(null);
-      setActionToast("فایل ملکی با موفقیت از پایگاه‌داده سامانه حذف گردید.");
-    } catch (err: unknown) {
-      setErrorMessage(err instanceof Error ? err.message : "خطا در حذف ملک");
-    } finally {
-      setDeletingPropertyId(null);
-      setTimeout(() => setActionToast(null), 5000);
-    }
+    setPendingUndoDelete({
+      id: `seller-prop-${propId}-${Date.now()}`,
+      label: `حذف فایل «${target.title}»`,
+      sublabel: "تا ۵ ثانیه فرصت بازگشت دارید...",
+      durationMs: 5000,
+      onUndo: () => {
+        setOwnedProperties((prev) =>
+          prev.some((p) => p.id === target.id) ? prev : [target, ...prev]
+        );
+        setActionToast("حذف فایل ملکی لغو شد و به فهرست بازگشت.");
+        setTimeout(() => setActionToast(null), 3500);
+      },
+      onCommit: async () => {
+        setDeletingPropertyId(propId);
+        try {
+          const res = await fetch(`/api/properties/${propId}`, { method: "DELETE" });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "خطا در حذف فایل ملکی");
+          setActionToast("فایل ملکی با موفقیت از پایگاه‌داده سامانه حذف گردید.");
+        } catch (err: unknown) {
+          setOwnedProperties((prev) =>
+            prev.some((p) => p.id === target.id) ? prev : [target, ...prev]
+          );
+          setErrorMessage(err instanceof Error ? err.message : "خطا در حذف ملک");
+        } finally {
+          setDeletingPropertyId(null);
+          setTimeout(() => setActionToast(null), 5000);
+        }
+      }
+    });
   };
 
   // Authentic Metrics Calculation (Zero fabricated multipliers)
@@ -735,13 +772,13 @@ export default function SellerDashboardView({
       {saveSuccess && (
         <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/40 text-emerald-300 flex items-center gap-3 text-xs sm:text-sm animate-in fade-in">
           <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-          <span>مشخصات مالک و سازنده با موفقیت ذخیره شد.</span>
+          <span>مشخصات مالک شخصی با موفقیت ذخیره شد.</span>
         </div>
       )}
 
       {/* Tab Navigation (matching Buyer & Agent profile layout) */}
       {!standaloneMode && (
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 border-b border-slate-800/80 scrollbar-none">
+        <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-slate-800/80">
           <button
             type="button"
             onClick={() => setActiveTab("properties")}
@@ -832,56 +869,6 @@ export default function SellerDashboardView({
       {/* TAB 1: Overview & Owned Properties */}
       {activeTab === "properties" && (
         <div className="space-y-6 animate-fadeIn">
-          {/* Sub-Persona Selector Banner (مالک شخصی vs سازنده و شرکت ساختمانی) */}
-          <div className="p-4 rounded-3xl bg-slate-900/80 border border-emerald-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-emerald-500 text-slate-950 font-bold flex items-center justify-center shrink-0 shadow-md shadow-emerald-500/20">
-                {sellerType === "builder" ? <Hammer className="w-5 h-5" /> : <Home className="w-5 h-5" />}
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-black text-white">
-                    {sellerType === "builder" ? "میز کار سازنده و شرکت ساختمانی" : "میز کار مالک شخصی و موجر مسکن"}
-                  </h3>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">
-                    {sellerType === "builder" ? "پروژه‌ها و مشارکت" : "فروش و رهن شخصی"}
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-400 mt-0.5">
-                  {sellerType === "builder"
-                    ? "مدیریت واحدهای نوساز، پیش‌فروش، شروط مشارکت در ساخت و ویترین رزومه سازنده."
-                    : "مدیریت فایل ملکی شخصی، بررسی پیشنهادات معاوضه تهاتر و هماهنگی جلسات نشست رسمی."}
-                </p>
-              </div>
-            </div>
-
-            {/* Persona Switch Pills */}
-            <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-slate-950 border border-slate-800 shrink-0">
-              <button
-                type="button"
-                onClick={() => handleSaveProfile("owner")}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                  sellerType === "owner"
-                    ? "bg-emerald-500 text-slate-950 font-black shadow-sm"
-                    : "text-slate-400 hover:text-white"
-                }`}
-              >
-                مالک شخصی مسکن
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSaveProfile("builder")}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                  sellerType === "builder"
-                    ? "bg-emerald-500 text-slate-950 font-black shadow-sm"
-                    : "text-slate-400 hover:text-white"
-                }`}
-              >
-                سازنده و انبوه‌ساز
-              </button>
-            </div>
-          </div>
-
           {/* KPI Counters Grid (matching Buyer & Agent 4-card layout) */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
             {/* KPI 1: Inbound Proposals */}
@@ -979,7 +966,7 @@ export default function SellerDashboardView({
                 <span>املاک و فایل‌های فعال شما</span>
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                مدیریت جامع فایل‌های ثبت‌شده، نردبان لحظه‌ای و کنترل قیمت‌گذاری در بازار مسکن تهران.
+                مدیریت جامع فایل‌های ثبت‌شده و کنترل قیمت‌گذاری در بازار مسکن تهران.
               </p>
             </div>
 
@@ -1123,8 +1110,6 @@ export default function SellerDashboardView({
                   }
                 }
 
-                const isBumping = bumpingPropertyId === prop.id;
-
                 return (
                   <div
                     key={prop.id}
@@ -1198,11 +1183,11 @@ export default function SellerDashboardView({
                         </span>
                       </div>
 
-                      {/* Bump Information */}
+                      {/* Listing Metadata */}
                       <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1">
                         <span className="flex items-center gap-1">
                           <Clock className="w-3 h-3 text-slate-400" />
-                          <span>آخرین نردبان: {prop.lastAlgorithmicBump || "لحظاتی پیش"}</span>
+                          <span>{formatRelativePostedTime(prop.createdAt)}</span>
                         </span>
                         <span>شناسه: #{prop.id}</span>
                       </div>
@@ -1217,16 +1202,24 @@ export default function SellerDashboardView({
                             <ExternalLink className="w-3.5 h-3.5" />
                             <span>مشاهده در سایت</span>
                           </Link>
-
                           <button
                             type="button"
-                            disabled={isBumping}
-                            onClick={() => handleBumpProperty(prop.id, prop.title)}
-                            className="flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 text-xs font-bold transition-all disabled:opacity-50"
-                            title="نردبان فایل در صدر نتایج"
+                            onClick={() =>
+                              setShareProperty({
+                                id: prop.id,
+                                title: prop.title,
+                                district: prop.district,
+                                priceLabel:
+                                  prop.type === "rent"
+                                    ? `رهن: ${prop.deposit || "توافقی"} / اجاره: ${prop.rent || "توافقی"}`
+                                    : prop.totalPrice || "توافقی"
+                              })
+                            }
+                            className="px-3 py-2 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/30 text-xs font-bold flex items-center justify-center gap-1 transition-all cursor-pointer"
+                            title="اشتراک‌گذاری آگهی"
                           >
-                            <ArrowUpCircle className={`w-3.5 h-3.5 ${isBumping ? "animate-spin" : ""}`} />
-                            <span>{isBumping ? "..." : "نردبان"}</span>
+                            <Share2 className="w-3.5 h-3.5" />
+                            <span>اشتراک</span>
                           </button>
                         </div>
 
@@ -1308,12 +1301,12 @@ export default function SellerDashboardView({
             </div>
           )}
 
-          {/* Create & Edit Listing Modal */}
+          {/* Create & Edit Listing Modal — Unified 100% with Full-Page PropertySubmissionForm */}
           {isCreateOrEditOpen && (
             <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-hidden">
-              <div className="w-full max-w-4xl rounded-3xl bg-slate-900 border border-emerald-500/40 p-6 sm:p-8 shadow-2xl animate-in zoom-in-95 max-h-[92vh] flex flex-col justify-between">
+              <div className="w-full max-w-4xl rounded-3xl bg-slate-950 border border-emerald-500/40 p-5 sm:p-7 shadow-2xl animate-in zoom-in-95 max-h-[92vh] flex flex-col">
                 {/* Modal Header */}
-                <div className="flex items-center justify-between pb-4 border-b border-slate-800">
+                <div className="flex items-center justify-between pb-4 border-b border-slate-800 shrink-0">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-2xl bg-gradient-to-l from-emerald-500 to-teal-600 text-slate-950 flex items-center justify-center font-bold shadow-md shadow-emerald-500/20">
                       {editingProperty ? <Edit3 className="w-5 h-5" /> : <Plus className="w-5 h-5" />}
@@ -1323,7 +1316,7 @@ export default function SellerDashboardView({
                         {editingProperty ? `ویرایش مشخصات فایل ملکی: ${editingProperty.title}` : "ثبت فایل ملکی جدید در سامانه یه خونه"}
                       </h3>
                       <p className="text-[11px] text-slate-400 mt-0.5">
-                        فایل‌های ثبت‌شده مستقیماً در پایگاه‌داده مرکزی یه خونه همگام و منتشر می‌گردند.
+                        تمامی مشخصات فنی، امکانات سازه، نقشه و ساعات پاسخگویی دقیقاً منطبق با صفحه کامل آگهی ثبت می‌شوند.
                       </p>
                     </div>
                   </div>
@@ -1339,495 +1332,35 @@ export default function SellerDashboardView({
                   </button>
                 </div>
 
-                {/* اسکرول‌بار در سمت راست با حفظ چینش کاملاً راست‌به‌چپ (RTL) فرم */}
-                <div className="flex-1 overflow-y-auto [direction:ltr] scrollbar-thin scrollbar-thumb-slate-700 pr-1 pl-1">
-                  <form id="property-form" onSubmit={handleSaveProperty} className="px-4 sm:px-6 py-4 space-y-6 [direction:rtl]">
-                  {errorMessage && (
-                    <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/40 text-rose-300 flex items-center justify-between text-xs animate-in fade-in">
-                      <div className="flex items-center gap-2">
-                        <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
-                        <span>{errorMessage}</span>
-                      </div>
-                      <button type="button" onClick={() => setErrorMessage(null)} className="text-rose-400 hover:text-white">
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  )}
-                  {/* ۱. نوع معامله و دسته‌بندی ملک */}
-                  <div className="space-y-3">
-                    <label className="block text-xs font-bold text-white">۱. نوع معامله و واگذاری</label>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setFormDealType("sale")}
-                        className={`py-2 px-3 rounded-xl text-xs font-bold transition-all border ${
-                          formDealType === "sale"
-                            ? "bg-emerald-500 text-slate-950 border-emerald-400 font-black shadow-md shadow-emerald-500/20"
-                            : "bg-slate-950 text-slate-400 border-slate-800 hover:border-slate-700"
-                        }`}
-                      >
-                        فروش نقدی
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setFormDealType("rent")}
-                        className={`py-2 px-3 rounded-xl text-xs font-bold transition-all border ${
-                          formDealType === "rent"
-                            ? "bg-blue-500 text-slate-950 border-blue-400 font-black shadow-md shadow-blue-500/20"
-                            : "bg-slate-950 text-slate-400 border-slate-800 hover:border-slate-700"
-                        }`}
-                      >
-                        رهن و اجاره
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setFormDealType("barter")}
-                        className={`py-2 px-3 rounded-xl text-xs font-bold transition-all border ${
-                          formDealType === "barter"
-                            ? "bg-amber-500 text-slate-950 border-amber-400 font-black shadow-md shadow-amber-500/20"
-                            : "bg-slate-950 text-slate-400 border-slate-800 hover:border-slate-700"
-                        }`}
-                      >
-                        تهاتر و معاوضه
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setFormDealType("partnership")}
-                        className={`py-2 px-3 rounded-xl text-xs font-bold transition-all border ${
-                          formDealType === "partnership"
-                            ? "bg-purple-500 text-white border-purple-400 font-black shadow-md shadow-purple-500/20"
-                            : "bg-slate-950 text-slate-400 border-slate-800 hover:border-slate-700"
-                        }`}
-                      >
-                        مشارکت در ساخت
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* دسته‌بندی نوع کاربری و موقعیت مکانی */}
-                  <div className="space-y-4">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-1.5">دسته‌بندی نوع ملک</label>
-                      <select
-                        value={formPropertyType}
-                        onChange={e => setFormPropertyType(e.target.value)}
-                        className="w-full px-4 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-sm font-bold text-white focus:outline-none focus:border-emerald-500"
-                      >
-                        {PROPERTY_TYPE_OPTIONS.map(pt => (
-                          <option key={pt} value={pt}>
-                            {pt}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    {/* منطقه و محله در ۲ باکس عریض و بزرگ */}
-                    <TehranDistrictSelect
-                      value={formDistrict}
-                      onChange={dist => setFormDistrict(dist)}
-                    />
-                  </div>
-
-                  {/* ۲. اطلاعات محوری و نشانی */}
-                  <div className="space-y-4 pt-2 border-t border-slate-800">
-                    <label className="block text-xs font-bold text-white">۲. مشخصات هویتی و نشانی ملک</label>
-                    <div>
-                      <label className="block text-[11px] text-slate-400 mb-1">عنوان جذاب و رسمی آگهی</label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="مثال: آپارتمان ۱۶۵ متری سوپرلوکس، ویو ابدی، طبقه ۶ علامه شمالی"
-                        value={formTitle}
-                        onChange={e => setFormTitle(e.target.value)}
-                        onInvalid={(e) => {
-                          e.preventDefault();
-                          e.currentTarget.setCustomValidity("تکمیل این فیلد الزامی است");
-                        }}
-                        onInput={(e) => e.currentTarget.setCustomValidity("")}
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-emerald-500"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] text-slate-400 mb-1">آدرس و موقعیت مکانی ملک</label>
-                      <input
-                        type="text"
-                        placeholder="مثال: سعادت‌آباد، خیابان علامه شمالی، بین کوچه ۱۸ و ۲۰"
-                        value={formAddress}
-                        onChange={e => setFormAddress(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-emerald-500"
-                      />
-                    </div>
-                  </div>
-
-                  {/* ۳. متراژ و مشخصات فنی */}
-                  <div className="space-y-3 pt-2 border-t border-slate-800">
-                    <label className="block text-xs font-bold text-white">۳. ابعاد و مشخصات ساختمانی</label>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                      <div>
-                        <label className="block text-[11px] text-slate-400 mb-1">متراژ مفید (متر مربع)</label>
-                        <input
-                          type="number"
-                          required
-                          min={1}
-                          placeholder="۱۲۰"
-                          value={formMeters}
-                          onChange={e => setFormMeters(e.target.value)}
-                          onInvalid={(e) => {
-                            e.preventDefault();
-                            if (e.currentTarget.validity.valueMissing) {
-                              e.currentTarget.setCustomValidity("تکمیل این فیلد الزامی است");
-                            } else if (e.currentTarget.validity.rangeUnderflow) {
-                              e.currentTarget.setCustomValidity("متراژ باید حداقل ۱ متر باشد");
-                            }
-                          }}
-                          onInput={(e) => e.currentTarget.setCustomValidity("")}
-                          className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white font-mono focus:outline-none focus:border-emerald-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] text-slate-400 mb-1">تعداد اتاق خواب</label>
-                        <select
-                          value={formBedrooms}
-                          onChange={e => setFormBedrooms(e.target.value)}
-                          className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-emerald-500"
-                        >
-                          <option value="0">بدون خواب / فلت</option>
-                          <option value="1">۱ خواب</option>
-                          <option value="2">۲ خواب</option>
-                          <option value="3">۳ خواب</option>
-                          <option value="4">۴ خواب</option>
-                          <option value="5">۵ خواب یا بیشتر</option>
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] text-slate-400 mb-1">طبقه واحد</label>
-                        <input
-                          type="number"
-                          placeholder="۳"
-                          value={formFloor}
-                          onChange={e => setFormFloor(e.target.value)}
-                          className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white font-mono focus:outline-none focus:border-emerald-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] text-slate-400 mb-1">تعداد کل طبقات</label>
-                        <input
-                          type="number"
-                          placeholder="۶"
-                          value={formTotalFloors}
-                          onChange={e => setFormTotalFloors(e.target.value)}
-                          className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white font-mono focus:outline-none focus:border-emerald-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* ۴. قیمت‌گذاری دوطرفه هوشمند (عددی + حروفی) */}
-                  <div className="space-y-3 pt-2 border-t border-slate-800">
-                    <label className="block text-xs font-bold text-white">۴. شرایط مالی و قیمت‌گذاری</label>
-                    {formDealType === "rent" ? (
-                      <div className="space-y-3">
-                        <PersianPriceInput
-                          label="مبلغ رهن / ودیعه"
-                          subLabel="قرض‌الحسنه"
-                          required
-                          placeholder="مثال: ۸۰۰,۰۰۰,۰۰۰"
-                          wordsPlaceholder="مثال: هشتصد میلیون تومان یا توافقی"
-                          value={formDeposit}
-                          onChange={(numericVal) => {
-                            setFormDeposit(numericVal);
-                            if (formPriceError) setFormPriceError(null);
-                          }}
-                          error={formPriceError}
-                        />
-                        <PersianPriceInput
-                          label="اجاره ماهیانه"
-                          required
-                          placeholder="مثال: ۲۵,۰۰۰,۰۰۰"
-                          wordsPlaceholder="مثال: بیست و پنج میلیون تومان یا توافقی"
-                          value={formRent}
-                          onChange={(numericVal) => {
-                            setFormRent(numericVal);
-                            if (formPriceError) setFormPriceError(null);
-                          }}
-                          error={formPriceError}
-                        />
-                      </div>
-                    ) : (
-                      <PersianPriceInput
-                        label="قیمت کل اعلامی"
-                        required
-                        placeholder="مثال: ۱۸,۵۰۰,۰۰۰,۰۰۰"
-                        wordsPlaceholder="مثال: هجده میلیارد و پانصد میلیون تومان یا توافقی"
-                        value={formTotalPrice}
-                        onChange={(numericVal) => {
-                          setFormTotalPrice(numericVal);
-                          if (formPriceError) setFormPriceError(null);
-                        }}
-                        error={formPriceError}
-                      />
-                    )}
-                  </div>
-
-                  {/* ۵. امکانات و مشاعات سندی */}
-                  <div className="space-y-3 pt-2 border-t border-slate-800">
-                    <label className="block text-xs font-bold text-white">۵. مشاعات و امکانات سندی</label>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                      <label className="flex items-center gap-2 p-3 rounded-xl bg-slate-950 border border-slate-800 cursor-pointer hover:border-emerald-500/50">
-                        <input
-                          type="checkbox"
-                          checked={formHasElevator}
-                          onChange={e => setFormHasElevator(e.target.checked)}
-                          className="w-4 h-4 rounded text-emerald-500 focus:ring-emerald-400 bg-slate-900 border-slate-700"
-                        />
-                        <span className="text-xs text-slate-300">آسانسور سندی</span>
-                      </label>
-
-                      <label className="flex items-center gap-2 p-3 rounded-xl bg-slate-950 border border-slate-800 cursor-pointer hover:border-emerald-500/50">
-                        <input
-                          type="checkbox"
-                          checked={formHasParking}
-                          onChange={e => setFormHasParking(e.target.checked)}
-                          className="w-4 h-4 rounded text-emerald-500 focus:ring-emerald-400 bg-slate-900 border-slate-700"
-                        />
-                        <span className="text-xs text-slate-300">پارکینگ سندی</span>
-                      </label>
-
-                      <label className="flex items-center gap-2 p-3 rounded-xl bg-slate-950 border border-slate-800 cursor-pointer hover:border-emerald-500/50">
-                        <input
-                          type="checkbox"
-                          checked={formHasStorage}
-                          onChange={e => setFormHasStorage(e.target.checked)}
-                          className="w-4 h-4 rounded text-emerald-500 focus:ring-emerald-400 bg-slate-900 border-slate-700"
-                        />
-                        <span className="text-xs text-slate-300">انباری اختصاصی</span>
-                      </label>
-
-                      <label className="flex items-center gap-2 p-3 rounded-xl bg-slate-950 border border-slate-800 cursor-pointer hover:border-emerald-500/50">
-                        <input
-                          type="checkbox"
-                          checked={formHasBalcony}
-                          onChange={e => setFormHasBalcony(e.target.checked)}
-                          className="w-4 h-4 rounded text-emerald-500 focus:ring-emerald-400 bg-slate-900 border-slate-700"
-                        />
-                        <span className="text-xs text-slate-300">بالکن / تراس</span>
-                      </label>
-                    </div>
-                  </div>
-
-                  {/* ۶. شرایط اختصاصی تهاتر */}
-                  {formDealType === "barter" && (
-                    <div className="space-y-4 p-4 rounded-2xl bg-amber-500/5 border border-amber-500/30">
-                      <div className="flex items-center gap-2 text-amber-400 font-bold text-xs">
-                        <Sparkles className="w-4 h-4" />
-                        <span>۶. شروط معاوضه و دارایی‌های مدنظر جهت تهاتر</span>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div>
-                          <label className="block text-[11px] text-slate-400 mb-1">نوع دارایی مدنظر جهت معاوضه</label>
-                          <select
-                            value={formBarterTargetAsset}
-                            onChange={e => setFormBarterTargetAsset(e.target.value)}
-                            className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"
-                          >
-                            <option value="apartment">آپارتمان مسکونی کوچک‌تر یا بزرگ‌تر</option>
-                            <option value="villa">باغ و ویلا در حومه تهران / شمال</option>
-                            <option value="land">زمین یا ملک کلنگی</option>
-                            <option value="car">خودروی وارداتی / نقد</option>
-                            <option value="any">هر نوع دارایی ارزنده معتبر</option>
-                          </select>
-                        </div>
-
-                        <div>
-                          <label className="block text-[11px] text-slate-400 mb-1">عنوان خلاصه شرایط تهاتر</label>
-                          <input
-                            type="text"
-                            placeholder="مثال: تهاتر با ۲ واحد آپارتمان نوساز در منطقه ۵"
-                            value={formBarterTargetLabel}
-                            onChange={e => setFormBarterTargetLabel(e.target.value)}
-                            className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-[11px] text-slate-400 mb-1">سرانه و مابه‌التفاوت نقد (تومان)</label>
-                          <input
-                            type="text"
-                            placeholder="مثال: ۲ تا ۳ میلیارد تومان سرانه نقد"
-                            value={formBarterCashDelta}
-                            onChange={e => setFormBarterCashDelta(e.target.value)}
-                            className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"
-                          />
-                        </div>
-
-                        <div className="flex items-center gap-2 pt-6">
-                          <input
-                            type="checkbox"
-                            id="directSwap"
-                            checked={formBarterDirectSwap}
-                            onChange={e => setFormBarterDirectSwap(e.target.checked)}
-                            className="w-4 h-4 rounded text-amber-500 focus:ring-amber-400 bg-slate-950 border-slate-700"
-                          />
-                          <label htmlFor="directSwap" className="text-xs text-slate-300 cursor-pointer">
-                            آمادگی معاوضه سر به سر (بدون سرانه نقدینگی)
-                          </label>
-                        </div>
-
-                        <div className="sm:col-span-2">
-                          <label className="block text-[11px] text-slate-400 mb-1">توضیحات تکمیلی شرایط تهاتر</label>
-                          <textarea
-                            rows={2}
-                            placeholder="توضیحات و ترجیحات خود را در خصوص موقعیت، سن بنا و ارزش ملک مورد نظر بنویسید..."
-                            value={formBarterNotes}
-                            onChange={e => setFormBarterNotes(e.target.value)}
-                            className="w-full p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* ۷. شرایط مشارکت در ساخت */}
-                  {formDealType === "partnership" && (
-                    <div className="space-y-4 p-4 rounded-2xl bg-purple-500/5 border border-purple-500/30">
-                      <div className="flex items-center gap-2 text-purple-400 font-bold text-xs">
-                        <Hammer className="w-4 h-4" />
-                        <span>۷. شروط و توافقات مشارکت در ساخت</span>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div>
-                          <label className="block text-[11px] text-slate-400 mb-1">درصد سهم مالک (%)</label>
-                          <input
-                            type="number"
-                            min={1}
-                            max={99}
-                            value={formOwnerShare}
-                            onChange={e => setFormOwnerShare(e.target.value)}
-                            className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white font-mono focus:outline-none focus:border-purple-500"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-[11px] text-slate-400 mb-1">درصد سهم سازنده (%)</label>
-                          <input
-                            type="number"
-                            min={1}
-                            max={99}
-                            value={formBuilderShare}
-                            onChange={e => setFormBuilderShare(e.target.value)}
-                            className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white font-mono focus:outline-none focus:border-purple-500"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-[11px] text-slate-400 mb-1">مبلغ بلاعوض پیشنهادی (تومان)</label>
-                          <input
-                            type="text"
-                            placeholder="مثال: ۵,۰۰۰,۰۰۰,۰۰۰ یا طبق عرف منطقه"
-                            value={formBelaAvaz}
-                            onChange={e => setFormBelaAvaz(e.target.value)}
-                            className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-purple-500"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-[11px] text-slate-400 mb-1">مدت زمان قرارداد ساخت (ماه)</label>
-                          <input
-                            type="number"
-                            value={formProjectDuration}
-                            onChange={e => setFormProjectDuration(e.target.value)}
-                            className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white font-mono focus:outline-none focus:border-purple-500"
-                          />
-                        </div>
-
-                        <div className="sm:col-span-2">
-                          <label className="block text-[11px] text-slate-400 mb-1">وضعیت جواز و پروانه شهرداری</label>
-                          <input
-                            type="text"
-                            placeholder="مثال: دستور نقشه ۵ طبقه اخذ شده، آماده تخریب"
-                            value={formPermitStatus}
-                            onChange={e => setFormPermitStatus(e.target.value)}
-                            className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-purple-500"
-                          />
-                        </div>
-
-                        <div className="sm:col-span-2">
-                          <label className="block text-[11px] text-slate-400 mb-1">الزامات و رزومه مدنظر سازنده</label>
-                          <textarea
-                            rows={2}
-                            placeholder="الزامات متریال ساختمانی درجه یک، سابقه ساخت سازنده برند در منطقه..."
-                            value={formBuilderNotes}
-                            onChange={e => setFormBuilderNotes(e.target.value)}
-                            className="w-full p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-purple-500"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* ۸. رسانه‌ها: تصاویر اختصاصی با انتخاب کاور توسط کاربر، ویدیو و تور ۳۶۰ */}
-                  <PropertyMediaUpload
-                    images={formImages}
-                    onChangeImages={setFormImages}
-                    videoUrl={formVideoUrl}
-                    onChangeVideoUrl={setFormVideoUrl}
-                    hasVirtualTour={formHasVirtualTour}
-                    onChangeHasVirtualTour={setFormHasVirtualTour}
-                    virtualTourData={formVirtualTourData}
-                    onChangeVirtualTourData={setFormVirtualTourData}
-                  />
-
-                  {/* ۹. توضیحات کامل آگهی */}
-                  <div className="space-y-2 pt-2 border-t border-slate-800">
-                    <label className="block text-xs font-bold text-white">۹. توضیحات و شرایط تکمیلی فایل</label>
-                    <textarea
-                      rows={3}
-                      placeholder="توضیحات جامعی در خصوص نورگیر، مشاعات، سیستم سرمایش/گرمایش، شرایط بازدید و تخفیف پای معامله بنویسید..."
-                      value={formDescription}
-                      onChange={e => setFormDescription(e.target.value)}
-                      className="w-full p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white leading-relaxed focus:outline-none focus:border-emerald-500"
-                    />
-                  </div>
-                </form>
-              </div>
-
-                {/* Modal Footer (Sticky Actions) */}
-                <div className="flex items-center justify-between gap-3 pt-4 border-t border-slate-800 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
+                {/* Unified Full PropertySubmissionForm */}
+                <div className="flex-1 overflow-y-auto pt-4 pr-1 pl-1">
+                  <PropertySubmissionForm
+                    key={editingProperty ? `edit-${editingProperty.id}` : "create-new"}
+                    isModal={true}
+                    forcePostKind="property_listing"
+                    initialProperty={editingProperty as unknown as Record<string, unknown> | null}
+                    onCancel={() => {
                       setIsCreateOrEditOpen(false);
                       setEditingProperty(null);
                     }}
-                    className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 font-medium transition-all"
-                  >
-                    انصراف
-                  </button>
-
-                  <button
-                    type="submit"
-                    form="property-form"
-                    disabled={formSubmitting}
-                    className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-l from-emerald-500 to-teal-600 hover:from-emerald-400 text-slate-950 font-bold text-xs shadow-md shadow-emerald-500/20 transition-all disabled:opacity-50"
-                  >
-                    {formSubmitting ? (
-                      <>
-                        <RefreshCw className="w-4 h-4 animate-spin" />
-                        <span>در حال همگام‌سازی...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Save className="w-4 h-4" />
-                        <span>{editingProperty ? "ذخیره تغییرات فایل" : "ثبت و انتشار قطعی فایل"}</span>
-                      </>
-                    )}
-                  </button>
+                    onSuccess={(savedProp) => {
+                      const saved = savedProp as SellerProperty | undefined;
+                      if (saved) {
+                        if (editingProperty) {
+                          setOwnedProperties((prev) =>
+                            prev.map((p) => (p.id === editingProperty.id ? { ...p, ...saved } : p))
+                          );
+                          setActionToast(`مشخصات فایل ملکی «${saved.title || editingProperty.title}» با موفقیت به‌روزرسانی شد.`);
+                        } else {
+                          setOwnedProperties((prev) => [saved, ...prev]);
+                          setActionToast(`فایل ملکی جدید «${saved.title || "ملک جدید"}» با موفقیت در سامانه یه خونه ثبت شد.`);
+                        }
+                      }
+                      setIsCreateOrEditOpen(false);
+                      setEditingProperty(null);
+                      setTimeout(() => setActionToast(null), 5000);
+                    }}
+                  />
                 </div>
               </div>
             </div>
@@ -2249,52 +1782,8 @@ export default function SellerDashboardView({
                 <span>تنظیمات پروفایل و ترجیحات کاری مالک</span>
               </h3>
               <p className="text-xs text-slate-400 mt-1">
-                اطلاعات کاری، برند تجاری و شروط عمومی تهاتر که برای تمامی فایل‌های ملکی شما اعمال می‌گردد.
+                اطلاعات هویتی و شروط عمومی تهاتر که برای تمامی فایل‌های ملکی شما اعمال می‌گردد.
               </p>
-            </div>
-
-            {/* Sub-Persona Selector Inside Settings */}
-            <div className="space-y-2">
-              <label className="block text-[11px] text-slate-400 font-bold">نقش فعال در بازار مسکن</label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className={`p-3.5 rounded-2xl border cursor-pointer flex items-center gap-3 transition-all ${
-                  sellerType === "owner"
-                    ? "bg-emerald-500/10 border-emerald-500/50 text-white"
-                    : "bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700"
-                }`}>
-                  <input
-                    type="radio"
-                    name="sellerTypeSetting"
-                    value="owner"
-                    checked={sellerType === "owner"}
-                    onChange={() => setSellerType("owner")}
-                    className="w-4 h-4 text-emerald-500 focus:ring-emerald-400"
-                  />
-                  <div>
-                    <span className="text-xs font-bold block">مالک شخصی مسکن</span>
-                    <span className="text-[10px] text-slate-400">فروش و رهن ملک مسکونی شخصی یا تهاتر مستقیم</span>
-                  </div>
-                </label>
-
-                <label className={`p-3.5 rounded-2xl border cursor-pointer flex items-center gap-3 transition-all ${
-                  sellerType === "builder"
-                    ? "bg-emerald-500/10 border-emerald-500/50 text-white"
-                    : "bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700"
-                }`}>
-                  <input
-                    type="radio"
-                    name="sellerTypeSetting"
-                    value="builder"
-                    checked={sellerType === "builder"}
-                    onChange={() => setSellerType("builder")}
-                    className="w-4 h-4 text-emerald-500 focus:ring-emerald-400"
-                  />
-                  <div>
-                    <span className="text-xs font-bold block">سازنده و شرکت ساختمانی</span>
-                    <span className="text-[10px] text-slate-400">مشارکت در ساخت، پیش‌فروش و مدیریت پروژه‌های نوساز</span>
-                  </div>
-                </label>
-              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -2311,10 +1800,10 @@ export default function SellerDashboardView({
               </div>
 
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">نام شرکت، دفتر یا برند سازنده (اختیاری)</label>
+                <label className="block text-[11px] text-slate-400 mb-1">عنوان نمایشی یا یادداشت مالک (اختیاری)</label>
                 <input
                   type="text"
-                  placeholder="مثال: گروه ساختمانی حیدری یا دفتر مهندسی پارس"
+                  placeholder="مثال: مالک مستقیم بدون واسطه"
                   value={companyName}
                   onChange={e => setCompanyName(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs sm:text-sm font-bold focus:outline-none focus:border-emerald-500"
@@ -2364,6 +1853,16 @@ export default function SellerDashboardView({
           </div>
         </div>
       )}
+
+      <UndoDeleteToast
+        item={pendingUndoDelete}
+        onClear={() => setPendingUndoDelete(null)}
+      />
+
+      <PropertyShareModal
+        property={shareProperty}
+        onClose={() => setShareProperty(null)}
+      />
     </div>
   );
 }

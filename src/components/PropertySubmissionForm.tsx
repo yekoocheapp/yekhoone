@@ -2,10 +2,12 @@
 
 import React, { useState } from "react";
 import { useUser } from "@/context/UserContext";
-import TehranDistrictSelect from "@/components/TehranDistrictSelect";
+import IranLocationSelect from "@/components/IranLocationSelect";
 import PropertyMediaUpload from "@/components/PropertyMediaUpload";
 import PersianPriceInput from "@/components/PersianPriceInput";
-import LocationMapPicker, { TEHRAN_DISTRICT_CENTERS } from "@/components/LocationMapPicker";
+import { TEHRAN_DISTRICT_CENTERS } from "@/components/LocationMapPicker";
+import { getCityCenter } from "@/data/iranLocations";
+import PropertyAddressMapSection from "@/components/PropertyAddressMapSection";
 import { ContactPreference, HOUR_OPTIONS } from "@/lib/contactSchedule";
 import {
   PlusCircle,
@@ -38,15 +40,51 @@ interface PropertySubmissionFormProps {
   onCancel?: () => void;
   isModal?: boolean;
   forcePostKind?: "property_listing" | "buyer_request";
+  initialProperty?: Record<string, unknown> | null;
 }
 
 export default function PropertySubmissionForm({
   onSuccess,
   onCancel,
   isModal = false,
-  forcePostKind
+  forcePostKind,
+  initialProperty = null
 }: PropertySubmissionFormProps) {
-  const { currentRole, baseUser } = useUser();
+  const { currentRole, baseUser, activeProvince, activeCity } = useUser();
+
+  const isEditing = Boolean(initialProperty && initialProperty.id);
+  const initProp = (initialProperty || {}) as Record<string, any>;
+
+  const parseInitialImages = (): string[] => {
+    const raw = initProp.images;
+    if (!raw) return [];
+    if (Array.isArray(raw)) return raw.filter((x): x is string => typeof x === "string" && x.trim().length > 0 && x !== "/property-default-cover.svg");
+    if (typeof raw === "string") {
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed.filter((x): x is string => typeof x === "string" && x.trim().length > 0 && x !== "/property-default-cover.svg");
+      } catch {}
+    }
+    return [];
+  };
+
+  const initialDealType = (): "sale" | "rent" | "barter" | "partnership" => {
+    if (initProp.type === "rent") return "rent";
+    if (initProp.type === "barter" || initProp.isBarter) return "barter";
+    if (initProp.type === "partnership" || initProp.isPartnership) return "partnership";
+    return "sale";
+  };
+
+  const initialProvinceVal =
+    typeof initProp.province === "string" && initProp.province ? initProp.province : activeProvince || "تهران";
+  const initialCityVal =
+    typeof initProp.city === "string" && initProp.city ? initProp.city : activeCity || "تهران";
+  const initialDistrict =
+    typeof initProp.district === "string" && initProp.district
+      ? initProp.district
+      : initialCityVal === "تهران"
+      ? "سعادت‌آباد"
+      : "";
 
   const isGuest = !baseUser || currentRole === "guest";
   const isBuyer = !isGuest && currentRole === "buyer";
@@ -56,73 +94,117 @@ export default function PropertySubmissionForm({
   const isDemandMode = isBuyer || forcePostKind === "buyer_request" || selectedPostKind === "buyer_request";
 
   // Form State
-  const [dealType, setDealType] = useState<"sale" | "rent" | "barter" | "partnership">("sale");
-  const [propertyType, setPropertyType] = useState<string>("آپارتمان");
-  const [title, setTitle] = useState("");
-  const [district, setDistrict] = useState("سعادت‌آباد");
-  const [address, setAddress] = useState("");
+  const [dealType, setDealType] = useState<"sale" | "rent" | "barter" | "partnership">(initialDealType);
+  const [propertyType, setPropertyType] = useState<string>(initProp.propertyType || "آپارتمان");
+  const [title, setTitle] = useState<string>(initProp.title || "");
+  const [province, setProvince] = useState<string>(initialProvinceVal);
+  const [city, setCity] = useState<string>(initialCityVal);
+  const [district, setDistrict] = useState<string>(initialDistrict);
+  const [address, setAddress] = useState<string>(initProp.address || "");
   const [locationVisibility, setLocationVisibility] = useState<"hidden" | "approximate" | "exact">(
-    currentRole === "seller" ? "exact" : currentRole === "agent" || currentRole === "agency" ? "hidden" : "approximate"
+    initProp.locationVisibility === "exact" || initProp.locationVisibility === "approximate" || initProp.locationVisibility === "hidden"
+      ? initProp.locationVisibility
+      : currentRole === "seller"
+      ? "exact"
+      : currentRole === "agent" || currentRole === "agency"
+      ? "hidden"
+      : "approximate"
   );
-  const [locationRadiusMeters, setLocationRadiusMeters] = useState<number>(300);
-  const [coords, setCoords] = useState<{ lat: number; lng: number }>(
-    TEHRAN_DISTRICT_CENTERS["سعادت‌آباد"] || { lat: 35.7876, lng: 51.3734 }
+  const [locationRadiusMeters, setLocationRadiusMeters] = useState<number>(
+    Number(initProp.locationRadiusMeters) || 300
   );
-  const [meters, setMeters] = useState("");
-  const [bedrooms, setBedrooms] = useState("2");
-  const [floor, setFloor] = useState("1");
-  const [totalFloors, setTotalFloors] = useState("5");
-  const [age, setAge] = useState("0");
+  const [coords, setCoords] = useState<{ lat: number; lng: number }>(() => {
+    const lat = Number(initProp.lat);
+    const lng = Number(initProp.lng);
+    if (Number.isFinite(lat) && Number.isFinite(lng) && lat !== 0 && lng !== 0) {
+      return { lat, lng };
+    }
+    if (initialCityVal === "تهران" && TEHRAN_DISTRICT_CENTERS[initialDistrict]) {
+      return TEHRAN_DISTRICT_CENTERS[initialDistrict];
+    }
+    return getCityCenter(initialProvinceVal, initialCityVal);
+  });
+  const [meters, setMeters] = useState<string>(initProp.meters ? String(initProp.meters) : "");
+  const [bedrooms, setBedrooms] = useState<string>(initProp.bedrooms !== undefined ? String(initProp.bedrooms) : "2");
+  const [floor, setFloor] = useState<string>(initProp.floor !== undefined ? String(initProp.floor) : "1");
+  const [totalFloors, setTotalFloors] = useState<string>(initProp.totalFloors !== undefined ? String(initProp.totalFloors) : "5");
+  const [age, setAge] = useState<string>(initProp.age !== undefined ? String(initProp.age) : "0");
 
   // Pricing
-  const [totalPrice, setTotalPrice] = useState("");
-  const [deposit, setDeposit] = useState("");
-  const [rent, setRent] = useState("");
+  const [totalPrice, setTotalPrice] = useState<string>(initProp.totalPrice || "");
+  const [deposit, setDeposit] = useState<string>(initProp.deposit || "");
+  const [rent, setRent] = useState<string>(initProp.rent || "");
 
   // Features
-  const [hasParking, setHasParking] = useState(true);
-  const [hasElevator, setHasElevator] = useState(true);
-  const [hasStorage, setHasStorage] = useState(true);
-  const [hasBalcony, setHasBalcony] = useState(false);
-  const [hasRoofGarden, setHasRoofGarden] = useState(false);
-  const [hasPoolSaunaJacuzzi, setHasPoolSaunaJacuzzi] = useState(false);
-  const [hasFiberInternet, setHasFiberInternet] = useState(false);
-  const [hasCentralAntenna, setHasCentralAntenna] = useState(false);
-  const [hasWaterPumpTank, setHasWaterPumpTank] = useState(false);
-  const [orientation, setOrientation] = useState("شمالی / جنوبی");
-  const [coolingSystem, setCoolingSystem] = useState("داکت اسپلیت اینورتر");
-  const [heatingSystem, setHeatingSystem] = useState("پکیج و رادیاتور");
-  const [flooring, setFlooring] = useState("سنگ ممتاز");
-  const [deedStatus, setDeedStatus] = useState("سند تک‌برگ شخصی");
-  const [description, setDescription] = useState("");
-  const [images, setImages] = useState<string[]>([]);
-  const [videoUrl, setVideoUrl] = useState<string>("");
-  const [hasVirtualTour, setHasVirtualTour] = useState<boolean>(false);
-  const [virtualTourData, setVirtualTourData] = useState<string | null>(null);
+  const [hasParking, setHasParking] = useState<boolean>(initProp.hasParking !== undefined ? Boolean(initProp.hasParking) : true);
+  const [hasElevator, setHasElevator] = useState<boolean>(initProp.hasElevator !== undefined ? Boolean(initProp.hasElevator) : true);
+  const [hasStorage, setHasStorage] = useState<boolean>(initProp.hasStorage !== undefined ? Boolean(initProp.hasStorage) : true);
+  const [hasBalcony, setHasBalcony] = useState<boolean>(Boolean(initProp.hasBalcony));
+  const [hasRoofGarden, setHasRoofGarden] = useState<boolean>(Boolean(initProp.hasRoofGarden));
+  const [hasPoolSaunaJacuzzi, setHasPoolSaunaJacuzzi] = useState<boolean>(Boolean(initProp.hasPoolSaunaJacuzzi));
+  const [hasFiberInternet, setHasFiberInternet] = useState<boolean>(Boolean(initProp.hasFiberInternet));
+  const [hasCentralAntenna, setHasCentralAntenna] = useState<boolean>(Boolean(initProp.hasCentralAntenna));
+  const [hasWaterPumpTank, setHasWaterPumpTank] = useState<boolean>(Boolean(initProp.hasWaterPumpTank));
+  const [orientation, setOrientation] = useState<string>(initProp.orientation || "شمالی / جنوبی");
+  const [coolingSystem, setCoolingSystem] = useState<string>(initProp.coolingSystem || "داکت اسپلیت اینورتر");
+  const [heatingSystem, setHeatingSystem] = useState<string>(initProp.heatingSystem || "پکیج و رادیاتور");
+  const [flooring, setFlooring] = useState<string>(initProp.flooring || "سنگ ممتاز");
+  const [deedStatus, setDeedStatus] = useState<string>(initProp.deedStatus || "سند تک‌برگ شخصی");
+  const [description, setDescription] = useState<string>(initProp.description || "");
+  const [images, setImages] = useState<string[]>(parseInitialImages);
+  const [videoUrl, setVideoUrl] = useState<string>(initProp.videoUrl || initProp.videoTourUrl || "");
+  const [hasVirtualTour, setHasVirtualTour] = useState<boolean>(Boolean(initProp.hasVirtualTour));
+  const [virtualTourData, setVirtualTourData] = useState<string | null>(
+    initProp.virtualTourData
+      ? typeof initProp.virtualTourData === "string"
+        ? initProp.virtualTourData
+        : JSON.stringify(initProp.virtualTourData)
+      : null
+  );
 
   // Barter Terms
-  const [barterTargetAsset] = useState("apartment");
-  const [barterTargetLabel, setBarterTargetLabel] = useState("");
-  const [barterCashDelta, setBarterCashDelta] = useState("");
-  const [barterDirectSwap, setBarterDirectSwap] = useState(false);
-  const [barterNotes] = useState("");
+  const [barterTargetAsset] = useState(initProp.barterTerms?.targetAsset || "apartment");
+  const [barterTargetLabel, setBarterTargetLabel] = useState(initProp.barterTerms?.targetAssetLabel || "");
+  const [barterCashDelta, setBarterCashDelta] = useState(initProp.barterTerms?.cashDeltaTomans || "");
+  const [barterDirectSwap, setBarterDirectSwap] = useState(Boolean(initProp.barterTerms?.isDirectSwap));
+  const [barterNotes] = useState(initProp.barterTerms?.notes || "");
 
   // Partnership Terms
-  const [ownerShare, setOwnerShare] = useState("60");
-  const [builderShare, setBuilderShare] = useState("40");
-  const [belaAvaz, setBelaAvaz] = useState("");
-  const [projectDuration, setProjectDuration] = useState("24");
-  const [permitStatus] = useState("دستور نقشه اخذ شده");
-  const [builderNotes] = useState("");
+  const [ownerShare, setOwnerShare] = useState(
+    initProp.partnershipTerms?.ownerSharePercent ? String(initProp.partnershipTerms.ownerSharePercent) : "60"
+  );
+  const [builderShare, setBuilderShare] = useState(
+    initProp.partnershipTerms?.builderSharePercent ? String(initProp.partnershipTerms.builderSharePercent) : "40"
+  );
+  const [belaAvaz, setBelaAvaz] = useState(initProp.partnershipTerms?.belaAvazTomans || "");
+  const [projectDuration, setProjectDuration] = useState(
+    initProp.partnershipTerms?.projectDurationMonths ? String(initProp.partnershipTerms.projectDurationMonths) : "24"
+  );
+  const [permitStatus] = useState(initProp.partnershipTerms?.permitStatus || "دستور نقشه اخذ شده");
+  const [builderNotes] = useState(initProp.partnershipTerms?.builderReputationNotes || "");
 
   // Contact & Availability Schedule Preferences
-  const [contactPreference, setContactPreference] = useState<ContactPreference>("both");
-  const [callHoursAllDay, setCallHoursAllDay] = useState<boolean>(false);
-  const [callStartHour, setCallStartHour] = useState<number>(9);
-  const [callEndHour, setCallEndHour] = useState<number>(21);
-  const [chatHoursAllDay, setChatHoursAllDay] = useState<boolean>(true);
-  const [chatStartHour, setChatStartHour] = useState<number>(9);
-  const [chatEndHour, setChatEndHour] = useState<number>(22);
+  const [contactPreference, setContactPreference] = useState<ContactPreference>(
+    initProp.contactPreference === "call_only" || initProp.contactPreference === "chat_only"
+      ? initProp.contactPreference
+      : "both"
+  );
+  const [callHoursAllDay, setCallHoursAllDay] = useState<boolean>(Boolean(initProp.callHoursAllDay));
+  const [callStartHour, setCallStartHour] = useState<number>(
+    initProp.callStartHour !== undefined ? Number(initProp.callStartHour) : 9
+  );
+  const [callEndHour, setCallEndHour] = useState<number>(
+    initProp.callEndHour !== undefined ? Number(initProp.callEndHour) : 21
+  );
+  const [chatHoursAllDay, setChatHoursAllDay] = useState<boolean>(
+    initProp.chatHoursAllDay !== undefined ? Boolean(initProp.chatHoursAllDay) : true
+  );
+  const [chatStartHour, setChatStartHour] = useState<number>(
+    initProp.chatStartHour !== undefined ? Number(initProp.chatStartHour) : 9
+  );
+  const [chatEndHour, setChatEndHour] = useState<number>(
+    initProp.chatEndHour !== undefined ? Number(initProp.chatEndHour) : 22
+  );
 
   // Submission State
   const [submitting, setSubmitting] = useState(false);
@@ -140,15 +222,32 @@ export default function PropertySubmissionForm({
       return;
     }
 
+    if (!address.trim() && (isDemandMode || locationVisibility === "hidden")) {
+      setErrorMsg(
+        isDemandMode
+          ? "لطفاً محدوده یا آدرس مورد نظر خود را وارد نمایید."
+          : "لطفاً آدرس نوشتاری ملک را وارد کنید یا موقعیت (دقیق / محدوده تقریبی) را روی نقشه مشخص نمایید."
+      );
+      return;
+    }
+
     setSubmitting(true);
+
+    const resolvedAddress =
+      address.trim() ||
+      (locationVisibility === "exact"
+        ? `${city || "تهران"}، ${district}`
+        : `محدوده تقریبی ${city || "تهران"}، ${district} (شعاع ${locationRadiusMeters.toLocaleString("fa-IR")} متر)`);
 
     try {
       const payload: Record<string, unknown> = {
         title: title.trim(),
         type: dealType,
         propertyType,
-        district,
-        address: address.trim(),
+        province,
+        city,
+        district: district.trim() || city,
+        address: resolvedAddress,
         meters: m,
         bedrooms: Number(bedrooms) || 0,
         floor: Number(floor) || 0,
@@ -214,19 +313,23 @@ export default function PropertySubmissionForm({
         };
       }
 
-      const res = await fetch("/api/properties", {
-        method: "POST",
+      const endpoint = isEditing ? `/api/properties/${initProp.id}` : "/api/properties";
+      const method = isEditing ? "PUT" : "POST";
+      const res = await fetch(endpoint, {
+        method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
       });
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "خطا در ثبت فایل در سامانه.");
+        throw new Error(data.error || (isEditing ? "خطا در ویرایش فایل در سامانه." : "خطا در ثبت فایل در سامانه."));
       }
 
       setSuccessMsg(
-        isDemandMode
+        isEditing
+          ? "تغییرات فایل ملکی با موفقیت ذخیره شد."
+          : isDemandMode
           ? "آگهی درخواست ملک شما با موفقیت در سامانه «یه خونه» ثبت و منتشر شد."
           : "فایل ملکی شما با موفقیت در سامانه «یه خونه» ثبت شد و پس از بررسی منتشر خواهد شد."
       );
@@ -397,118 +500,40 @@ export default function PropertySubmissionForm({
             </select>
           </div>
 
-          <TehranDistrictSelect
-            value={district}
-            onChange={(selectedNeighborhood) => {
+          <IranLocationSelect
+            province={province}
+            city={city}
+            district={district}
+            onProvinceCityChange={(nextProv, nextCity) => {
+              setProvince(nextProv);
+              setCity(nextCity);
+              setDistrict(nextCity === "تهران" ? "سعادت‌آباد" : "");
+              setCoords(getCityCenter(nextProv, nextCity));
+            }}
+            onDistrictChange={(selectedNeighborhood) => {
               setDistrict(selectedNeighborhood);
-              const center = TEHRAN_DISTRICT_CENTERS[selectedNeighborhood];
-              if (center) setCoords(center);
+              if (city === "تهران") {
+                const center = TEHRAN_DISTRICT_CENTERS[selectedNeighborhood];
+                if (center) setCoords(center);
+              }
             }}
           />
         </div>
 
-        <div>
-          <label className="block text-xs font-bold text-slate-300 mb-1.5">
-            آدرس دقیق یا حدودی ملک <span className="text-red-400">*</span>
-          </label>
-          <input
-            type="text"
-            required
-            placeholder="مثال: سعادت‌آباد، خیابان صرافها شمالی، کوچه هفدهم"
-            value={address}
-            onChange={(e) => setAddress(e.target.value)}
-            onInvalid={(e) => {
-              e.preventDefault();
-              e.currentTarget.setCustomValidity("تکمیل این فیلد الزامی است");
-            }}
-            onInput={(e) => e.currentTarget.setCustomValidity("")}
-            className="w-full px-4 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-white text-xs sm:text-sm focus:outline-none focus:border-amber-500 font-semibold placeholder-slate-500"
-          />
-        </div>
-
-        {/* Optional Map Location Privacy & Picker */}
-        {!isDemandMode && (
-          <div className="p-4 sm:p-5 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-3.5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
-                <div className="text-xs sm:text-sm font-black text-white flex items-center gap-1.5">
-                  <MapPin className="w-4 h-4 text-amber-400" />
-                  <span>نمایش موقعیت ملک روی نقشه و مسیریابی (اختیاری)</span>
-                </div>
-                <p className="text-[11px] text-slate-400 mt-0.5">
-                  انتخاب موقعیت روی نقشه اجباری نیست؛ اگر فایل خصوصی است می‌توانید آن را مخفی نگه دارید یا فقط محدوده تقریبی را نمایش دهید.
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <button
-                type="button"
-                onClick={() => setLocationVisibility("hidden")}
-                className={`p-3 rounded-xl border text-right transition-all ${
-                  locationVisibility === "hidden"
-                    ? "bg-slate-800 border-amber-500/70 text-white shadow-md"
-                    : "bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                <div className="flex items-center gap-1.5 text-xs font-extrabold mb-1">
-                  <Lock className={`w-3.5 h-3.5 ${locationVisibility === "hidden" ? "text-amber-400" : "text-slate-500"}`} />
-                  <span>عدم نمایش روی نقشه</span>
-                </div>
-                <p className="text-[10px] text-slate-400 leading-relaxed">
-                  مناسب فایل‌های خصوصی مشاوران و آژانس‌ها
-                </p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setLocationVisibility("approximate")}
-                className={`p-3 rounded-xl border text-right transition-all ${
-                  locationVisibility === "approximate"
-                    ? "bg-amber-500/15 border-amber-500 text-white shadow-md"
-                    : "bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                <div className="flex items-center gap-1.5 text-xs font-extrabold mb-1">
-                  <Compass className={`w-3.5 h-3.5 ${locationVisibility === "approximate" ? "text-amber-400" : "text-slate-500"}`} />
-                  <span>محدوده تقریبی محله</span>
-                </div>
-                <p className="text-[10px] text-slate-400 leading-relaxed">
-                  نمایش دایره محدوده بدون افشای پلاک دقیق
-                </p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setLocationVisibility("exact")}
-                className={`p-3 rounded-xl border text-right transition-all ${
-                  locationVisibility === "exact"
-                    ? "bg-emerald-500/15 border-emerald-500 text-white shadow-md"
-                    : "bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                <div className="flex items-center gap-1.5 text-xs font-extrabold mb-1">
-                  <MapPin className={`w-3.5 h-3.5 ${locationVisibility === "exact" ? "text-emerald-400" : "text-slate-500"}`} />
-                  <span>موقعیت دقیق روی نقشه</span>
-                </div>
-                <p className="text-[10px] text-slate-400 leading-relaxed">
-                  مناسب مالکان شخصی و مسیریابی مستقیم نشان/بلد
-                </p>
-              </button>
-            </div>
-
-            {locationVisibility !== "hidden" && (
-              <LocationMapPicker
-                lat={coords.lat}
-                lng={coords.lng}
-                visibility={locationVisibility}
-                radiusMeters={locationRadiusMeters}
-                onRadiusChange={setLocationRadiusMeters}
-                onChange={setCoords}
-              />
-            )}
-          </div>
-        )}
+        <PropertyAddressMapSection
+          address={address}
+          onAddressChange={setAddress}
+          city={city}
+          district={district}
+          locationVisibility={locationVisibility}
+          onLocationVisibilityChange={setLocationVisibility}
+          coords={coords}
+          onCoordsChange={setCoords}
+          radiusMeters={locationRadiusMeters}
+          onRadiusChange={setLocationRadiusMeters}
+          accent="amber"
+          showMapPicker={!isDemandMode}
+        />
 
         {/* Specs: Meters, Bedrooms, Floor, Total Floors, Building Age */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
@@ -1125,7 +1150,11 @@ export default function PropertySubmissionForm({
           <PlusCircle className="w-5 h-5" />
           <span>
             {submitting
-              ? "در حال ثبت..."
+              ? isEditing
+                ? "در حال ذخیره تغییرات..."
+                : "در حال ثبت..."
+              : isEditing
+              ? "ذخیره تغییرات فایل ملکی"
               : isBuyer
               ? "ثبت درخواست"
               : "ثبت نهایی و انتشار ملک در یه خونه"}

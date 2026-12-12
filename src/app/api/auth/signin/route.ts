@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { comparePassword, signToken, COOKIE_NAME } from "@/lib/auth";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { DEFAULT_CITY, DEFAULT_PROVINCE, normalizeIranMobile } from "@/data/iranLocations";
 
 export async function POST(request: Request) {
   try {
@@ -24,12 +25,15 @@ export async function POST(request: Request) {
 
     if (!contact || !password) {
       return NextResponse.json(
-        { error: "شماره/ایمیل و کلمه عبور الزامی است." },
+        { error: "شماره تلفن همراه و کلمه عبور الزامی است." },
         { status: 400 }
       );
     }
 
-    const normalizedContact = contact.trim().toLowerCase();
+    const rawContact = String(contact).trim();
+    const normalizedContact = rawContact.includes("@")
+      ? rawContact.toLowerCase()
+      : normalizeIranMobile(rawContact);
 
     const user = await prisma.user.findUnique({
       where: { contact: normalizedContact },
@@ -63,6 +67,21 @@ export async function POST(request: Request) {
       fullName: user.fullName
     });
 
+    let province = (user as unknown as { province?: string }).province;
+    let city = (user as unknown as { city?: string }).city;
+    if (!province || !city) {
+      try {
+        const rows = await prisma.$queryRaw<Array<{ province: string | null; city: string | null }>>`
+          SELECT province, city FROM User WHERE id = ${user.id} LIMIT 1
+        `;
+        province = rows[0]?.province || DEFAULT_PROVINCE;
+        city = rows[0]?.city || DEFAULT_CITY;
+      } catch {
+        province = DEFAULT_PROVINCE;
+        city = DEFAULT_CITY;
+      }
+    }
+
     const response = NextResponse.json({
       success: true,
       message: `خوش آمدید ${user.fullName}!`,
@@ -71,6 +90,8 @@ export async function POST(request: Request) {
         fullName: user.fullName,
         contact: user.contact,
         role: user.role,
+        province,
+        city,
         buyerProfile: user.buyerProfile,
         sellerProfile: user.sellerProfile,
         agentProfile: user.agentProfile,

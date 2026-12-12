@@ -32,6 +32,7 @@ interface Tehran3DMapProps {
   onDistrictChange?: (districtId: string) => void;
   buildings?: TehranBuilding[];
   userRole?: "home_seeker" | "seller_agent";
+  centerCoords?: { lat: number; lng: number };
 }
 
 // Middle-ground slate architectural style (balanced between dark and light, with crystal-clear street typography)
@@ -44,7 +45,8 @@ export default function Tehran3DMap({
   activeDistrictId,
   onDistrictChange,
   buildings = TEHRAN_BUILDINGS,
-  userRole = "home_seeker"
+  userRole = "home_seeker",
+  centerCoords
 }: Tehran3DMapProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -242,6 +244,19 @@ export default function Tehran3DMap({
       map.remove();
     };
   }, []);
+
+  // Fly to custom city center whenever active Iranian city changes
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapLoaded || !centerCoords) return;
+    map.flyTo({
+      center: [centerCoords.lng, centerCoords.lat],
+      zoom: 12.8,
+      pitch: 0,
+      bearing: 0,
+      duration: 1200
+    });
+  }, [centerCoords?.lat, centerCoords?.lng, mapLoaded]);
 
   // Update Custom HTML Cadastral Markers on the Map
   useEffect(() => {

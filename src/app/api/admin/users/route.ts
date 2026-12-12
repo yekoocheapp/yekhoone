@@ -25,7 +25,7 @@ export async function GET(request: Request) {
       ];
     }
 
-    if (role && ["buyer", "seller", "agent", "agency", "admin"].includes(role)) {
+    if (role && ["buyer", "seller", "developer", "agent", "agency", "admin"].includes(role)) {
       whereClause.role = role;
     }
 
@@ -112,7 +112,7 @@ export async function PUT(request: Request) {
 
     // 1. Role Change Guardrails
     if (role !== undefined) {
-      const validRoles = ["buyer", "seller", "agent", "agency", "admin"];
+      const validRoles = ["buyer", "seller", "developer", "agent", "agency", "admin"];
       if (!validRoles.includes(role)) {
         return NextResponse.json({ error: "نقش کاربری درخواستی نامعتبر است." }, { status: 400 });
       }

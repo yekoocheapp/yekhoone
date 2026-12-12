@@ -777,7 +777,7 @@ export default function AdminDashboardView({
       )}
 
       {/* Admin Tab Navigation */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-2 border-b border-slate-800/80 scrollbar-none">
+      <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-slate-800/80">
         {[
           { id: "overview", label: "آمار کلان سامانه", icon: ShieldAlert },
           { id: "users", label: "مدیریت کاربران", icon: Users },

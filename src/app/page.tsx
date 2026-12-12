@@ -7,6 +7,11 @@ import { useRouter } from "next/navigation";
 import AlgorithmShowcaseSection from "@/components/AlgorithmShowcaseSection";
 import NotificationBell from "@/components/NotificationBell";
 import PropertyChatModal from "@/components/PropertyChatModal";
+import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
+import CityLocationModal from "@/components/CityLocationModal";
+import GuestCityOnboardingModal from "@/components/GuestCityOnboardingModal";
+import { MAJOR_CITY_NEIGHBORHOODS, getProvinceHeroImage } from "@/data/iranLocations";
+import { formatRelativePostedTime } from "@/lib/relativeTime";
 import {
   formatAllowedHoursLabel,
   isChatAllowedByPreference,
@@ -53,6 +58,7 @@ import {
   LogOut,
   Bookmark,
   BookmarkCheck,
+  Share2,
   MessageSquare,
   Clock,
   Lock
@@ -64,6 +70,8 @@ export default function HomePage() {
   const {
     currentRole,
     baseUser,
+    activeProvince,
+    activeCity,
     buyerProfile,
     sellerProfile,
     agentProfile,
@@ -72,19 +80,42 @@ export default function HomePage() {
     toggleFavorite,
     logout
   } = useUser();
-  const [properties, setProperties] = useState<Property[]>(initialProperties);
+  const [properties, setProperties] = useState<Property[]>([]);
+  const [loadingProperties, setLoadingProperties] = useState<boolean>(true);
+  const [cityModalOpen, setCityModalOpen] = useState<boolean>(false);
 
-  // Sync with live Backend API & SQLite Database
+  // Sync with live Backend API scoped strictly to activeProvince & activeCity
   useEffect(() => {
-    fetch("/api/properties")
+    let active = true;
+    setLoadingProperties(true);
+    const params = new URLSearchParams();
+    if (activeProvince) params.set("province", activeProvince);
+    if (activeCity) params.set("city", activeCity);
+
+    fetch(`/api/properties?${params.toString()}`)
       .then((res) => res.json())
       .then((data) => {
-        if (data.success && Array.isArray(data.properties) && data.properties.length > 0) {
+        if (!active) return;
+        if (data.success && Array.isArray(data.properties)) {
           setProperties(data.properties);
+        } else {
+          setProperties([]);
         }
       })
-      .catch((err) => console.error("Properties API sync error:", err));
+      .catch((err) => {
+        console.error("Properties API sync error:", err);
+        if (active) setProperties([]);
+      })
+      .finally(() => {
+        if (active) setLoadingProperties(false);
+      });
 
+    return () => {
+      active = false;
+    };
+  }, [activeProvince, activeCity]);
+
+  useEffect(() => {
     // Restore filters from URL search params (e.g. from Saved Searches)
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
@@ -143,6 +174,7 @@ export default function HomePage() {
   const [calculatorOpen, setCalculatorOpen] = useState<boolean>(false);
   const [contactModalProperty, setContactModalProperty] = useState<Property | null>(null);
   const [chatModalProperty, setChatModalProperty] = useState<Property | null>(null);
+  const [shareModalProperty, setShareModalProperty] = useState<ShareableProperty | null>(null);
 
   // Saved Search Modal states
   const [saveSearchModalOpen, setSaveSearchModalOpen] = useState<boolean>(false);
@@ -223,7 +255,17 @@ export default function HomePage() {
   // Convert Rahn to full Rent (assuming 100M deposit minimum)
   const fullRentEquivalent = Math.max(0, (fullRahnEquivalent - 100) * (calcRate / 100));
 
-  const districts = ["همه", "سعادت‌آباد", "شهرک غرب", "پونک", "مرزداران", "نیاوران", "صادقیه", "تهرانپارس", "پاسداران", "یوسف‌آباد", "لواسانات"];
+  const liveDistrictNames = Array.from(
+    new Set(properties.map((p) => p.district).filter(Boolean))
+  );
+  const curatedCityDistricts =
+    activeCity === "تهران"
+      ? ["سعادت‌آباد", "شهرک غرب", "پونک", "مرزداران", "نیاوران", "صادقیه", "تهرانپارس", "پاسداران", "یوسف‌آباد", "لواسانات"]
+      : MAJOR_CITY_NEIGHBORHOODS[activeCity] || [];
+  const districts = [
+    "همه",
+    ...Array.from(new Set([...curatedCityDistricts, ...liveDistrictNames]))
+  ];
   const categories = ["همه", "آپارتمان", "ویلایی", "زمین", "باغ", "کلنگی"];
 
   const filteredProperties = properties.filter((item) => {
@@ -346,6 +388,8 @@ export default function HomePage() {
     return items;
   };
 
+  const heroArtwork = getProvinceHeroImage(activeProvince);
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
       {/* ==================== HEADER ==================== */}
@@ -379,6 +423,8 @@ export default function HomePage() {
                       ? "متقاضی"
                       : currentRole === "seller"
                       ? "مالک"
+                      : currentRole === "developer"
+                      ? "سازنده"
                       : currentRole === "agent"
                       ? "مشاور"
                       : currentRole === "admin"
@@ -397,6 +443,17 @@ export default function HomePage() {
                 </button>
               </div>
             )}
+
+            {/* Active City Selector Pill (Nationwide 31 Provinces) */}
+            <button
+              type="button"
+              onClick={() => setCityModalOpen(true)}
+              title={`شهر فعال: ${activeProvince}، ${activeCity} (برای تغییر کلیک کنید)`}
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-amber-500/35 hover:border-amber-400 text-xs text-amber-300 font-bold transition-all shadow-sm cursor-pointer whitespace-nowrap"
+            >
+              <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span className="max-w-[75px] sm:max-w-[110px] truncate">{activeCity}</span>
+            </button>
 
             {/* Register Property / Buyer Request Button */}
             <Link
@@ -422,7 +479,7 @@ export default function HomePage() {
                 |
               </span>
               <span className="hidden xl:inline-block text-slate-100 group-hover:text-amber-300 transition-colors truncate">
-                سامانه هوشمند معاملات مسکن تهران
+                سامانه هوشمند معاملات مسکن ایران
               </span>
             </Link>
           </div>
@@ -444,13 +501,14 @@ export default function HomePage() {
 
       {/* ==================== HERO SECTION (DUAL-COLUMN ARCHITECTURAL CONCEPT 01 & 02) ==================== */}
       <section className="relative pt-8 pb-10 px-4 lg:px-8 overflow-hidden bg-slate-950 border-b border-slate-800/60">
-        {/* Vintage Tehran Night Hero Background Artwork */}
+        {/* Dynamic Province Night Hero Background Artwork */}
         <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none">
           <Image
-            src="/tehran-night-hero.jpg"
-            alt="نمای هنری شبانه تهران با برج میلاد و رشته‌کوه البرز"
+            key={heroArtwork.src}
+            src={heroArtwork.src}
+            alt={heroArtwork.alt}
             fill
-            className="object-cover object-top md:object-center opacity-80 scale-100"
+            className="object-cover object-top md:object-center opacity-80 scale-100 transition-opacity duration-500"
             priority
           />
           {/* Subtle atmospheric vignette that keeps the artwork vivid and clearly visible */}
@@ -467,7 +525,7 @@ export default function HomePage() {
               {/* Eyebrow Pill */}
               <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-900/90 border border-amber-500/30 text-amber-300 text-xs font-semibold mb-3.5 w-fit shadow-sm">
                 <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span>پلتفرم یکپارچه معاملات مسکن، تهاتر و مشارکت در ساخت پایتخت</span>
+                <span>پلتفرم یکپارچه معاملات مسکن، تهاتر و مشارکت در سراسر ایران ({activeCity})</span>
               </div>
 
               {/* Main Headline */}
@@ -579,7 +637,7 @@ export default function HomePage() {
                         onChange={(e) => setSelectedDistrict(e.target.value)}
                         className="w-full h-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs sm:text-sm text-slate-200 focus:outline-none focus:border-amber-500 transition-colors"
                       >
-                        <option value="همه">همه محله‌های تهران</option>
+                        <option value="همه">همه محله‌های {activeCity}</option>
                         {districts.filter(d => d !== "همه").map((d) => (
                           <option key={d} value={d}>محله {d}</option>
                         ))}
@@ -676,7 +734,7 @@ export default function HomePage() {
                 <div className="flex items-center justify-between mb-3 relative z-10">
                   <div className="flex items-center gap-2">
                     <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
-                    <span className="text-xs font-bold text-white">اطلس زنده املاک تهران</span>
+                    <span className="text-xs font-bold text-white">اطلس زنده املاک {activeCity}</span>
                   </div>
                   <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400 font-extrabold border border-amber-500/30">
                     کاوش پلاک‌به‌پلاک
@@ -693,7 +751,7 @@ export default function HomePage() {
                   <div className="relative z-10 flex items-center justify-between">
                     <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/90 border border-slate-700/80 text-[10px] text-slate-300 backdrop-blur-md">
                       <Compass className="w-3 h-3 text-amber-400" />
-                      <span>موقعیت جغرافیایی زنده تهران</span>
+                      <span>موقعیت جغرافیایی زنده {activeCity}</span>
                     </div>
                     <div className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 text-[10px] font-bold border border-emerald-500/30">
                       پوشش ۲۲ منطقه
@@ -813,6 +871,32 @@ export default function HomePage() {
         </div>
 
         {/* Grid of Cards (6 rows = 18 items per page) */}
+        {!loadingProperties && paginatedProperties.length === 0 ? (
+          <div className="py-16 px-6 rounded-3xl bg-slate-900/60 border border-dashed border-slate-800 text-center space-y-4">
+            <div className="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-400 flex items-center justify-center mx-auto">
+              <Building2 className="w-8 h-8" />
+            </div>
+            <div className="space-y-1.5 max-w-md mx-auto">
+              <h3 className="text-base sm:text-lg font-black text-white">
+                {properties.length === 0
+                  ? "هنوز هیچ آگهی‌ای در سامانه ثبت نشده است"
+                  : "آگهی‌ای مطابق با فیلترهای انتخابی یافت نشد"}
+              </h3>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                {properties.length === 0
+                  ? "دیتابیس کاملاً پاک و آماده است. اولین آگهی یا درخواست ملک خود را ثبت کنید تا بلافاصله در اینجا و روی نقشه نمایش داده شود."
+                  : "فیلترهای جستجو را تغییر دهید یا جستجو را پاک کنید تا همه فایل‌ها نمایش داده شوند."}
+              </p>
+            </div>
+            <Link
+              href="/submit-property"
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-l from-amber-500 to-amber-600 hover:from-amber-400 text-slate-950 font-black text-xs sm:text-sm shadow-lg shadow-amber-500/20 transition-all"
+            >
+              <PlusCircle className="w-4 h-4" />
+              <span>ثبت اولین آگهی</span>
+            </Link>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {paginatedProperties.map((prop) => {
             const isBuyerDemand =
@@ -893,24 +977,48 @@ export default function HomePage() {
                     )}
                   </div>
 
-                  {/* Bookmark (نشان کردن آگهی) Button */}
-                  <button
-                    type="button"
-                    title={isFavorite(prop.id) ? "حذف از نشان‌شده‌ها" : "نشان کردن آگهی"}
-                    aria-label={isFavorite(prop.id) ? "حذف از نشان‌شده‌ها" : "نشان کردن آگهی"}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      toggleFavorite(prop.id);
-                    }}
-                    className={`pointer-events-auto shrink-0 w-8 h-8 rounded-xl flex items-center justify-center backdrop-blur-md border transition-all cursor-pointer ${
-                      isFavorite(prop.id)
-                        ? "bg-amber-500 text-slate-950 border-amber-300 shadow-lg shadow-amber-500/30 scale-105"
-                        : "bg-slate-950/75 text-slate-200 border-white/20 hover:text-amber-300 hover:border-amber-400/50 hover:bg-slate-950/90"
-                    }`}
-                  >
-                    <Bookmark className={`w-4 h-4 ${isFavorite(prop.id) ? "fill-current" : ""}`} />
-                  </button>
+                  {/* Bookmark & Share Action Buttons */}
+                  <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      title="اشتراک‌گذاری آگهی"
+                      aria-label="اشتراک‌گذاری آگهی"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setShareModalProperty({
+                          id: prop.id,
+                          title: prop.title,
+                          district: prop.district,
+                          priceLabel:
+                            prop.type === "rent"
+                              ? `رهن: ${formatPersianNumber(prop.deposit)} / اجاره: ${prop.rent === 0 ? "رهن کامل" : formatPersianNumber(prop.rent)}`
+                              : `${formatPersianNumber(prop.totalPrice || 0)} تومان`
+                        });
+                      }}
+                      className="w-8 h-8 rounded-xl flex items-center justify-center backdrop-blur-md border bg-slate-950/75 text-slate-200 border-white/20 hover:text-sky-300 hover:border-sky-400/50 hover:bg-slate-950/90 transition-all cursor-pointer"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                    </button>
+
+                    <button
+                      type="button"
+                      title={isFavorite(prop.id) ? "حذف از نشان‌شده‌ها" : "نشان کردن آگهی"}
+                      aria-label={isFavorite(prop.id) ? "حذف از نشان‌شده‌ها" : "نشان کردن آگهی"}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        toggleFavorite(prop.id);
+                      }}
+                      className={`w-8 h-8 rounded-xl flex items-center justify-center backdrop-blur-md border transition-all cursor-pointer ${
+                        isFavorite(prop.id)
+                          ? "bg-amber-500 text-slate-950 border-amber-300 shadow-lg shadow-amber-500/30 scale-105"
+                          : "bg-slate-950/75 text-slate-200 border-white/20 hover:text-amber-300 hover:border-amber-400/50 hover:bg-slate-950/90"
+                      }`}
+                    >
+                      <Bookmark className={`w-4 h-4 ${isFavorite(prop.id) ? "fill-current" : ""}`} />
+                    </button>
+                  </div>
                 </div>
 
                 {/* Verified Agency / Buyer Demand Badge & Algorithmic Bump indicator (Non-overlapping) */}
@@ -950,10 +1058,16 @@ export default function HomePage() {
                     </h3>
                   </Link>
 
-                  <p className="text-xs text-slate-400 flex items-center gap-1 mb-3">
-                    <MapPin className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                    <span className="line-clamp-1">{prop.address}</span>
-                  </p>
+                  <div className="flex items-center justify-between gap-2 text-xs text-slate-400 mb-3">
+                    <p className="flex items-center gap-1 min-w-0">
+                      <MapPin className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                      <span className="line-clamp-1">{prop.address}</span>
+                    </p>
+                    <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 shrink-0 whitespace-nowrap">
+                      <Clock className="w-3 h-3 text-slate-500 shrink-0" />
+                      <span>{formatRelativePostedTime(prop.createdAt)}</span>
+                    </span>
+                  </div>
 
                   {/* Specs Pill row (Dynamically tailored to Property Category) */}
                   <div className="grid grid-cols-3 gap-2 py-2.5 border-y border-slate-800/80 text-xs text-slate-300 mb-3">
@@ -1151,6 +1265,7 @@ export default function HomePage() {
           );
         })}
         </div>
+        )}
 
         {/* Google-Style Pagination Bar (after 6 rows / 18 cards) */}
         {totalPages > 1 && (
@@ -1206,7 +1321,10 @@ export default function HomePage() {
         )}
 
         {/* ==================== 1. HOW THE ALGORITHM WORKS (PHOTO + INFOGRAPHIC + FULL GUIDE) ==================== */}
-        <AlgorithmShowcaseSection />
+        <AlgorithmShowcaseSection
+          heroImageSrc={heroArtwork.src}
+          heroImageAlt={heroArtwork.alt}
+        />
 
         {/* ==================== 2. WEBSITE SMART ATLAS & MAP SHOWCASE ==================== */}
         <section
@@ -1215,8 +1333,9 @@ export default function HomePage() {
         >
           <div className="absolute inset-0 pointer-events-none">
             <Image
-              src="/tehran-night-hero.jpg"
-              alt="اطلس نقشه هوشمند املاک تهران"
+              key={heroArtwork.src}
+              src={heroArtwork.src}
+              alt={`اطلس نقشه هوشمند املاک ${activeCity}`}
               fill
               className="object-cover opacity-20"
             />
@@ -1231,11 +1350,11 @@ export default function HomePage() {
               </div>
 
               <h2 className="text-2xl sm:text-3xl font-black text-white leading-tight">
-                کاوش زنده و پلاک‌به‌پلاک املاک در ۲۲ منطقه تهران روی نقشه هوشمند
+                کاوش زنده و پلاک‌به‌پلاک املاک {activeCity} روی نقشه هوشمند
               </h2>
 
               <p className="text-slate-300 text-sm leading-relaxed">
-                با اطلس جغرافیایی «یه خونه»، پیش از هر تماس یا بازدید حضوری، موقعیت دقیق فایل‌های خرید و فروش، رهن و اجاره، معاوضه تهاتری و مشارکت در ساخت را روی نقشه تعاملی تهران مشاهده کنید، محله‌ها را مقایسه نمایید و تنها املاک منطبق با معیار خود را انتخاب کنید.
+                با اطلس جغرافیایی «یه خونه»، پیش از هر تماس یا بازدید حضوری، موقعیت دقیق فایل‌های خرید و فروش، رهن و اجاره، معاوضه تهاتری و مشارکت در ساخت را روی نقشه تعاملی {activeCity} مشاهده کنید، محله‌ها را مقایسه نمایید و تنها املاک منطبق با معیار خود را انتخاب کنید.
               </p>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
@@ -1888,6 +2007,27 @@ export default function HomePage() {
           </div>
         </div>
       )}
+
+      <PropertyShareModal
+        property={shareModalProperty}
+        onClose={() => setShareModalProperty(null)}
+      />
+
+      <CityLocationModal
+        isOpen={cityModalOpen}
+        onClose={() => setCityModalOpen(false)}
+        onChanged={() => {
+          setSelectedDistrict("همه");
+          setCurrentPage(1);
+        }}
+      />
+
+      <GuestCityOnboardingModal
+        onCityConfirmed={() => {
+          setSelectedDistrict("همه");
+          setCurrentPage(1);
+        }}
+      />
 
     </div>
   );

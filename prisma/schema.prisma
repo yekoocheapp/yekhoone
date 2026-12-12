@@ -17,15 +17,18 @@ model User {
   phone        String?
   email        String?
   passwordHash String
-  role         String    @default("buyer") // buyer, seller, agent, agency, admin
+  role         String    @default("buyer") // buyer, seller, developer, agent, agency, admin
+  province     String    @default("تهران")
+  city         String    @default("تهران")
   isVerified   Boolean   @default(false)
   lastSeenAt   DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime @updatedAt
 
-  buyerProfile  BuyerProfile?
-  sellerProfile SellerProfile?
-  agentProfile  AgentProfile?
+  buyerProfile     BuyerProfile?
+  sellerProfile    SellerProfile?
+  developerProfile DeveloperProfile?
+  agentProfile     AgentProfile?
   agency        Agency?        @relation(fields: [agencyId], references: [id])
   agencyId      String?
 
@@ -67,7 +70,7 @@ model SellerProfile {
   id                      String   @id @default(cuid())
   userId                  String   @unique
   user                    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  sellerType              String   @default("owner") // owner, builder
+  sellerType              String   @default("owner") // owner
   companyName             String?
   nationalId              String?
   nationalIdVerified      Boolean  @default(false)
@@ -76,9 +79,33 @@ model SellerProfile {
   district                String?
   isBarterAccepted        Boolean  @default(false)
   barterTargetDescription String?
-  builderResumeJson       String?  // JSON array of past completed projects
+  builderResumeJson       String?  // Legacy field kept for backwards compatibility
   createdAt               DateTime @default(now())
   updatedAt               DateTime @default(now()) @updatedAt
+}
+
+model DeveloperProfile {
+  id                    String   @id @default(cuid())
+  userId                String   @unique
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  companyName           String
+  legalEntityType       String?  // شرکت سهامی خاص، مسئولیت محدود، تعاونی مسکن، گروه ساختمانی
+  registrationNumber    String?  // شماره ثبت شرکت
+  nationalId            String?  // شناسه ملی شرکت / کد ملی مدیرعامل
+  ceoName               String?  // نام مدیرعامل / سازنده اصلی
+  constructionLicense   String?  // شماره پروانه انبوه‌سازی / نظام مهندسی
+  grade                 String?  // پایه ۱، پایه ۲، پایه ۳، انبوه‌ساز ممتاز
+  officePhone           String?
+  officeAddress         String?
+  website               String?
+  activeDistricts       String?  // JSON string array
+  completedUnitsCount   Int      @default(0)
+  yearsExperience       Int      @default(0)
+  aboutCompany          String?
+  portfolioProjectsJson String?  // JSON array of completed & ongoing projects
+  isVerifiedDeveloper   Boolean  @default(false)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @default(now()) @updatedAt
 }
 
 model AgentProfile {
@@ -118,6 +145,7 @@ model Agency {
   address          String?
   logo             String?        @default("/logo.jpg")
   description      String?
+  province         String         @default("تهران")
   city             String         @default("تهران")
   districtsCovered String?        // JSON string array
   isVerified       Boolean        @default(true)
@@ -134,6 +162,8 @@ model Property {
   id                  Int      @id @default(autoincrement())
   title               String
   slug                String   @unique
+  province            String   @default("تهران")
+  city                String   @default("تهران")
   district            String
   address             String
   type                String   // rent, sale, barter, partnership
@@ -213,6 +243,8 @@ model Property {
   neshasstSessions NeshasstSession[]
   views            PropertyView[]
   conversations    ChatConversation[]
+
+  @@index([province, city])
 }
 
 model BarterTerms {

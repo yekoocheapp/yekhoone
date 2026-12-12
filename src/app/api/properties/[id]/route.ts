@@ -243,9 +243,26 @@ export async function GET(
           property.callEndHour
         ));
 
+    let propProvince = (property as unknown as { province?: string }).province;
+    let propCity = (property as unknown as { city?: string }).city;
+    if (!propProvince || !propCity) {
+      try {
+        const locRows = await prisma.$queryRaw<Array<{ province: string | null; city: string | null }>>`
+          SELECT province, city FROM Property WHERE id = ${property.id} LIMIT 1
+        `;
+        propProvince = locRows[0]?.province || "تهران";
+        propCity = locRows[0]?.city || "تهران";
+      } catch {
+        propProvince = "تهران";
+        propCity = "تهران";
+      }
+    }
+
     const { _count: _unusedCount, ...cleanProperty } = property;
     const formatted = {
       ...cleanProperty,
+      province: propProvince,
+      city: propCity,
       agentPhone: canSeePhone ? property.agentPhone : "",
       agencyPhone: canSeePhone ? property.agencyPhone : "",
       agency: property.agency
@@ -339,6 +356,8 @@ export async function PUT(
     const body = await request.json();
     const {
       title,
+      province,
+      city,
       district,
       address,
       type,
@@ -379,6 +398,13 @@ export async function PUT(
       lng,
       locationVisibility,
       locationRadiusMeters,
+      contactPreference,
+      callHoursAllDay,
+      callStartHour,
+      callEndHour,
+      chatHoursAllDay,
+      chatStartHour,
+      chatEndHour,
       barterTerms,
       partnershipTerms
     } = body;
@@ -483,6 +509,15 @@ export async function PUT(
     if (locationRadiusMeters !== undefined) {
       updateData.locationRadiusMeters = Math.min(5000, Math.max(50, Math.round(Number(locationRadiusMeters) || 300)));
     }
+    if (contactPreference !== undefined && ["both", "call_only", "chat_only"].includes(String(contactPreference))) {
+      updateData.contactPreference = String(contactPreference);
+    }
+    if (callHoursAllDay !== undefined) updateData.callHoursAllDay = Boolean(callHoursAllDay);
+    if (callStartHour !== undefined) updateData.callStartHour = Math.min(23, Math.max(0, Number(callStartHour) || 9));
+    if (callEndHour !== undefined) updateData.callEndHour = Math.min(24, Math.max(1, Number(callEndHour) || 21));
+    if (chatHoursAllDay !== undefined) updateData.chatHoursAllDay = Boolean(chatHoursAllDay);
+    if (chatStartHour !== undefined) updateData.chatStartHour = Math.min(23, Math.max(0, Number(chatStartHour) || 9));
+    if (chatEndHour !== undefined) updateData.chatEndHour = Math.min(24, Math.max(1, Number(chatEndHour) || 22));
 
     updateData.isBarter = isBarter;
     updateData.isPartnership = isPartnership;
@@ -517,6 +552,12 @@ export async function PUT(
         where: { id: propId },
         data: updateData
       });
+
+      if (typeof province === "string" && province.trim() && typeof city === "string" && city.trim()) {
+        await tx.$executeRaw`
+          UPDATE Property SET province = ${province.trim()}, city = ${city.trim()} WHERE id = ${propId}
+        `;
+      }
 
       // Handle BarterTerms sync
       if (isBarter && barterTerms) {

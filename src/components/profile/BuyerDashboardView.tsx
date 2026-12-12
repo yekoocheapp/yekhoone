@@ -5,6 +5,9 @@ import Link from "next/link";
 import Image from "next/image";
 import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
 import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
+import { UndoDeleteToast, type PendingUndoItem } from "@/components/UndoDeleteToast";
+import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
+import { formatRelativePostedTime } from "@/lib/relativeTime";
 import {
   Sparkles,
   BarChart3,
@@ -36,6 +39,8 @@ import {
   KeyRound,
   Briefcase,
   Building,
+  HardHat,
+  Share2,
   X,
   PlusCircle
 } from "lucide-react";
@@ -236,7 +241,7 @@ export default function BuyerDashboardView({
 
   // Role Switcher & Delete Account States (Inside Settings)
   const [roleSwitching, setRoleSwitching] = useState(false);
-  const [selectedNewRole, setSelectedNewRole] = useState<"buyer" | "seller" | "agent" | "agency">("buyer");
+  const [selectedNewRole, setSelectedNewRole] = useState<"buyer" | "seller" | "developer" | "agent" | "agency">("buyer");
   const [upgradeNationalCode, setUpgradeNationalCode] = useState("");
   const [upgradeLicenseCode, setUpgradeLicenseCode] = useState("");
   const [upgradeAgencyName, setUpgradeAgencyName] = useState("");
@@ -245,8 +250,10 @@ export default function BuyerDashboardView({
   const [roleErrorMsg, setRoleErrorMsg] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [pendingUndoDelete, setPendingUndoDelete] = useState<PendingUndoItem | null>(null);
+  const [shareProperty, setShareProperty] = useState<ShareableProperty | null>(null);
 
-  const handleSwitchRole = async (newRole: "buyer" | "seller" | "agent" | "agency") => {
+  const handleSwitchRole = async (newRole: "buyer" | "seller" | "developer" | "agent" | "agency") => {
     if (newRole === currentRole) return;
     setRoleSwitching(true);
     setRoleErrorMsg(null);
@@ -1023,17 +1030,33 @@ export default function BuyerDashboardView({
     { id: "settings", label: "تنظیمات و هویت", icon: Settings }
   ];
 
-  const handleDeleteBuyerRequest = async (propertyId: number) => {
+  const handleDeleteBuyerRequest = (propertyId: number) => {
+    const target = buyerRequests.find((p) => p.id === propertyId);
+    if (!target) return;
     if (!window.confirm("آیا از حذف این آگهی درخواست اطمینان دارید؟")) return;
     setBuyerRequests((prev) => prev.filter((p) => p.id !== propertyId));
-    try {
-      const res = await fetch(`/api/properties/${propertyId}`, { method: "DELETE" });
-      if (!res.ok) {
-        loadBuyerData();
+
+    setPendingUndoDelete({
+      id: `buyer-req-${propertyId}-${Date.now()}`,
+      label: `حذف آگهی درخواست «${target.title}»`,
+      sublabel: "تا ۵ ثانیه فرصت بازگشت دارید...",
+      durationMs: 5000,
+      onUndo: () => {
+        setBuyerRequests((prev) =>
+          prev.some((p) => p.id === target.id) ? prev : [target, ...prev]
+        );
+      },
+      onCommit: async () => {
+        try {
+          const res = await fetch(`/api/properties/${propertyId}`, { method: "DELETE" });
+          if (!res.ok) {
+            loadBuyerData();
+          }
+        } catch {
+          loadBuyerData();
+        }
       }
-    } catch {
-      loadBuyerData();
-    }
+    });
   };
 
   if (loading) {
@@ -1049,7 +1072,7 @@ export default function BuyerDashboardView({
     <div className="space-y-6">
       {/* Tab Navigation Bar */}
       {!standaloneMode && (
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 border-b border-slate-800/80 scrollbar-none">
+        <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-slate-800/80">
           {TAB_ITEMS.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -1275,14 +1298,38 @@ export default function BuyerDashboardView({
                         )}
                       </div>
 
+                      <div className="flex items-center justify-between text-[11px] text-slate-500">
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="w-3 h-3 text-slate-400" />
+                          <span>{formatRelativePostedTime(req.createdAt)}</span>
+                        </span>
+                        <span>شناسه: #{req.id}</span>
+                      </div>
+
                       <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-800/80">
                         <Link
                           href={`/property/${req.id}`}
-                          className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 text-violet-300 border border-violet-500/30 text-xs font-bold transition-all"
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 text-violet-300 border border-violet-500/30 text-xs font-bold transition-all"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
                           <span>مشاهده آگهی</span>
                         </Link>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setShareProperty({
+                              id: req.id,
+                              title: req.title,
+                              district: req.district,
+                              priceLabel: budgetDisplay
+                            })
+                          }
+                          className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/30 text-xs font-bold transition-all cursor-pointer"
+                          title="اشتراک‌گذاری آگهی"
+                        >
+                          <Share2 className="w-3.5 h-3.5" />
+                          <span>اشتراک</span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleDeleteBuyerRequest(req.id)}
@@ -2255,7 +2302,8 @@ export default function BuyerDashboardView({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               {[
                 { role: "buyer" as const, title: "متقاضی و خریدار مسکن", desc: "جستجوی ملک، رهن و اجاره، خرید، تهاتر دارایی و ذخیره فایل‌ها", icon: Sparkles, requiresApproval: false },
-                { role: "seller" as const, title: "مالک یا سازنده مسکن", desc: "ثبت مستقیم فایل ملکی، فروش، رهن، تهاتر و مشارکت در ساخت", icon: KeyRound, requiresApproval: false },
+                { role: "seller" as const, title: "مالک شخصی", desc: "ثبت مستقیم ملک شخصی برای فروش، رهن، اجاره یا تهاتر", icon: KeyRound, requiresApproval: false },
+                { role: "developer" as const, title: "سازنده و انبوه‌ساز شرکتی", desc: "مدیریت پروژه‌های ساختمانی، پیش‌فروش واحدها، رزومه و هویت حقوقی شرکت", icon: HardHat, requiresApproval: true },
                 { role: "agent" as const, title: "مشاور رسمی املاک", desc: "فایلینگ تخصصی، همراهی مشتریان و حضور در اتاق نشست آنلاین", icon: Briefcase, requiresApproval: true },
                 { role: "agency" as const, title: "دفتر یا سرپرست آژانس", desc: "پنل سازمانی دپارتمان، مدیریت مشاوران، فایلینگ و نظارت قرارداد", icon: Building, requiresApproval: true }
               ].map((r) => {
@@ -2294,7 +2342,7 @@ export default function BuyerDashboardView({
               })}
             </div>
 
-            {(selectedNewRole === "agent" || selectedNewRole === "agency") && (
+            {(selectedNewRole === "developer" || selectedNewRole === "agent" || selectedNewRole === "agency") && (
               <div className="p-4 rounded-2xl bg-slate-950/80 border border-violet-500/30 space-y-3 animate-fadeIn">
                 <div className="flex items-center gap-2 text-xs font-black text-violet-300">
                   <ShieldCheck className="w-4 h-4 text-violet-400 shrink-0" />
@@ -2328,14 +2376,16 @@ export default function BuyerDashboardView({
                     />
                   </div>
                 </div>
-                {selectedNewRole === "agency" && (
+                {(selectedNewRole === "agency" || selectedNewRole === "developer") && (
                   <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-slate-300">نام دفتر یا دپارتمان املاک <span className="text-rose-400">*</span></label>
+                    <label className="text-[11px] font-bold text-slate-300">
+                      {selectedNewRole === "developer" ? "نام شرکت یا گروه ساختمانی" : "نام دفتر یا دپارتمان املاک"} <span className="text-rose-400">*</span>
+                    </label>
                     <input
                       type="text"
                       value={upgradeAgencyName}
                       onChange={(e) => setUpgradeAgencyName(e.target.value)}
-                      placeholder="مثال: دپارتمان املاک پایتخت سعادت‌آباد"
+                      placeholder={selectedNewRole === "developer" ? "مثال: گروه ساختمانی آریا سازه" : "مثال: دپارتمان املاک پایتخت سعادت‌آباد"}
                       className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white focus:outline-none focus:border-violet-500"
                     />
                   </div>
@@ -2362,7 +2412,7 @@ export default function BuyerDashboardView({
               >
                 {roleSwitching ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
                 <span>
-                  {selectedNewRole === "agent" || selectedNewRole === "agency"
+                  {selectedNewRole === "developer" || selectedNewRole === "agent" || selectedNewRole === "agency"
                     ? "ارسال درخواست ارتقای رسته برای تأیید مدیریت"
                     : "اعمال و ذخیره رسته کاربری جدید"}
                 </span>
@@ -2464,6 +2514,16 @@ export default function BuyerDashboardView({
           </div>
         </div>
       )}
+
+      <UndoDeleteToast
+        item={pendingUndoDelete}
+        onClear={() => setPendingUndoDelete(null)}
+      />
+
+      <PropertyShareModal
+        property={shareProperty}
+        onClose={() => setShareProperty(null)}
+      />
     </div>
   );
 }

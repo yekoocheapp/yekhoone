@@ -10,6 +10,9 @@ import PropertySubmissionForm from "@/components/PropertySubmissionForm";
 import BookmarkedPropertiesPanel from "@/components/profile/BookmarkedPropertiesPanel";
 import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
 import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
+import { UndoDeleteToast, type PendingUndoItem } from "@/components/UndoDeleteToast";
+import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
+import { formatRelativePostedTime } from "@/lib/relativeTime";
 import {
   Building2,
   Bookmark,
@@ -35,7 +38,8 @@ import {
   X,
   Check,
   AlertTriangle,
-  Settings
+  Settings,
+  Clock
 } from "lucide-react";
 import { formatPersianNumber } from "@/data/properties";
 import { formatPriceCommas } from "@/lib/persianNumberWords";
@@ -270,7 +274,8 @@ export default function AgentDashboardView({
   const [searchQuery, setSearchQuery] = useState("");
 
   // Bump State
-  const [bumpingId, setBumpingId] = useState<number | null>(null);
+  const [pendingUndoDelete, setPendingUndoDelete] = useState<PendingUndoItem | null>(null);
+  const [shareProperty, setShareProperty] = useState<ShareableProperty | null>(null);
   const [actionToast, setActionToast] = useState<string | null>(null);
 
   // Delete State
@@ -636,55 +641,44 @@ export default function AgentDashboardView({
     }
   };
 
-  // Delete Property
-  const handleDeleteProperty = async (propId: number) => {
-    setDeletingPropertyId(propId);
+  // Delete Property with 5-second Undo countdown
+  const handleDeleteProperty = (propId: number) => {
+    const target = managedProperties.find((p) => p.id === propId);
+    if (!target) return;
     setErrorMessage(null);
-    try {
-      const res = await fetch(`/api/properties/${propId}`, {
-        method: "DELETE"
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "خطا در حذف فایل ملکی");
-      setManagedProperties(prev => prev.filter(p => p.id !== propId));
-      setConfirmDeleteProperty(null);
-      setActionToast("فایل ملکی با موفقیت از سیستم حذف گردید.");
-    } catch (err: unknown) {
-      setErrorMessage(err instanceof Error ? err.message : "خطا در حذف ملک");
-    } finally {
-      setDeletingPropertyId(null);
-      setTimeout(() => setActionToast(null), 5000);
-    }
-  };
+    setConfirmDeleteProperty(null);
+    setManagedProperties((prev) => prev.filter((p) => p.id !== propId));
 
-  // Algorithmic Bump
-  const handleBump = async (propertyId: number, propertyTitle: string) => {
-    setBumpingId(propertyId);
-    try {
-      const res = await fetch("/api/properties/bump", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ propertyId })
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setActionToast(`فایل «${propertyTitle}» با موفقیت نردبان شد و در صدر نتایج جستجو قرار گرفت.`);
-        setTimeout(() => setActionToast(null), 5000);
-        setManagedProperties(prev =>
-          prev.map(p =>
-            p.id === propertyId ? { ...p, lastAlgorithmicBump: "لحظاتی پیش" } : p
-          )
+    setPendingUndoDelete({
+      id: `agent-prop-${propId}-${Date.now()}`,
+      label: `حذف فایل «${target.title}»`,
+      sublabel: "تا ۵ ثانیه فرصت بازگشت دارید...",
+      durationMs: 5000,
+      onUndo: () => {
+        setManagedProperties((prev) =>
+          prev.some((p) => p.id === target.id) ? prev : [target, ...prev]
         );
-      } else {
-        setActionToast(data.error || "خطا در نردبان فایل");
-        setTimeout(() => setActionToast(null), 5000);
+        setActionToast("حذف فایل ملکی لغو شد و به فهرست بازگشت.");
+        setTimeout(() => setActionToast(null), 3500);
+      },
+      onCommit: async () => {
+        setDeletingPropertyId(propId);
+        try {
+          const res = await fetch(`/api/properties/${propId}`, { method: "DELETE" });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "خطا در حذف فایل ملکی");
+          setActionToast("فایل ملکی با موفقیت از سیستم حذف گردید.");
+        } catch (err: unknown) {
+          setManagedProperties((prev) =>
+            prev.some((p) => p.id === target.id) ? prev : [target, ...prev]
+          );
+          setErrorMessage(err instanceof Error ? err.message : "خطا در حذف ملک");
+        } finally {
+          setDeletingPropertyId(null);
+          setTimeout(() => setActionToast(null), 5000);
+        }
       }
-    } catch {
-      setActionToast("خطای شبکه در ارتباط با سرور");
-      setTimeout(() => setActionToast(null), 5000);
-    } finally {
-      setBumpingId(null);
-    }
+    });
   };
 
   // Save Credentials
@@ -853,7 +847,7 @@ export default function AgentDashboardView({
 
       {/* Tab Navigation (matching BuyerDashboardView layout) */}
       {!standaloneMode && (
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 border-b border-slate-800/80 scrollbar-none">
+        <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-slate-800/80">
           <button
             type="button"
             onClick={() => setActiveTab("listings")}
@@ -1202,31 +1196,44 @@ export default function AgentDashboardView({
                     </div>
 
                     {/* Property Card Actions */}
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1">
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="w-3 h-3 text-slate-400" />
+                        <span>{formatRelativePostedTime((prop as unknown as { createdAt?: string }).createdAt)}</span>
+                      </span>
+                      <span>شناسه: #{prop.id}</span>
+                    </div>
                     <div className="pt-2 flex items-center gap-1.5">
-                      {/* Bump Button */}
+                      {/* Share Button */}
                       <button
                         type="button"
-                        disabled={bumpingId === prop.id}
-                        onClick={() => handleBump(prop.id, prop.title)}
-                        className="flex-1 flex items-center justify-center gap-1 py-2 px-2.5 rounded-xl bg-blue-600/20 hover:bg-blue-600 border border-blue-500/40 text-blue-300 hover:text-white text-xs font-bold transition-all disabled:opacity-50"
-                        title="ارتقا و نردبان فایل به صدر نتایج جستجو"
+                        onClick={() =>
+                          setShareProperty({
+                            id: prop.id,
+                            title: prop.title,
+                            district: prop.district,
+                            priceLabel:
+                              prop.type === "rent"
+                                ? `ودیعه: ${prop.deposit || "توافقی"} / اجاره: ${prop.rent || "توافقی"}`
+                                : prop.totalPrice || "توافقی"
+                          })
+                        }
+                        className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 text-sky-300 text-xs font-bold transition-all cursor-pointer"
+                        title="اشتراک‌گذاری آگهی"
                       >
-                        {bumpingId === prop.id ? (
-                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Rocket className="w-3.5 h-3.5 text-blue-400" />
-                        )}
-                        <span>نردبان</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>اشتراک</span>
                       </button>
 
                       {/* Edit Button */}
                       <button
                         type="button"
                         onClick={() => handleOpenEditModal(prop)}
-                        className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-all"
+                        className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white text-xs font-bold transition-all"
                         title="ویرایش مشخصات فایل ملکی"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
+                        <span>ویرایش</span>
                       </button>
 
                       {/* Delete Button - Only shown if authenticated agent is creator/owner */}
@@ -1349,17 +1356,44 @@ export default function AgentDashboardView({
                         <Link
                           href={`/property/${req.id}`}
                           target="_blank"
-                          className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 text-violet-300 border border-violet-500/30 text-xs font-bold transition-all"
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 text-violet-300 border border-violet-500/30 text-xs font-bold transition-all"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
-                          <span>مشاهده آگهی</span>
+                          <span>مشاهده</span>
                         </Link>
                         <button
                           type="button"
-                          onClick={async () => {
+                          onClick={() =>
+                            setShareProperty({
+                              id: req.id,
+                              title: req.title,
+                              district: req.district
+                            })
+                          }
+                          className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/30 text-xs font-bold transition-all cursor-pointer"
+                        >
+                          <span>اشتراک</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
                             if (!window.confirm("آیا از حذف این درخواست ملک اطمینان دارید؟")) return;
-                            setAgentRequests((prev) => prev.filter((item) => item.id !== req.id));
-                            await fetch(`/api/properties/${req.id}`, { method: "DELETE" });
+                            const targetReq = req;
+                            setAgentRequests((prev) => prev.filter((item) => item.id !== targetReq.id));
+                            setPendingUndoDelete({
+                              id: `agent-req-${targetReq.id}-${Date.now()}`,
+                              label: `حذف درخواست «${targetReq.title}»`,
+                              sublabel: "تا ۵ ثانیه فرصت بازگشت دارید...",
+                              durationMs: 5000,
+                              onUndo: () => {
+                                setAgentRequests((prev) =>
+                                  prev.some((item) => item.id === targetReq.id) ? prev : [targetReq, ...prev]
+                                );
+                              },
+                              onCommit: async () => {
+                                await fetch(`/api/properties/${targetReq.id}`, { method: "DELETE" });
+                              }
+                            });
                           }}
                           className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 text-xs font-bold transition-all"
                         >
@@ -2361,6 +2395,16 @@ export default function AgentDashboardView({
           </div>
         </div>
       )}
+
+      <UndoDeleteToast
+        item={pendingUndoDelete}
+        onClear={() => setPendingUndoDelete(null)}
+      />
+
+      <PropertyShareModal
+        property={shareProperty}
+        onClose={() => setShareProperty(null)}
+      />
     </div>
   );
 }

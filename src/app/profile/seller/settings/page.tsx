@@ -7,7 +7,7 @@ export default function SellerSettingsPage() {
     <SellerSubPageShell
       tab="settings"
       title="احراز هویت و اسناد مالکیت"
-      subtitle="مدارک مالکیت و تنظیمات تخصصی مالک و سازنده"
+      subtitle="مدارک مالکیت و تنظیمات تخصصی مالک شخصی"
     />
   );
 }

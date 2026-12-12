@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { Bookmark, BookmarkCheck, X } from "lucide-react";
+import { DEFAULT_CITY, DEFAULT_PROVINCE } from "@/data/iranLocations";
 import {
   UserRole,
   BaseUserProfile,
@@ -18,10 +19,38 @@ import {
   INITIAL_NESHASST
 } from "@/data/users";
 
+export type LocationSource = "account" | "guest_explicit" | "gps" | "deep_link" | "default";
+
+function persistLocationCookie(province: string, city: string, source: LocationSource) {
+  if (typeof document === "undefined") return;
+  try {
+    const val = encodeURIComponent(JSON.stringify({ province, city, source }));
+    document.cookie = `yekhoone_loc=${val}; path=/; max-age=31536000; SameSite=Lax`;
+  } catch {}
+}
+
+function readLocationCookie(): { province?: string; city?: string; source?: LocationSource } | null {
+  if (typeof document === "undefined") return null;
+  try {
+    const match = document.cookie.match(/(?:^|;\s*)yekhoone_loc=([^;]+)/);
+    if (!match) return null;
+    return JSON.parse(decodeURIComponent(match[1]));
+  } catch {
+    return null;
+  }
+}
+
 interface UserContextType {
   currentRole: UserRole;
   setCurrentRole: (role: UserRole) => void;
   baseUser: BaseUserProfile | null;
+  activeProvince: string;
+  activeCity: string;
+  hasExplicitLocation: boolean;
+  locationReady: boolean;
+  locationSource: LocationSource;
+  updateActiveLocation: (province: string, city: string, source?: LocationSource) => Promise<{ success: boolean; error?: string; message?: string }>;
+  captureDeepLinkLocation: (province?: string, city?: string) => void;
   buyerProfile: BuyerProfile;
   sellerProfile: SellerProfile;
   agentProfile: AgentProfile;
@@ -31,7 +60,7 @@ interface UserContextType {
   isFavorite: (propertyId: number) => boolean;
 
   // Classic sign-up & sign-in for everyone
-  signUpClassic: (data: { firstName: string; lastName: string; contact: string; password?: string; role?: UserRole; extraFields?: Record<string, unknown> }) => Promise<{ success: boolean; error?: string; userName?: string }>;
+  signUpClassic: (data: { firstName: string; lastName: string; contact: string; password?: string; role?: UserRole; province?: string; city?: string; extraFields?: Record<string, unknown> }) => Promise<{ success: boolean; error?: string; userName?: string }>;
   signInClassic: (data: { contact: string; password?: string }) => Promise<{ success: boolean; error?: string; userName?: string }>;
 
   // Category completion in Profile
@@ -108,6 +137,11 @@ const UserContext = createContext<UserContextType | undefined>(undefined);
 export function UserProvider({ children }: { children: React.ReactNode }) {
   const [currentRole, setCurrentRole] = useState<UserRole>("guest");
   const [baseUser, setBaseUser] = useState<BaseUserProfile | null>(null);
+  const [activeProvince, setActiveProvince] = useState<string>(DEFAULT_PROVINCE);
+  const [activeCity, setActiveCity] = useState<string>(DEFAULT_CITY);
+  const [hasExplicitLocation, setHasExplicitLocation] = useState<boolean>(false);
+  const [locationReady, setLocationReady] = useState<boolean>(false);
+  const [locationSource, setLocationSource] = useState<LocationSource>("default");
   const [buyerProfile, setBuyerProfile] = useState<BuyerProfile>(INITIAL_BUYER_PROFILE);
   const [sellerProfile, setSellerProfile] = useState<SellerProfile>(INITIAL_SELLER_PROFILE);
   const [agentProfile, setAgentProfile] = useState<AgentProfile>(INITIAL_AGENT_PROFILE);
@@ -138,9 +172,25 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         if (savedBase) {
           const parsed = JSON.parse(savedBase);
           setBaseUser(parsed);
+          if (parsed?.province) setActiveProvince(parsed.province);
+          if (parsed?.city) setActiveCity(parsed.city);
+          setHasExplicitLocation(true);
+          setLocationSource("account");
+        } else {
+          const savedGuestLoc = localStorage.getItem("yekhoone_active_location");
+          const cookieLoc = readLocationCookie();
+          const loc = savedGuestLoc ? JSON.parse(savedGuestLoc) : cookieLoc;
+          if (loc?.province && loc?.city) {
+            setActiveProvince(loc.province);
+            setActiveCity(loc.city);
+            if (loc?.confirmed || loc?.source === "guest_explicit" || loc?.source === "gps" || loc?.source === "deep_link") {
+              setHasExplicitLocation(true);
+              setLocationSource((loc.source as LocationSource) || "guest_explicit");
+            }
+          }
         }
         const savedRole = localStorage.getItem("yekhoone_user_role") as UserRole;
-        if (savedRole && ["buyer", "seller", "agent", "agency", "admin", "guest"].includes(savedRole)) {
+        if (savedRole && ["buyer", "seller", "developer", "agent", "agency", "admin", "guest"].includes(savedRole)) {
           setCurrentRole(savedRole);
         }
         const savedBuyer = localStorage.getItem("yekhoone_buyer_profile");
@@ -182,16 +232,32 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
               contact: dbUser.contact,
               email: dbUser.email || (dbUser.contact.includes("@") ? dbUser.contact : undefined),
               phone: dbUser.phone || (!dbUser.contact.includes("@") ? dbUser.contact : undefined),
+              province: dbUser.province || DEFAULT_PROVINCE,
+              city: dbUser.city || DEFAULT_CITY,
               registeredAt: formattedDate,
               isVerified: Boolean(dbUser.isVerified),
               createdAt: dbUser.createdAt,
               isCategoryCompleted: true,
-              selectedCategory: (uRole === "buyer" || uRole === "seller" || uRole === "agent" || uRole === "agency") ? uRole : undefined
+              selectedCategory: (uRole === "buyer" || uRole === "seller" || uRole === "developer" || uRole === "agent" || uRole === "agency") ? uRole : undefined
             };
             setBaseUser(updatedBase);
             setCurrentRole(uRole);
+            const accProv = updatedBase.province || DEFAULT_PROVINCE;
+            const accCity = updatedBase.city || DEFAULT_CITY;
+            setActiveProvince(accProv);
+            setActiveCity(accCity);
+            setHasExplicitLocation(true);
+            setLocationSource("account");
+            setLocationReady(true);
             localStorage.setItem("yekhoone_base_user", JSON.stringify(updatedBase));
             localStorage.setItem("yekhoone_user_role", uRole);
+            localStorage.setItem("yekhoone_active_location", JSON.stringify({
+              province: accProv,
+              city: accCity,
+              confirmed: true,
+              source: "account"
+            }));
+            persistLocationCookie(accProv, accCity, "account");
 
             // Fetch live database favorites
             fetch("/api/favorites")
@@ -211,6 +277,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
             setCurrentRole("guest");
             localStorage.removeItem("yekhoone_base_user");
             localStorage.setItem("yekhoone_user_role", "guest");
+            setLocationReady(true);
           }
         })
         .catch(() => {
@@ -219,6 +286,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
           setCurrentRole("guest");
           localStorage.removeItem("yekhoone_base_user");
           localStorage.setItem("yekhoone_user_role", "guest");
+          setLocationReady(true);
         });
     }
   }, []);
@@ -273,12 +341,89 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       localStorage.removeItem("yekhoone_seller_profile");
       localStorage.removeItem("yekhoone_agent_profile");
       localStorage.removeItem("yekhoone_agency_profile");
+      if (window.location.pathname.startsWith("/profile")) {
+        window.location.replace("/");
+      }
     }
   };
 
+  const captureDeepLinkLocation = (province?: string, city?: string) => {
+    if (!province || !city) return;
+    // Only apply contextual deep-link location if user is a guest who hasn't explicitly chosen yet
+    if (baseUser && currentRole !== "guest") return;
+    if (hasExplicitLocation) return;
+    setActiveProvince(province);
+    setActiveCity(city);
+    setHasExplicitLocation(true);
+    setLocationSource("deep_link");
+    if (typeof window !== "undefined") {
+      localStorage.setItem(
+        "yekhoone_active_location",
+        JSON.stringify({ province, city, confirmed: true, source: "deep_link" })
+      );
+      persistLocationCookie(province, city, "deep_link");
+    }
+  };
+
+  const updateActiveLocation = async (
+    province: string,
+    city: string,
+    source: LocationSource = "guest_explicit"
+  ): Promise<{ success: boolean; error?: string; message?: string }> => {
+    const cleanProv = province.trim();
+    const cleanCity = city.trim();
+    if (!cleanProv || !cleanCity) {
+      return { success: false, error: "لطفاً استان و شهر معتبر انتخاب کنید." };
+    }
+
+    if (baseUser && currentRole !== "guest") {
+      try {
+        const res = await fetch("/api/profile/location", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ province: cleanProv, city: cleanCity })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          return { success: false, error: data.error || "خطا در تغییر استان و شهر." };
+        }
+        setActiveProvince(cleanProv);
+        setActiveCity(cleanCity);
+        setHasExplicitLocation(true);
+        setLocationSource("account");
+        updateBaseUser({ province: cleanProv, city: cleanCity });
+        if (typeof window !== "undefined") {
+          localStorage.setItem(
+            "yekhoone_active_location",
+            JSON.stringify({ province: cleanProv, city: cleanCity, confirmed: true, source: "account" })
+          );
+          persistLocationCookie(cleanProv, cleanCity, "account");
+        }
+        return { success: true, message: data.message };
+      } catch {
+        return { success: false, error: "خطا در برقراری ارتباط با سرور." };
+      }
+    }
+
+    setActiveProvince(cleanProv);
+    setActiveCity(cleanCity);
+    setHasExplicitLocation(true);
+    setLocationSource(source);
+    if (typeof window !== "undefined") {
+      localStorage.setItem(
+        "yekhoone_active_location",
+        JSON.stringify({ province: cleanProv, city: cleanCity, confirmed: true, source })
+      );
+      persistLocationCookie(cleanProv, cleanCity, source);
+    }
+    return { success: true, message: `منطقه نمایش به «${cleanProv}، ${cleanCity}» تغییر یافت.` };
+  };
+
   // Step 1: Real Database Sign-Up via Backend API
-  const signUpClassic = async (data: { firstName: string; lastName: string; contact: string; password?: string; role?: UserRole; extraFields?: Record<string, unknown> }): Promise<{ success: boolean; error?: string; userName?: string }> => {
+  const signUpClassic = async (data: { firstName: string; lastName: string; contact: string; password?: string; role?: UserRole; province?: string; city?: string; extraFields?: Record<string, unknown> }): Promise<{ success: boolean; error?: string; userName?: string }> => {
     const chosenRole: UserRole = data.role && data.role !== "guest" ? data.role : "buyer";
+    const chosenProvince = data.province || activeProvince || DEFAULT_PROVINCE;
+    const chosenCity = data.city || activeCity || DEFAULT_CITY;
     try {
       const res = await fetch("/api/auth/signup", {
         method: "POST",
@@ -289,6 +434,8 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
           contact: data.contact.trim(),
           password: data.password || "123456",
           role: chosenRole,
+          province: chosenProvince,
+          city: chosenCity,
           ...(data.extraFields || {})
         })
       });
@@ -299,6 +446,8 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       }
 
       const u = json.user;
+      const resolvedProv = u.province || chosenProvince;
+      const resolvedCity = u.city || chosenCity;
       const newBase: BaseUserProfile = {
         id: u.id,
         firstName: data.firstName.trim(),
@@ -307,16 +456,21 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         contact: u.contact,
         email: u.contact.includes("@") ? u.contact : undefined,
         phone: !u.contact.includes("@") ? u.contact : undefined,
+        province: resolvedProv,
+        city: resolvedCity,
         registeredAt: "پایگاه داده",
         isCategoryCompleted: true,
-        selectedCategory: (chosenRole === "buyer" || chosenRole === "seller" || chosenRole === "agent" || chosenRole === "agency") ? chosenRole : undefined
+        selectedCategory: (chosenRole === "buyer" || chosenRole === "seller" || chosenRole === "developer" || chosenRole === "agent" || chosenRole === "agency") ? chosenRole : undefined
       };
 
       setBaseUser(newBase);
+      setActiveProvince(resolvedProv);
+      setActiveCity(resolvedCity);
       handleSetRole(chosenRole);
       if (typeof window !== "undefined") {
         localStorage.setItem("yekhoone_base_user", JSON.stringify(newBase));
         localStorage.setItem("yekhoone_user_role", chosenRole);
+        localStorage.setItem("yekhoone_active_location", JSON.stringify({ province: resolvedProv, city: resolvedCity }));
       }
 
       // Sync bookmarked properties from SQLite DB immediately upon sign-in
@@ -361,6 +515,8 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       const u = json.user;
       const chosenRole: UserRole = (u.role as UserRole) || "buyer";
       const names = (u.fullName || "").trim().split(" ");
+      const resolvedProv = u.province || DEFAULT_PROVINCE;
+      const resolvedCity = u.city || DEFAULT_CITY;
       const newBase: BaseUserProfile = {
         id: u.id,
         firstName: names[0] || "",
@@ -369,16 +525,21 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         contact: u.contact,
         email: u.contact.includes("@") ? u.contact : undefined,
         phone: !u.contact.includes("@") ? u.contact : undefined,
+        province: resolvedProv,
+        city: resolvedCity,
         registeredAt: "پایگاه داده",
         isCategoryCompleted: true,
-        selectedCategory: (chosenRole === "buyer" || chosenRole === "seller" || chosenRole === "agent" || chosenRole === "agency") ? chosenRole : undefined
+        selectedCategory: (chosenRole === "buyer" || chosenRole === "seller" || chosenRole === "developer" || chosenRole === "agent" || chosenRole === "agency") ? chosenRole : undefined
       };
 
       setBaseUser(newBase);
+      setActiveProvince(resolvedProv);
+      setActiveCity(resolvedCity);
       handleSetRole(chosenRole);
       if (typeof window !== "undefined") {
         localStorage.setItem("yekhoone_base_user", JSON.stringify(newBase));
         localStorage.setItem("yekhoone_user_role", chosenRole);
+        localStorage.setItem("yekhoone_active_location", JSON.stringify({ province: resolvedProv, city: resolvedCity }));
       }
 
       // Sync bookmarked properties from SQLite DB immediately upon sign-in
@@ -730,6 +891,13 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         currentRole,
         setCurrentRole: handleSetRole,
         baseUser,
+        activeProvince,
+        activeCity,
+        hasExplicitLocation,
+        locationReady,
+        locationSource,
+        updateActiveLocation,
+        captureDeepLinkLocation,
         buyerProfile,
         sellerProfile,
         agentProfile,

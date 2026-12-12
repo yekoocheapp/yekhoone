@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import {
   Check,
   CheckCheck,
@@ -10,7 +11,10 @@ import {
   Mic,
   ExternalLink,
   Pencil,
-  Trash2
+  Trash2,
+  Maximize2,
+  BedDouble,
+  Home
 } from "lucide-react";
 
 export interface RichChatMessage {
@@ -300,6 +304,98 @@ export default function ChatMessageBubble({
               </div>
             </div>
           )}
+
+        {/* 4.5. Rich Shared Property Card Message */}
+        {type === "property_card" && (() => {
+          let card: {
+            propertyId?: number;
+            title?: string;
+            district?: string;
+            meters?: number;
+            bedrooms?: number;
+            dealLabel?: string;
+            priceLabel?: string;
+            coverImage?: string;
+            note?: string;
+          } = {};
+          try {
+            if (m.attachmentName) card = JSON.parse(m.attachmentName);
+          } catch {}
+          const href = m.attachmentUrl || (card.propertyId ? `/property/${card.propertyId}` : "/");
+          const cover = card.coverImage || "/property-default-cover.svg";
+          return (
+            <div className="space-y-2 min-w-[235px] sm:min-w-[280px] max-w-[310px]">
+              <Link
+                href={href}
+                className="block rounded-2xl overflow-hidden bg-slate-950/90 border border-slate-700/80 hover:border-amber-500/60 transition-all group shadow-md"
+              >
+                <div className="relative h-36 w-full bg-slate-900 overflow-hidden">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={cover}
+                    alt={card.title || "آگهی ملک"}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/20 to-transparent" />
+                  <div className="absolute top-2 inset-x-2 flex items-center justify-between gap-1.5">
+                    {card.dealLabel && (
+                      <span className="px-2 py-0.5 rounded-lg bg-amber-500 text-slate-950 text-[10px] font-black shadow">
+                        {card.dealLabel}
+                      </span>
+                    )}
+                    {card.district && (
+                      <span className="px-2 py-0.5 rounded-lg bg-slate-950/85 border border-white/15 text-slate-200 text-[10px] font-bold truncate max-w-[140px]">
+                        {card.district}
+                      </span>
+                    )}
+                  </div>
+                  <div className="absolute bottom-2 right-2.5 flex items-center gap-1 text-[10px] text-amber-300 font-bold">
+                    <Home className="w-3 h-3" />
+                    <span>یه خونه</span>
+                  </div>
+                </div>
+
+                <div className="p-3 space-y-2">
+                  <h4 className="text-xs font-black text-white group-hover:text-amber-300 transition-colors line-clamp-2 leading-snug">
+                    {card.title || m.body}
+                  </h4>
+
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+                    {typeof card.meters === "number" && card.meters > 0 && (
+                      <span className="inline-flex items-center gap-1 bg-slate-900 px-2 py-0.5 rounded-lg border border-slate-800">
+                        <Maximize2 className="w-3 h-3 text-amber-400" />
+                        <span>{card.meters.toLocaleString("fa-IR")} متر</span>
+                      </span>
+                    )}
+                    {typeof card.bedrooms === "number" && card.bedrooms > 0 && (
+                      <span className="inline-flex items-center gap-1 bg-slate-900 px-2 py-0.5 rounded-lg border border-slate-800">
+                        <BedDouble className="w-3 h-3 text-amber-400" />
+                        <span>{card.bedrooms.toLocaleString("fa-IR")} خواب</span>
+                      </span>
+                    )}
+                  </div>
+
+                  {card.priceLabel && (
+                    <div className="text-xs font-black text-amber-400 pt-1 border-t border-slate-800/80">
+                      {card.priceLabel}
+                    </div>
+                  )}
+
+                  <div className="pt-1 flex items-center justify-center gap-1.5 py-1.5 rounded-xl bg-amber-500/15 group-hover:bg-amber-500 text-amber-300 group-hover:text-slate-950 text-[11px] font-black transition-colors">
+                    <span>مشاهده کامل آگهی</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </div>
+                </div>
+              </Link>
+
+              {card.note && (
+                <p className="whitespace-pre-wrap break-words text-xs text-slate-100 px-1">
+                  {card.note}
+                </p>
+              )}
+            </div>
+          );
+        })()}
 
         {/* 5. Plain Text Message */}
         {type === "text" && (

@@ -1,11 +1,28 @@
 import { NextResponse } from "next/server";
+import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { DEFAULT_CITY, DEFAULT_PROVINCE } from "@/data/iranLocations";
 
 export async function GET() {
   try {
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ authenticated: false, user: null }, { status: 401 });
+    }
+
+    let province = (user as unknown as { province?: string }).province;
+    let city = (user as unknown as { city?: string }).city;
+    if (!province || !city) {
+      try {
+        const rows = await prisma.$queryRaw<Array<{ province: string | null; city: string | null }>>`
+          SELECT province, city FROM User WHERE id = ${user.id} LIMIT 1
+        `;
+        province = rows[0]?.province || DEFAULT_PROVINCE;
+        city = rows[0]?.city || DEFAULT_CITY;
+      } catch {
+        province = DEFAULT_PROVINCE;
+        city = DEFAULT_CITY;
+      }
     }
 
     return NextResponse.json({
@@ -19,6 +36,8 @@ export async function GET() {
         email: user.email,
         phone: user.phone,
         role: user.role,
+        province,
+        city,
         isVerified: user.isVerified,
         createdAt: user.createdAt,
         buyerProfile: user.buyerProfile,
