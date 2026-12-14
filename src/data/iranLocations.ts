@@ -1557,10 +1557,10 @@ export const PROVINCE_HERO_IMAGES: Record<string, ProvinceHeroArtwork> = {
     ready: true
   },
   "کرمانشاه": {
-    src: "/tehran-night-hero.jpg",
+    src: "/province-heroes/kermanshah.jpg",
     alt: "نمای هنری شبانه کرمانشاه — ستون‌های باستانی معبد آناهیتا در کنگاور",
     landmark: "ستون‌های باستانی معبد آناهیتا در کنگاور",
-    ready: false
+    ready: true
   },
   "کرمان": {
     src: "/province-heroes/kerman.jpg",
@@ -1599,46 +1599,46 @@ export const PROVINCE_HERO_IMAGES: Record<string, ProvinceHeroArtwork> = {
     ready: true
   },
   "اردبیل": {
-    src: "/tehran-night-hero.jpg",
+    src: "/province-heroes/ardabil.jpg",
     alt: "نمای هنری شبانه اردبیل — دریاچه شورابیل و انعکاس قله سبلان",
     landmark: "دریاچه شورابیل با انعکاس قله سبلان در شب",
-    ready: false
+    ready: true
   },
   "مرکزی": {
-    src: "/tehran-night-hero.jpg",
+    src: "/province-heroes/markazi.jpg",
     alt: "نمای هنری شبانه مرکزی — ستون‌های باستانی خورهه محلات",
     landmark: "ستون‌های باستانی خورهه محلات و کوهستان سرچشمه",
-    ready: false
+    ready: true
   },
   "قزوین": {
-    src: "/tehran-night-hero.jpg",
+    src: "/province-heroes/qazvin.jpg",
     alt: "نمای هنری شبانه قزوین — قلعه افسانه‌ای الموت بر فراز کوهستان پرستاره",
     landmark: "قلعه افسانه‌ای الموت بر فراز کوهستان پرستاره",
-    ready: false
+    ready: true
   },
   "زنجان": {
-    src: "/tehran-night-hero.jpg",
+    src: "/province-heroes/zanjan.jpg",
     alt: "نمای هنری شبانه زنجان — عمارت تاریخی رختشوی‌خانه و کوه‌های آلاداغ‌لار",
     landmark: "عمارت تاریخی رختشوی‌خانه و کوه‌های رنگین‌کمانی آلاداغ‌لار",
-    ready: false
+    ready: true
   },
   "کردستان": {
-    src: "/tehran-night-hero.jpg",
+    src: "/province-heroes/kurdistan.jpg",
     alt: "نمای هنری شبانه کردستان — روستای پلکانی اورامانات در شب",
     landmark: "روستای پلکانی اورامانات با پنجره‌های طلایی در شب",
-    ready: false
+    ready: true
   },
   "لرستان": {
-    src: "/tehran-night-hero.jpg",
+    src: "/province-heroes/lorestan.jpg",
     alt: "نمای هنری شبانه لرستان — قلعه فلک‌الافلاک خرم‌آباد در شب",
     landmark: "قلعه باشکوه فلک‌الافلاک خرم‌آباد بر فراز تپه با نورپردازی شب",
-    ready: false
+    ready: true
   },
   "چهارمحال و بختیاری": {
-    src: "/tehran-night-hero.jpg",
+    src: "/province-heroes/chaharmahal-bakhtiari.jpg",
     alt: "نمای هنری شبانه چهارمحال و بختیاری — پل زمان‌خان و قله‌های زردکوه",
     landmark: "پل تاریخی زمان‌خان روی زاینده‌رود و قله‌های برفی زردکوه",
-    ready: false
+    ready: true
   },
   "سمنان": {
     src: "/tehran-night-hero.jpg",

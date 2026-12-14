@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import AlgorithmShowcaseSection from "@/components/AlgorithmShowcaseSection";
+import HomeEcosystemShowcase from "@/components/HomeEcosystemShowcase";
 import NotificationBell from "@/components/NotificationBell";
 import PropertyChatModal from "@/components/PropertyChatModal";
 import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
@@ -63,7 +64,8 @@ import {
   MessageSquare,
   Clock,
   Lock,
-  Smartphone
+  Smartphone,
+  Bot
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
 
@@ -442,6 +444,16 @@ export default function HomePage() {
             >
               <Smartphone className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               <span>دانلود اپ</span>
+            </Link>
+
+            {/* Smart Social Bots Anchor Pill */}
+            <Link
+              href="/#messenger-bots"
+              title="آموزش و اتصال بات‌های تلگرام، بله، واتساپ و ایتا"
+              className="hidden lg:inline-flex h-10 items-center gap-1.5 px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] backdrop-blur-md border border-white/15 hover:border-sky-400/50 text-xs text-slate-100 font-semibold transition-all shadow-sm whitespace-nowrap"
+            >
+              <Bot className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+              <span>بات‌های هوشمند</span>
             </Link>
 
             {/* Active City Selector Pill (Nationwide 31 Provinces) */}
@@ -1271,6 +1283,13 @@ export default function HomePage() {
           </nav>
         )}
 
+        {/* ==================== 0. MOBILE APPS & MESSENGER BOTS SHOWCASE + TUTORIALS ==================== */}
+        <HomeEcosystemShowcase
+          activeCity={activeCity}
+          isAuthenticated={Boolean(baseUser && currentRole !== "guest")}
+          onStartSaveSearch={handleOpenSaveSearch}
+        />
+
         {/* ==================== 1. HOW THE ALGORITHM WORKS (PHOTO + INFOGRAPHIC + FULL GUIDE) ==================== */}
         <AlgorithmShowcaseSection
           heroImageSrc={heroArtwork.src}
@@ -1437,16 +1456,16 @@ export default function HomePage() {
             </div>
             <div>
               <span className="font-bold text-white text-sm">یه خونه (YeKhoone)</span>
-              <p className="text-[11px] text-slate-500">سامانه معاملات مسکن و نقشه هوشمند تهران</p>
+              <p className="text-[11px] text-slate-500">سامانه هوشمند معاملات مسکن و نقشه سراسر ایران</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-6 text-slate-400">
+          <div className="flex flex-wrap items-center justify-center gap-5 text-slate-400">
             <Link href="/" className="hover:text-white">صفحه اصلی</Link>
             <Link href="/map" className="hover:text-white">اطلس نقشه</Link>
+            <Link href="/#mobile-apps" className="hover:text-emerald-300">اپلیکیشن موبایل</Link>
+            <Link href="/#messenger-bots" className="hover:text-sky-300">بات‌های پیام‌رسان</Link>
             <Link href="/#algorithm" className="hover:text-white">الگوریتم عادلانه</Link>
-            <span>شرایط و قوانین</span>
-            <span>پشتیبانی</span>
           </div>
 
           <div className="text-slate-500">

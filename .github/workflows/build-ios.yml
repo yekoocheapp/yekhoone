@@ -1,0 +1,144 @@
+name: Build iOS Native App (IPA & Simulator)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_target:
+        description: "خروجی مورد نظر (هر دو، فایل نصب آیفون یا فایل شبیه‌ساز مرورگر)"
+        required: true
+        type: choice
+        default: "both"
+        options:
+          - both
+          - ipa
+          - simulator
+      api_url:
+        description: "آدرس سرور بک‌اند متصل به اپ iOS"
+        required: true
+        type: string
+        default: "https://yekhoone.ir"
+
+jobs:
+  build-ios:
+    name: Build iOS on macOS
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: npm install --legacy-peer-deps
+
+      - name: Prebuild native iOS project
+        working-directory: mobile
+        env:
+          EXPO_PUBLIC_API_URL: ${{ inputs.api_url }}
+        run: npx expo prebuild --platform ios --clean --no-install
+
+      - name: Install CocoaPods dependencies
+        working-directory: mobile/ios
+        env:
+          LANG: en_US.UTF-8
+        run: pod install
+
+      - name: Detect Xcode workspace and scheme
+        working-directory: mobile/ios
+        run: |
+          WORKSPACE=$(find . -maxdepth 1 -name "*.xcworkspace" | head -n 1)
+          if [ -z "$WORKSPACE" ]; then
+            echo "ERROR: No .xcworkspace found in mobile/ios"
+            exit 1
+          fi
+          SCHEME=$(xcodebuild -list -workspace "$WORKSPACE" -json | python3 -c "import sys, json; data = json.load(sys.stdin); schemes = [s for s in data.get('workspace', {}).get('schemes', []) if not s.startswith('Pods')]; print(schemes[0] if schemes else '')")
+          if [ -z "$SCHEME" ]; then
+            echo "ERROR: Could not detect primary Xcode scheme"
+            exit 1
+          fi
+          echo "IOS_WORKSPACE=$WORKSPACE" >> "$GITHUB_ENV"
+          echo "IOS_SCHEME=$SCHEME" >> "$GITHUB_ENV"
+          echo "Detected Workspace: $WORKSPACE | Scheme: $SCHEME"
+
+      - name: Build Unsigned IPA (iPhone Release)
+        if: inputs.build_target == 'both' || inputs.build_target == 'ipa'
+        working-directory: mobile/ios
+        env:
+          EXPO_PUBLIC_API_URL: ${{ inputs.api_url }}
+        run: |
+          xcodebuild \
+            -workspace "$IOS_WORKSPACE" \
+            -scheme "$IOS_SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/device \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+          APP_PATH=$(find build/device/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "ERROR: Built device .app bundle not found"
+            exit 1
+          fi
+          rm -rf build/payload
+          mkdir -p build/payload/Payload
+          cp -R "$APP_PATH" build/payload/Payload/
+          cd build/payload
+          zip -qry ../yekhoone-ios-unsigned.ipa Payload
+          ls -lh ../yekhoone-ios-unsigned.ipa
+
+      - name: Upload Unsigned IPA Artifact
+        if: inputs.build_target == 'both' || inputs.build_target == 'ipa'
+        uses: actions/upload-artifact@v4
+        with:
+          name: yekhoone-ios-unsigned-ipa
+          path: mobile/ios/build/yekhoone-ios-unsigned.ipa
+          retention-days: 30
+
+      - name: Build iOS Simulator App (for Appetize.io)
+        if: inputs.build_target == 'both' || inputs.build_target == 'simulator'
+        working-directory: mobile/ios
+        env:
+          EXPO_PUBLIC_API_URL: ${{ inputs.api_url }}
+        run: |
+          xcodebuild \
+            -workspace "$IOS_WORKSPACE" \
+            -scheme "$IOS_SCHEME" \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath build/sim \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+          APP_DIR="build/sim/Build/Products/Release-iphonesimulator"
+          APP_NAME=$(find "$APP_DIR" -maxdepth 1 -name "*.app" -exec basename {} \; | head -n 1)
+          if [ -z "$APP_NAME" ]; then
+            echo "ERROR: Built simulator .app bundle not found"
+            exit 1
+          fi
+          mkdir -p build
+          ABS_OUT="$(pwd)/build/yekhoone-ios-simulator.zip"
+          cd "$APP_DIR"
+          zip -qry "$ABS_OUT" "$APP_NAME"
+          ls -lh "$ABS_OUT"
+
+      - name: Upload iOS Simulator Artifact
+        if: inputs.build_target == 'both' || inputs.build_target == 'simulator'
+        uses: actions/upload-artifact@v4
+        with:
+          name: yekhoone-ios-simulator-zip
+          path: mobile/ios/build/yekhoone-ios-simulator.zip
+          retention-days: 30

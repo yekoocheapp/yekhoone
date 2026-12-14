@@ -3,14 +3,22 @@
   "compilerOptions": {
     "strict": true,
     "paths": {
-      "@/*": ["./src/*"],
-      "@yekhoone/shared": ["../packages/shared/src"],
-      "@yekhoone/shared/*": ["../packages/shared/src/*"]
+      "@/*": [
+        "./src/*"
+      ],
+      "@yekhoone/shared": [
+        "../packages/shared/src"
+      ],
+      "@yekhoone/shared/*": [
+        "../packages/shared/src/*"
+      ]
     }
   },
   "include": [
     "**/*.ts",
     "**/*.tsx",
-    "../packages/shared/src/**/*.ts"
+    "../packages/shared/src/**/*.ts",
+    ".expo/types/**/*.ts",
+    "expo-env.d.ts"
   ]
 }

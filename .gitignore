@@ -44,3 +44,8 @@ next-env.d.ts
 
 # runtime chat uploads
 /public/uploads/chat/
+
+# local compiled mobile binaries (distribute via GitHub Releases / server storage)
+/public/downloads/*.apk
+/public/downloads/*.aab
+/public/downloads/*.ipa
