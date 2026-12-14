@@ -1641,34 +1641,34 @@ export const PROVINCE_HERO_IMAGES: Record<string, ProvinceHeroArtwork> = {
     ready: true
   },
   "سمنان": {
-    src: "/tehran-night-hero.jpg",
+    src: "/province-heroes/semnan.jpg",
     alt: "نمای هنری شبانه سمنان — دروازه ارگ سمنان و جنگل ابر شاهرود",
     landmark: "دروازه ارگ تاریخی سمنان و جنگل ابر شاهرود زیر آسمان پرستاره",
-    ready: false
+    ready: true
   },
   "خراسان شمالی": {
-    src: "/tehran-night-hero.jpg",
+    src: "/province-heroes/north-khorasan.jpg",
     alt: "نمای هنری شبانه خراسان شمالی — عمارت آینه‌خانه مفخم بجنورد و آلاداغ",
     landmark: "عمارت آینه‌خانه مفخم بجنورد و کوهستان آلاداغ",
-    ready: false
+    ready: true
   },
   "خراسان جنوبی": {
-    src: "/tehran-night-hero.jpg",
+    src: "/province-heroes/south-khorasan.jpg",
     alt: "نمای هنری شبانه خراسان جنوبی — باغ اکبریه و قلعه بیرجند",
     landmark: "باغ تاریخی اکبریه بیرجند (ثبت جهانی یونسکو) و قلعه بیرجند",
-    ready: false
+    ready: true
   },
   "کهگیلویه و بویراحمد": {
-    src: "/tehran-night-hero.jpg",
+    src: "/province-heroes/kohgiluyeh-boyer-ahmad.jpg",
     alt: "نمای هنری شبانه کهگیلویه و بویراحمد — قله دنا و آبشار یاسوج",
     landmark: "قله باشکوه دنا با قلل برفی زیر کهکشان شب و آبشار یاسوج",
-    ready: false
+    ready: true
   },
   "ایلام": {
-    src: "/tehran-night-hero.jpg",
+    src: "/province-heroes/ilam.jpg",
     alt: "نمای هنری شبانه ایلام — تنگه کافرین و دریاچه دوقلوی سیاهگاو",
     landmark: "تنگه کافرین و دریاچه دوقلوی سیاهگاو",
-    ready: false
+    ready: true
   }
 };
 
