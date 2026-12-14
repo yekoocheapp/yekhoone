@@ -52,19 +52,19 @@ jobs:
       - name: Detect Xcode workspace and scheme
         working-directory: mobile/ios
         run: |
-          WORKSPACE=$(find . -maxdepth 1 -name "*.xcworkspace" | head -n 1)
-          if [ -z "$WORKSPACE" ]; then
-            echo "ERROR: No .xcworkspace found in mobile/ios"
+          WORKSPACE=$(find . -maxdepth 1 -name "*.xcworkspace" -exec basename {} \; | head -n 1)
+          PROJECT=$(find . -maxdepth 1 -name "*.xcodeproj" -exec basename {} \; | head -n 1)
+          if [ -z "$WORKSPACE" ] || [ -z "$PROJECT" ]; then
+            echo "ERROR: .xcworkspace or .xcodeproj not found in mobile/ios"
             exit 1
           fi
-          SCHEME=$(xcodebuild -list -workspace "$WORKSPACE" -json | python3 -c "import sys, json; data = json.load(sys.stdin); schemes = [s for s in data.get('workspace', {}).get('schemes', []) if not s.startswith('Pods')]; print(schemes[0] if schemes else '')")
+          SCHEME=$(xcodebuild -list -project "$PROJECT" -json | python3 -c "import sys, json; data = json.load(sys.stdin); schemes = data.get('project', {}).get('schemes', []); print(schemes[0] if schemes else '')")
           if [ -z "$SCHEME" ]; then
-            echo "ERROR: Could not detect primary Xcode scheme"
-            exit 1
+            SCHEME="${WORKSPACE%.xcworkspace}"
           fi
           echo "IOS_WORKSPACE=$WORKSPACE" >> "$GITHUB_ENV"
           echo "IOS_SCHEME=$SCHEME" >> "$GITHUB_ENV"
-          echo "Detected Workspace: $WORKSPACE | Scheme: $SCHEME"
+          echo "Detected Workspace: $WORKSPACE | Project: $PROJECT | Scheme: $SCHEME"
 
       - name: Build Unsigned IPA (iPhone Release)
         if: inputs.build_target == 'both' || inputs.build_target == 'ipa'
