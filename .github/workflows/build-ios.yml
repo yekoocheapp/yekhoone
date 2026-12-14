@@ -75,6 +75,57 @@ jobs:
         working-directory: mobile
         run: npm install --legacy-peer-deps
 
+      - name: Patch ExpoModulesJSI Swift 6.2 concurrency check
+        working-directory: mobile
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("node_modules/expo-modules-jsi/apple/Sources/ExpoModulesJSI/Runtime/Values/JavaScriptObject.swift")
+          if not path.exists():
+              print("JavaScriptObject.swift not found; skipping patch")
+              raise SystemExit(0)
+
+          text = path.read_text(encoding="utf-8")
+          old = (
+              "    nonisolated(unsafe) let slot = buffer.baseAddress!\n"
+              "    expo.emplaceUndefined(slot)\n"
+              "    defer {\n"
+              "      expo.destroyValues(slot, 1)\n"
+              "    }\n"
+              "    // The runtime can't be deallocated during a call on its JavaScript thread, so it's borrowed without\n"
+              "    // a retain.\n"
+              "    try runtime._withUnsafeGuaranteedRef { runtime in\n"
+              "      try JavaScriptActor.assumeIsolated {\n"
+              "        try encode(JavaScriptValue.Slot(slot), runtime)\n"
+              "      }\n"
+              "    }"
+          )
+          new = (
+              "    let slot = buffer.baseAddress!\n"
+              "    let slotAddress = UInt(bitPattern: slot)\n"
+              "    expo.emplaceUndefined(slot)\n"
+              "    defer {\n"
+              "      expo.destroyValues(slot, 1)\n"
+              "    }\n"
+              "    // The runtime can't be deallocated during a call on its JavaScript thread, so it's borrowed without\n"
+              "    // a retain.\n"
+              "    try runtime._withUnsafeGuaranteedRef { runtime in\n"
+              "      try JavaScriptActor.assumeIsolated {\n"
+              "        let isolatedSlot = UnsafeMutablePointer<facebook.jsi.Value>(bitPattern: slotAddress)!\n"
+              "        try encode(JavaScriptValue.Slot(isolatedSlot), runtime)\n"
+              "      }\n"
+              "    }"
+          )
+
+          if old not in text:
+              print("ERROR: Expected snippet not found in JavaScriptObject.swift")
+              raise SystemExit(1)
+
+          path.write_text(text.replace(old, new, 1), encoding="utf-8")
+          print("Patched JavaScriptObject.swift successfully")
+          PY
+
       - name: Prebuild native iOS project
         working-directory: mobile
         env:
