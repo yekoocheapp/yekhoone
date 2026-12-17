@@ -35,6 +35,31 @@ interface AppContextValue {
   refreshUser: () => Promise<void>;
   signIn: (contact: string, password: string) => Promise<UserSessionProfile>;
   signUp: (payload: Record<string, unknown>) => Promise<UserSessionProfile>;
+  requestOtp: (phone: string) => Promise<{
+    success: boolean;
+    phone: string;
+    e164: string;
+    operator: string | null;
+    isExistingUser: boolean;
+    expiresInSeconds: number;
+    resendCooldownSeconds: number;
+    devCode?: string;
+  }>;
+  verifyOtp: (
+    phone: string,
+    code: string
+  ) => Promise<
+    | { mode: "signin"; user: UserSessionProfile }
+    | { mode: "needs_onboarding"; onboardingToken: string; phone: string; e164: string }
+  >;
+  completeOtpSignup: (payload: {
+    onboardingToken: string;
+    displayName: string;
+    role: string;
+    province: string;
+    city: string;
+    companyName?: string;
+  }) => Promise<UserSessionProfile>;
   logout: () => Promise<void>;
   toggleFavorite: (propertyId: number) => Promise<boolean>;
   isFavorite: (propertyId: number) => boolean;
@@ -195,6 +220,54 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [registerDevicePush, setLocation]
   );
 
+  const requestOtp = useCallback(async (phone: string) => {
+    return apiClient.requestOtp(phone);
+  }, []);
+
+  const verifyOtp = useCallback(
+    async (phone: string, code: string) => {
+      const res = await apiClient.verifyOtp(phone, code);
+      if (res.mode === "signin") {
+        setUser(res.user);
+        if (res.user.province && res.user.city) {
+          await setLocation(res.user.province, res.user.city);
+        }
+        registerDevicePush();
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+        return { mode: "signin" as const, user: res.user };
+      }
+      Haptics.selectionAsync().catch(() => undefined);
+      return {
+        mode: "needs_onboarding" as const,
+        onboardingToken: res.onboardingToken,
+        phone: res.phone,
+        e164: res.e164,
+      };
+    },
+    [registerDevicePush, setLocation]
+  );
+
+  const completeOtpSignup = useCallback(
+    async (payload: {
+      onboardingToken: string;
+      displayName: string;
+      role: string;
+      province: string;
+      city: string;
+      companyName?: string;
+    }) => {
+      const res = await apiClient.completeOtpSignup(payload);
+      setUser(res.user);
+      if (res.user.province && res.user.city) {
+        await setLocation(res.user.province, res.user.city);
+      }
+      registerDevicePush();
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+      return res.user;
+    },
+    [registerDevicePush, setLocation]
+  );
+
   const logout = useCallback(async () => {
     await apiClient.logout(pushToken);
     setUser(null);
@@ -261,6 +334,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       refreshUser,
       signIn,
       signUp,
+      requestOtp,
+      verifyOtp,
+      completeOtpSignup,
       logout,
       toggleFavorite,
       isFavorite,
@@ -277,6 +353,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       refreshUser,
       signIn,
       signUp,
+      requestOtp,
+      verifyOtp,
+      completeOtpSignup,
       logout,
       toggleFavorite,
       isFavorite,

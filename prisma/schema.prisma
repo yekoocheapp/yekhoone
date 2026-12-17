@@ -550,3 +550,19 @@ model AlertDeliveryLog {
   @@index([propertyId, platform])
   @@index([userId, createdAt])
 }
+
+model OtpCode {
+  id          String    @id @default(cuid())
+  phone       String    // Canonical 09XXXXXXXXX
+  codeHash    String    // HMAC SHA-256 hash of 5-digit OTP
+  purpose     String    @default("auth")
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(5)
+  expiresAt   DateTime
+  consumedAt  DateTime?
+  ipAddress   String?
+  createdAt   DateTime  @default(now())
+
+  @@index([phone, createdAt])
+  @@index([expiresAt])
+}

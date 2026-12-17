@@ -4,7 +4,6 @@ import {
   FlatList,
   Modal,
   Pressable,
-  SafeAreaView,
   StyleSheet,
   Text,
   TextInput,
@@ -13,6 +12,7 @@ import {
 import { MapPin, Navigation, Search, X } from "lucide-react-native";
 import { IRAN_PROVINCES_SHARED } from "@yekhoone/shared";
 import { COLORS, FONTS, RADIUS } from "../theme/tokens";
+import { SafeModalWrapper } from "./ui/SafeModalWrapper";
 
 interface CityPickerModalProps {
   visible: boolean;
@@ -59,8 +59,15 @@ export function CityPickerModal({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <SafeAreaView style={styles.root}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle="pageSheet"
+      statusBarTranslucent
+      navigationBarTranslucent
+      onRequestClose={onClose}
+    >
+      <SafeModalWrapper variant="fullscreen" avoidKeyboard backgroundColor={COLORS.bg}>
         <View style={styles.header}>
           <Text style={styles.title}>انتخاب استان و شهر (۳۱ استان ایران)</Text>
           <Pressable onPress={onClose} style={styles.closeBtn}>
@@ -134,7 +141,7 @@ export function CityPickerModal({
             }}
           />
         </View>
-      </SafeAreaView>
+      </SafeModalWrapper>
     </Modal>
   );
 }

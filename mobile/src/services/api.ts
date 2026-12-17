@@ -1,4 +1,4 @@
-import { Platform } from "react-native";
+import { NativeModules, Platform, TurboModuleRegistry } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import * as Device from "expo-device";
 import { YeKhooneApiClient, type AuthTokenPair } from "@yekhoone/shared";
@@ -6,8 +6,45 @@ import { YeKhooneApiClient, type AuthTokenPair } from "@yekhoone/shared";
 const ACCESS_TOKEN_KEY = "yekhoone_access_token_v1";
 const REFRESH_TOKEN_KEY = "yekhoone_refresh_token_v1";
 
-export const API_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL || "https://yekhoone.ir";
+function resolveDevScriptHost(): string | null {
+  try {
+    const sourceCode =
+      (TurboModuleRegistry.get("SourceCode") as {
+        getConstants?: () => { scriptURL?: string };
+      } | null) ??
+      (NativeModules as {
+        SourceCode?: {
+          scriptURL?: string;
+          getConstants?: () => { scriptURL?: string };
+        };
+      })?.SourceCode;
+
+    const scriptURL =
+      sourceCode?.getConstants?.()?.scriptURL ??
+      (sourceCode as { scriptURL?: string } | undefined)?.scriptURL;
+
+    if (!scriptURL) return null;
+    const match = scriptURL.match(/^https?:\/\/([^/:]+)(?::\d+)?\//i);
+    return match?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function resolveApiBaseUrl(): string {
+  if (__DEV__) {
+    const devHost = resolveDevScriptHost();
+    if (devHost === "localhost" || devHost === "127.0.0.1") {
+      return "http://127.0.0.1:3000";
+    }
+    if (devHost && /^\d+\.\d+\.\d+\.\d+$/.test(devHost)) {
+      return `http://${devHost}:3000`;
+    }
+  }
+  return process.env.EXPO_PUBLIC_API_URL || "https://yekhoone.ir";
+}
+
+export const API_BASE_URL = resolveApiBaseUrl();
 
 let sessionExpiredListener: (() => void) | null = null;
 
@@ -53,3 +90,121 @@ export const apiClient = new YeKhooneApiClient({
     sessionExpiredListener?.();
   },
 });
+
+export function resolveMediaUrl(raw?: string | null): string {
+  if (!raw || !raw.trim()) {
+    return `${API_BASE_URL}/tehran-night-hero.jpg`;
+  }
+  const trimmed = raw.trim();
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  if (trimmed.startsWith("/")) {
+    return `${API_BASE_URL}${trimmed}`;
+  }
+  return `${API_BASE_URL}/${trimmed}`;
+}
+
+export async function uploadMediaFile(
+  file: {
+    uri: string;
+    name: string;
+    type: string;
+  },
+  onProgress?: (percent: number) => void,
+): Promise<{ url: string; size: number; type: "image" | "video" }> {
+  const token = await secureTokenStorage.getAccessToken();
+  const formData = new FormData();
+  formData.append("file", {
+    uri: file.uri,
+    name: file.name,
+    type: file.type,
+  } as never);
+
+  return await new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${API_BASE_URL}/api/upload`);
+    xhr.timeout = 120_000;
+
+    if (token) {
+      xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    }
+    xhr.setRequestHeader("x-client-platform", Platform.OS === "ios" ? "ios" : "android");
+    xhr.setRequestHeader("Accept", "application/json");
+
+    if (xhr.upload && onProgress) {
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && event.total > 0) {
+          onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+        }
+      };
+    }
+
+    xhr.onload = () => {
+      let data: {
+        success?: boolean;
+        url?: string;
+        size?: number;
+        type?: "image" | "video";
+        error?: string;
+      } = {};
+      try {
+        data = JSON.parse(xhr.responseText || "{}") as typeof data;
+      } catch {
+        data = {};
+      }
+
+      if (xhr.status < 200 || xhr.status >= 300 || !data.url) {
+        reject(new Error(data.error || "خطا در آپلود فایل رسانه"));
+        return;
+      }
+
+      resolve({
+        url: data.url,
+        size: Number(data.size || 0),
+        type: data.type === "video" ? "video" : "image",
+      });
+    };
+
+    xhr.onerror = () => {
+      reject(new Error("خطا در اتصال به سرور هنگام آپلود فایل"));
+    };
+
+    xhr.ontimeout = () => {
+      reject(new Error("زمان آپلود فایل به پایان رسید؛ لطفاً دوباره تلاش کنید"));
+    };
+
+    xhr.send(formData);
+  });
+}
+
+export async function reverseGeocodeLocation(params: {
+  lat: number;
+  lng: number;
+  mode: "exact" | "approximate";
+  city: string;
+  district: string;
+  radius: number;
+}): Promise<string | null> {
+  try {
+    const qs = new URLSearchParams({
+      lat: String(params.lat),
+      lng: String(params.lng),
+      mode: params.mode,
+      city: params.city || "تهران",
+      district: params.district || "",
+      radius: String(params.radius),
+    });
+    const res = await fetch(`${API_BASE_URL}/api/geocode/reverse?${qs.toString()}`);
+    const data = (await res.json().catch(() => ({}))) as {
+      success?: boolean;
+      address?: string;
+    };
+    if (data?.success && typeof data.address === "string" && data.address.trim()) {
+      return data.address.trim();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}

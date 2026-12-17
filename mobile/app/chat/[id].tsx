@@ -2,10 +2,7 @@ import React, { useState } from "react";
 import {
   Alert,
   FlatList,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
-  SafeAreaView,
   StyleSheet,
   Text,
   TextInput,
@@ -19,6 +16,7 @@ import { ArrowRight, MapPin, Send } from "lucide-react-native";
 import { formatRelativeTimeFa } from "@yekhoone/shared";
 import { apiClient } from "../../src/services/api";
 import { useApp } from "../../src/context/AppContext";
+import { useKeyboardInset } from "../../src/hooks/useKeyboardInset";
 import { COLORS, FONTS, RADIUS } from "../../src/theme/tokens";
 
 export default function ChatRoomScreen() {
@@ -28,6 +26,7 @@ export default function ChatRoomScreen() {
   const { user } = useApp();
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const { keyboardInset } = useKeyboardInset({ includesSafeAreaBottom: true });
 
   const { data } = useQuery({
     queryKey: ["chat-messages", id],
@@ -71,18 +70,24 @@ export default function ChatRoomScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.root}>
+    <View style={[styles.root, { paddingBottom: keyboardInset }]}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} style={styles.backBtn}>
+        <Pressable
+          onPress={() => {
+            if (router.canGoBack()) {
+              router.back();
+            } else {
+              router.replace("/(tabs)");
+            }
+          }}
+          style={styles.backBtn}
+        >
           <ArrowRight size={18} color={COLORS.textPrimary} />
         </Pressable>
         <Text style={styles.headerTitle}>گفتگوی زنده یه خونه</Text>
       </View>
 
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
+      <View style={styles.flex}>
         <FlatList
           data={messages}
           keyExtractor={(m) => m.id}
@@ -125,8 +130,8 @@ export default function ChatRoomScreen() {
             <Send size={17} color="#020617" />
           </Pressable>
         </View>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+      </View>
+    </View>
   );
 }
 

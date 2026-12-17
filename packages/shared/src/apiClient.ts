@@ -222,6 +222,100 @@ export class YeKhooneApiClient {
     return data;
   }
 
+  public async requestOtp(phone: string) {
+    return this.request<{
+      success: boolean;
+      phone: string;
+      e164: string;
+      operator: string | null;
+      isExistingUser: boolean;
+      expiresInSeconds: number;
+      resendCooldownSeconds: number;
+      devCode?: string;
+    }>("/api/auth/otp/request", {
+      method: "POST",
+      body: JSON.stringify({ phone }),
+    });
+  }
+
+  public async verifyOtp(phone: string, code: string) {
+    const data = await this.request<
+      | {
+          success: boolean;
+          mode: "signin";
+          message: string;
+          accessToken?: string;
+          refreshToken?: string;
+          expiresIn?: number;
+          refreshExpiresAt?: string;
+          user: UserSessionProfile;
+        }
+      | {
+          success: boolean;
+          mode: "needs_onboarding";
+          onboardingToken: string;
+          phone: string;
+          e164: string;
+        }
+    >("/api/auth/otp/verify", {
+      method: "POST",
+      body: JSON.stringify({
+        phone,
+        code,
+        includeTokens: true,
+        platform: this.platform,
+        deviceName: this.deviceName,
+      }),
+    });
+
+    if (data.mode === "signin" && data.accessToken && data.refreshToken) {
+      await this.tokenStorage.saveTokens({
+        accessToken: data.accessToken,
+        refreshToken: data.refreshToken,
+        expiresIn: data.expiresIn || 900,
+        refreshExpiresAt: data.refreshExpiresAt,
+      });
+    }
+    return data;
+  }
+
+  public async completeOtpSignup(payload: {
+    onboardingToken: string;
+    displayName: string;
+    role: string;
+    province: string;
+    city: string;
+    companyName?: string;
+  }) {
+    const data = await this.request<{
+      success: boolean;
+      message: string;
+      accessToken?: string;
+      refreshToken?: string;
+      expiresIn?: number;
+      refreshExpiresAt?: string;
+      user: UserSessionProfile;
+    }>("/api/auth/otp/complete", {
+      method: "POST",
+      body: JSON.stringify({
+        ...payload,
+        includeTokens: true,
+        platform: this.platform,
+        deviceName: this.deviceName,
+      }),
+    });
+
+    if (data.accessToken && data.refreshToken) {
+      await this.tokenStorage.saveTokens({
+        accessToken: data.accessToken,
+        refreshToken: data.refreshToken,
+        expiresIn: data.expiresIn || 900,
+        refreshExpiresAt: data.refreshExpiresAt,
+      });
+    }
+    return data;
+  }
+
   public async getMe() {
     return this.request<{ authenticated: boolean; user: UserSessionProfile | null }>(
       "/api/auth/me"

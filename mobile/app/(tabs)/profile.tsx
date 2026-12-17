@@ -10,7 +10,10 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import {
+  BellRing,
   Bookmark,
+  Bot,
+  Building2,
   Fingerprint,
   LogOut,
   MapPin,
@@ -19,6 +22,7 @@ import {
 } from "lucide-react-native";
 import { getRoleLabelFa, toPersianDigits } from "@yekhoone/shared";
 import { useApp } from "../../src/context/AppContext";
+import { apiClient } from "../../src/services/api";
 import { CityPickerModal } from "../../src/components/CityPickerModal";
 import { COLORS, FONTS, RADIUS } from "../../src/theme/tokens";
 
@@ -35,6 +39,31 @@ export default function ProfileScreen() {
     authenticateBiometric,
   } = useApp();
   const [cityModalOpen, setCityModalOpen] = useState(false);
+  const [linkingBot, setLinkingBot] = useState(false);
+
+  const linkMessengerBot = async (platform: "telegram" | "bale" | "whatsapp" | "eitaa") => {
+    if (!user) {
+      router.push("/auth");
+      return;
+    }
+    try {
+      setLinkingBot(true);
+      const res = await apiClient.request<{ token?: string; deepLink?: string }>("/api/messengers/link", {
+        method: "POST",
+        body: JSON.stringify({ platform }),
+      });
+      Alert.alert(
+        `اتصال ربات ${platform}`,
+        res.token
+          ? `کد اتصال شما: ${res.token}\nاین کد را برای ربات ارسال کنید تا هشدار لحظه‌ای آگهی‌ها فعال شود.`
+          : "درخواست اتصال ربات ثبت شد."
+      );
+    } catch (e: unknown) {
+      Alert.alert("اتصال ربات", e instanceof Error ? e.message : "خطا در دریافت کد اتصال ربات.");
+    } finally {
+      setLinkingBot(false);
+    }
+  };
 
   const openNeshasstWithBiometrics = async () => {
     const ok = await authenticateBiometric("احراز هویت بیومتریک برای ورود به اتاق نشست قرارداد");
@@ -97,6 +126,53 @@ export default function ProfileScreen() {
             <Text style={styles.actionSub}>ورود امن با اثرانگشت یا Face ID</Text>
           </View>
         </Pressable>
+
+        {/* Role Command Center Quick Actions */}
+        <View style={styles.sectionCard}>
+          <View style={styles.sectionCardHead}>
+            <Building2 size={17} color={COLORS.amber} />
+            <Text style={styles.sectionCardTitle}>مرکز فرمان نقش و آگهی‌های من</Text>
+          </View>
+          <View style={styles.quickGrid}>
+            <Pressable onPress={() => router.push("/(tabs)/submit")} style={styles.quickBtn}>
+              <Text style={styles.quickBtnText}>+ ثبت ملک جدید</Text>
+            </Pressable>
+            <Pressable onPress={() => router.push("/(tabs)/chat")} style={styles.quickBtn}>
+              <Text style={styles.quickBtnText}>گفتگوها و نشست‌ها</Text>
+            </Pressable>
+          </View>
+        </View>
+
+        {/* Omni-Channel Messenger Bot Sync */}
+        <View style={styles.sectionCard}>
+          <View style={styles.sectionCardHead}>
+            <Bot size={17} color={COLORS.skyLight} />
+            <Text style={styles.sectionCardTitle}>اتصال مستقیم ربات‌های پیام‌رسان</Text>
+          </View>
+          <Text style={styles.actionSub}>
+            دریافت لحظه‌ای آگهی‌های منطبق با جست‌وجوهای شما در تلگرام، بله، واتساپ و ایتا:
+          </Text>
+          <View style={styles.botRow}>
+            {(
+              [
+                { id: "telegram", label: "تلگرام" },
+                { id: "bale", label: "بله" },
+                { id: "eitaa", label: "ایتا" },
+                { id: "whatsapp", label: "واتساپ" },
+              ] as const
+            ).map((b) => (
+              <Pressable
+                key={b.id}
+                disabled={linkingBot}
+                onPress={() => linkMessengerBot(b.id)}
+                style={styles.botChip}
+              >
+                <BellRing size={12} color={COLORS.skyLight} />
+                <Text style={styles.botChipText}>{b.label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
 
         {user && (
           <Pressable
@@ -218,4 +294,61 @@ const styles = StyleSheet.create({
     borderColor: "rgba(244,63,94,0.35)",
   },
   logoutText: { fontFamily: FONTS.bold, fontSize: 13, color: "#fda4af" },
+  sectionCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 14,
+    gap: 10,
+  },
+  sectionCardHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  sectionCardTitle: {
+    fontFamily: FONTS.black,
+    fontSize: 13,
+    color: COLORS.textPrimary,
+  },
+  quickGrid: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  quickBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.borderAmber,
+    alignItems: "center",
+  },
+  quickBtnText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    color: COLORS.amberLight,
+  },
+  botRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  botChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: RADIUS.full,
+    backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  botChipText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    color: COLORS.skyLight,
+  },
 });

@@ -29,6 +29,26 @@
         "foregroundImage": "./assets/android-icon-foreground.png"
       },
       "predictiveBackGestureEnabled": false,
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "yekhoone.ir",
+              "pathPrefix": "/property"
+            },
+            {
+              "scheme": "yekhoone"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        }
+      ],
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
@@ -75,7 +95,8 @@
           "color": "#f59e0b"
         }
       ],
-      "expo-image"
+      "expo-image",
+      "@maplibre/maplibre-react-native"
     ],
     "extra": {
       "supportsRTL": true,

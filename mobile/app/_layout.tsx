@@ -4,8 +4,14 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useFonts } from "expo-font";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { initialWindowMetrics, SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { QueryClient } from "@tanstack/react-query";
+import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
+import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
 import { AppProvider } from "../src/context/AppContext";
+import { NetworkBanner } from "../src/components/ui/NetworkBanner";
 import { COLORS } from "../src/theme/tokens";
 
 // Enforce native Persian RTL layout globally
@@ -18,10 +24,16 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 60_000,
-      gcTime: 1000 * 60 * 30,
+      gcTime: 1000 * 60 * 60 * 24,
       retry: 2,
+      networkMode: "offlineFirst",
     },
   },
+});
+
+const asyncStoragePersister = createAsyncStoragePersister({
+  storage: AsyncStorage,
+  key: "YEKHOONE_QUERY_CACHE_V1",
 });
 
 export default function RootLayout() {
@@ -47,23 +59,36 @@ export default function RootLayout() {
 
   return (
     <GestureHandlerRootView style={styles.flex}>
-      <QueryClientProvider client={queryClient}>
-        <AppProvider>
-          <StatusBar style="light" />
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor: COLORS.bg },
-              animation: "slide_from_left",
-            }}
-          >
-            <Stack.Screen name="(tabs)" />
-            <Stack.Screen name="property/[id]" />
-            <Stack.Screen name="chat/[id]" />
-            <Stack.Screen name="auth" options={{ presentation: "modal" }} />
-          </Stack>
-        </AppProvider>
-      </QueryClientProvider>
+      <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+        <PersistQueryClientProvider
+          client={queryClient}
+          persistOptions={{
+            persister: asyncStoragePersister,
+            maxAge: 1000 * 60 * 60 * 24,
+          }}
+        >
+          <BottomSheetModalProvider>
+            <AppProvider>
+              <SafeAreaView style={styles.flex} edges={["top", "bottom"]}>
+                <StatusBar style="light" />
+                <NetworkBanner />
+                <Stack
+                  screenOptions={{
+                    headerShown: false,
+                    contentStyle: { backgroundColor: COLORS.bg },
+                    animation: "slide_from_left",
+                  }}
+                >
+                  <Stack.Screen name="(tabs)" />
+                  <Stack.Screen name="property/[id]" />
+                  <Stack.Screen name="chat/[id]" />
+                  <Stack.Screen name="auth" options={{ presentation: "modal" }} />
+                </Stack>
+              </SafeAreaView>
+            </AppProvider>
+          </BottomSheetModalProvider>
+        </PersistQueryClientProvider>
+      </SafeAreaProvider>
     </GestureHandlerRootView>
   );
 }

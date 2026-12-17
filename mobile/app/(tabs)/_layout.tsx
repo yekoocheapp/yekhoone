@@ -16,15 +16,16 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
+        tabBarHideOnKeyboard: true,
         tabBarActiveTintColor: COLORS.amber,
         tabBarInactiveTintColor: COLORS.textMuted,
         tabBarStyle: {
-          backgroundColor: "rgba(2, 6, 23, 0.96)",
+          backgroundColor: COLORS.surface,
           borderTopColor: COLORS.border,
           borderTopWidth: 1,
-          height: Platform.OS === "ios" ? 84 : 66,
+          height: 64,
           paddingTop: 6,
-          paddingBottom: Platform.OS === "ios" ? 24 : 10,
+          paddingBottom: 8,
         },
         tabBarLabelStyle: {
           fontFamily: FONTS.bold,

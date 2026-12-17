@@ -46,7 +46,42 @@ export function signAccessToken(payload: TokenPayload): string {
 export function verifyToken(token: string): TokenPayload | null {
   try {
     const secret = getJwtSecret();
-    return jwt.verify(token, secret) as TokenPayload;
+    const decoded = jwt.verify(token, secret) as TokenPayload;
+    if ((decoded as { tokenType?: string }).tokenType === "otp_onboarding") {
+      return null;
+    }
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
+export function hashOtpCode(phone: string, code: string): string {
+  return crypto.createHmac("sha256", getJwtSecret()).update(`${phone}:${code}`).digest("hex");
+}
+
+export function verifyOtpHash(phone: string, code: string, storedHash: string): boolean {
+  const candidate = Buffer.from(hashOtpCode(phone, code), "hex");
+  const expected = Buffer.from(storedHash, "hex");
+  if (candidate.length !== expected.length || candidate.length === 0) {
+    return false;
+  }
+  return crypto.timingSafeEqual(candidate, expected);
+}
+
+export function signOnboardingToken(phone: string): string {
+  const secret = getJwtSecret();
+  return jwt.sign({ phone, tokenType: "otp_onboarding" }, secret, { expiresIn: "15m" });
+}
+
+export function verifyOnboardingToken(token: string): { phone: string } | null {
+  try {
+    const secret = getJwtSecret();
+    const decoded = jwt.verify(token, secret) as { phone?: string; tokenType?: string };
+    if (decoded.tokenType !== "otp_onboarding" || typeof decoded.phone !== "string") {
+      return null;
+    }
+    return { phone: decoded.phone };
   } catch {
     return null;
   }
@@ -214,4 +249,36 @@ export function isMobileAuthRequest(request: Request, body?: Record<string, unkn
     return true;
   }
   return Boolean(body && body.includeTokens === true);
+}
+
+export async function issueMobileTokenPair(
+  user: { id: string; contact: string; role: string; fullName: string },
+  request: Request,
+  body?: Record<string, unknown>
+): Promise<{
+  accessToken: string;
+  refreshToken: string;
+  expiresIn: number;
+  refreshExpiresAt: string;
+} | undefined> {
+  if (!isMobileAuthRequest(request, body)) {
+    return undefined;
+  }
+  const accessToken = signAccessToken({
+    userId: user.id,
+    contact: user.contact,
+    role: user.role,
+    fullName: user.fullName,
+  });
+  const { refreshToken, expiresAt } = await createRefreshToken({
+    userId: user.id,
+    deviceName: typeof body?.deviceName === "string" ? body.deviceName : request.headers.get("x-device-name"),
+    platform: typeof body?.platform === "string" ? body.platform : request.headers.get("x-client-platform"),
+  });
+  return {
+    accessToken,
+    refreshToken,
+    expiresIn: ACCESS_TOKEN_TTL_SECONDS,
+    refreshExpiresAt: expiresAt.toISOString(),
+  };
 }

@@ -82,6 +82,13 @@ export interface PropertyItem {
   hasBalcony?: boolean;
   hasRoofGarden?: boolean;
   hasPoolSaunaJacuzzi?: boolean;
+  hasFiberInternet?: boolean;
+  hasCentralAntenna?: boolean;
+  hasWaterPumpTank?: boolean;
+  orientation?: string | null;
+  coolingSystem?: string | null;
+  heatingSystem?: string | null;
+  flooring?: string | null;
   deedStatus?: string | null;
   deposit?: string | null;
   rent?: string | null;
@@ -89,6 +96,18 @@ export interface PropertyItem {
   pricePerMeter?: string | null;
   hasVirtualTour?: boolean;
   virtualTourData?: string | null;
+  virtualTour?: {
+    enabled?: boolean;
+    startingRoomId?: string;
+    externalUrl?: string;
+    rooms?: Array<{
+      id: string;
+      name: string;
+      panoramaUrl: string;
+      description?: string;
+    }>;
+  } | null;
+  videoUrl?: string | null;
   videoTourUrl?: string | null;
   isBarter?: boolean;
   isPartnership?: boolean;
@@ -102,11 +121,29 @@ export interface PropertyItem {
   locationVisibility?: "exact" | "approximate" | "hidden" | string;
   locationRadiusMeters?: number;
   contactPreference?: "both" | "phone_only" | "chat_only" | string;
+  callHoursAllDay?: boolean;
+  callStartHour?: number;
+  callEndHour?: number;
+  chatHoursAllDay?: boolean;
+  chatStartHour?: number;
+  chatEndHour?: number;
   agencyName?: string | null;
   agencyPhone?: string | null;
   agentName?: string | null;
   agentPhone?: string | null;
+  agentRole?: string | null;
+  agency?: {
+    id: string;
+    name: string;
+    phone?: string;
+    isVerified?: boolean;
+  } | null;
   viewsCount?: number;
+  favoritesCount?: number;
+  meritScore?: number;
+  meritTier?: string;
+  meritTierLabel?: string;
+  priceDiffPercent?: number | null;
   createdAt?: string;
   barterTerms?: BarterTermsItem | null;
   partnershipTerms?: PartnershipTermsItem | null;
