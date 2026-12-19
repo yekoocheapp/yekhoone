@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { requireAdmin } from "@/lib/admin";
+import { requireAdminPermission } from "@/lib/admin";
 
 export async function GET(request: Request) {
   try {
-    const auth = await requireAdmin();
+    const auth = await requireAdminPermission("audit:read");
     if (auth.error) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }

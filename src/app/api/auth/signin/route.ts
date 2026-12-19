@@ -5,12 +5,19 @@ import {
   comparePassword,
   COOKIE_NAME,
   createRefreshToken,
+  getSessionCookieMaxAge,
   isMobileAuthRequest,
   signAccessToken,
+  signAdminTwoFactorChallenge,
   signToken,
 } from "@/lib/auth";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { verifyAndConsumeCaptcha } from "@/lib/captcha";
+import { isCmsFeatureEnabled } from "@/lib/cms/siteConfigService";
 import { DEFAULT_CITY, DEFAULT_PROVINCE, normalizeIranMobile } from "@/data/iranLocations";
+
+// Precomputed valid bcrypt hash (cost 10) for constant-time comparison when user does not exist
+const DUMMY_PASSWORD_HASH = "$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
 
 export async function POST(request: Request) {
   try {
@@ -29,11 +36,20 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
-    const { contact, password } = body;
+    const { contact, password, captchaToken, captchaAnswer } = body;
 
     if (!contact || !password) {
       return NextResponse.json(
         { error: "شماره تلفن همراه و کلمه عبور الزامی است." },
+        { status: 400 }
+      );
+    }
+
+    // Mandatory server-signed one-time HMAC CAPTCHA verification
+    const captchaCheck = verifyAndConsumeCaptcha(captchaToken, captchaAnswer);
+    if (!captchaCheck.valid) {
+      return NextResponse.json(
+        { error: captchaCheck.error || "کد امنیتی ضد ربات معتبر نیست." },
         { status: 400 }
       );
     }
@@ -43,36 +59,70 @@ export async function POST(request: Request) {
       ? rawContact.toLowerCase()
       : normalizeIranMobile(rawContact);
 
+    // Per-contact brute-force protection: max 10 attempts per 15 minutes per account
+    const accountRateCheck = checkRateLimit(`signin-contact:${normalizedContact}`, 10, 15 * 60 * 1000);
+    if (!accountRateCheck.success) {
+      return NextResponse.json(
+        { error: "تعداد تلاش‌های ورود برای این حساب بیش از سقف مجاز است. لطفاً ۱۵ دقیقه دیگر تلاش کنید." },
+        {
+          status: 429,
+          headers: { "Retry-After": Math.ceil(accountRateCheck.resetMs / 1000).toString() }
+        }
+      );
+    }
+
     const user = await prisma.user.findUnique({
       where: { contact: normalizedContact },
       include: {
         buyerProfile: true,
         sellerProfile: true,
+        developerProfile: true,
         agentProfile: true,
         agency: true
       }
     });
 
-    if (!user) {
+    // Constant-time password verification + uniform 401 prevents account enumeration (SEC-MED-08)
+    const isMatch = await comparePassword(
+      String(password),
+      user ? user.passwordHash : DUMMY_PASSWORD_HASH
+    );
+
+    if (!user || !isMatch) {
       return NextResponse.json(
-        { error: "کاربری با این مشخصات یافت نشد. لطفاً ابتدا ثبت‌نام فرمایید." },
-        { status: 404 }
+        { error: "شماره تلفن همراه یا کلمه عبور واردشده نادرست است." },
+        { status: 401 }
       );
     }
 
-    const isMatch = await comparePassword(password, user.passwordHash);
-    if (!isMatch) {
-      return NextResponse.json(
-        { error: "کلمه عبور وارد شده نادرست است." },
-        { status: 401 }
-      );
+    // If classic password sign-in is disabled by CMS Feature Flag, still allow admins to sign in
+    if (user.role !== "admin") {
+      const classicAuthEnabled = await isCmsFeatureEnabled("enableClassicAuth");
+      if (!classicAuthEnabled) {
+        return NextResponse.json(
+          { error: "ورود با کلمه عبور موقتاً غیرفعال شده است. لطفاً از طریق کد یک‌بارمصرف پیامکی (OTP) وارد شوید." },
+          { status: 503 }
+        );
+      }
+    }
+
+    // Mandatory 2FA challenge for admin accounts with Google Authenticator enabled
+    if (user.role === "admin" && user.totpEnabled) {
+      const twoFactorToken = signAdminTwoFactorChallenge(user.id);
+      return NextResponse.json({
+        success: true,
+        requiresTwoFactor: true,
+        twoFactorToken,
+        message: "لطفاً کد ۶ رقمی Google Authenticator (یا کد بازیابی) خود را وارد نمایید.",
+      });
     }
 
     const token = signToken({
       userId: user.id,
       contact: user.contact,
       role: user.role,
-      fullName: user.fullName
+      fullName: user.fullName,
+      mfaVerified: false,
     });
 
     const wantsMobileTokens = isMobileAuthRequest(request, body);
@@ -117,6 +167,7 @@ export async function POST(request: Request) {
 
     const response = NextResponse.json({
       success: true,
+      requiresTotpSetup: user.role === "admin" && !user.totpEnabled,
       message: `خوش آمدید ${user.fullName}!`,
       ...(mobileTokens ? mobileTokens : {}),
       user: {
@@ -128,6 +179,7 @@ export async function POST(request: Request) {
         city,
         buyerProfile: user.buyerProfile,
         sellerProfile: user.sellerProfile,
+        developerProfile: user.developerProfile,
         agentProfile: user.agentProfile,
         agency: user.agency
       }
@@ -137,7 +189,7 @@ export async function POST(request: Request) {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
-      maxAge: 30 * 24 * 60 * 60,
+      maxAge: getSessionCookieMaxAge(user.role),
       path: "/"
     });
 

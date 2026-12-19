@@ -1,6 +1,15 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState, useSyncExternalStore } from "react";
+
+const noopSubscribe = () => () => {};
+function getDetectedClientOS(): "android" | "ios" | "desktop" {
+  if (typeof navigator === "undefined") return "desktop";
+  const ua = navigator.userAgent || "";
+  if (/iPhone|iPad|iPod/i.test(ua)) return "ios";
+  if (/android/i.test(ua)) return "android";
+  return "desktop";
+}
 import Link from "next/link";
 import {
   Smartphone,
@@ -27,12 +36,14 @@ import {
 } from "lucide-react";
 
 type AppPlatform = "android" | "ios";
-type BotPlatform = "telegram" | "bale" | "whatsapp" | "eitaa";
+type BotPlatform = "telegram" | "bale" | "rubika" | "eitaa";
 
 interface HomeEcosystemShowcaseProps {
   activeCity?: string;
   isAuthenticated?: boolean;
   onStartSaveSearch?: () => void;
+  showMobileAppPromo?: boolean;
+  showMessengerBots?: boolean;
 }
 
 const BOT_PLATFORM_DETAILS: Record<
@@ -105,31 +116,31 @@ const BOT_PLATFORM_DETAILS: Record<
     previewSender: "بازوی هوشمند یه‌خونه • بله",
     previewTime: "هم‌اکنون • ارسال داخلی پرسرعت",
   },
-  whatsapp: {
-    name: "واتساپ",
-    enName: "WhatsApp",
-    badge: "مستقیم روی شماره شما",
-    accentText: "text-teal-300",
-    accentBg: "bg-teal-500/15",
-    accentBorder: "border-teal-400/35",
+  rubika: {
+    name: "روبیکا",
+    enName: "Rubika",
+    badge: "دوطرفه • داخلی و پرسرعت",
+    accentText: "text-violet-300",
+    accentBg: "bg-violet-500/15",
+    accentBorder: "border-violet-400/35",
     activeTabClass:
-      "bg-teal-500 text-slate-950 font-black shadow-lg shadow-teal-500/25",
+      "bg-violet-500 text-white font-black shadow-lg shadow-violet-500/25",
     summary:
-      "آگهی‌های منطبق با فیلتر ذخیره‌شده شما، مستقیماً مثل یک پیام شخصی همراه با عکس، خلاصه مشخصات و لینک باز شدن روی شماره واتساپتان ارسال می‌شوند.",
+      "اتصال دوطرفه به ربات هوشمند یه‌خونه روی پیام‌رسان بومی روبیکا؛ بدون نیاز به فیلترشکن، با دریافت آنی کارت آگهی و دکمه‌های شیشه‌ای مدیریت هشدار.",
     features: [
-      "نیاز به هیچ اپلیکیشن یا ربات اضافه‌ای نیست؛ فقط شماره واتساپ شما",
-      "ارسال خلاصه قیمت، متراژ، محله و لینک مستقیم صفحه ملک",
-      "قابلیت تست ارسال آنی از داخل میز کار پروفایل",
+      "پایداری کامل داخلی و دریافت لحظه‌ای اعلان بدون فیلترشکن",
+      "جستجوی مستقیم و ثبت گوش‌به‌زنگ داخل ربات روبیکا با دستورهای هوشمند",
+      "دکمه‌های شیشه‌ای برای مشاهده سریع صفحه ملک یا توقف موقت هشدار",
     ],
     commands: [
-      { cmd: "۰۹۱۲xxxxxxx", desc: "ثبت شماره واتساپ در پنل هشدارهای پروفایل" },
-      { cmd: "ارسال پیام تست", desc: "بررسی آنی صحت دریافت پیام روی گوشی شما" },
-      { cmd: "ذخیره جستجو", desc: "انتخاب کانال واتساپ برای هر فیلتر دلخواه" },
+      { cmd: "/search سعادت‌آباد", desc: "جستجوی فوری آگهی‌ها در محله مورد نظر" },
+      { cmd: "/new آپارتمان فروش", desc: "ثبت گوش‌به‌زنگ جدید مستقیم از چت" },
+      { cmd: "/alerts", desc: "مشاهده و مدیریت هشدارهای فعال شما" },
     ],
     howToConnect:
-      "در پروفایل، شماره موبایل واتساپ خود را وارد و ذخیره کنید و برای جستجوهای ذخیره‌شده تیک «واتساپ» را فعال نمایید.",
-    previewSender: "اطلاع‌رسانی یه‌خونه • WhatsApp",
-    previewTime: "هم‌اکنون • تیک دوم تحویل شد",
+      "در پروفایل روی «اتصال روبیکا» کلیک کنید؛ لینک مستقیم rubika.ir باز می‌شود و با زدن Start حساب شما خودکار متصل می‌شود.",
+    previewSender: "ربات هوشمند یه‌خونه • روبیکا",
+    previewTime: "هم‌اکنون • ارسال داخلی آنی",
   },
   eitaa: {
     name: "ایتا",
@@ -163,33 +174,32 @@ export default function HomeEcosystemShowcase({
   activeCity = "تهران",
   isAuthenticated = false,
   onStartSaveSearch,
+  showMobileAppPromo = true,
+  showMessengerBots = true,
 }: HomeEcosystemShowcaseProps) {
-  const [appTab, setAppTab] = useState<AppPlatform>("android");
-  const [detectedOS, setDetectedOS] = useState<"android" | "ios" | "desktop">("desktop");
+  const detectedOS = useSyncExternalStore<"android" | "ios" | "desktop">(
+    noopSubscribe,
+    getDetectedClientOS,
+    () => "desktop"
+  );
+  const [manualAppTab, setManualAppTab] = useState<AppPlatform | null>(null);
+  const appTab: AppPlatform = manualAppTab ?? (detectedOS === "ios" ? "ios" : "android");
+  const setAppTab = (next: AppPlatform) => setManualAppTab(next);
   const [botTab, setBotTab] = useState<BotPlatform>("telegram");
-
-  useEffect(() => {
-    if (typeof navigator === "undefined") return;
-    const ua = navigator.userAgent || "";
-    if (/iPhone|iPad|iPod/i.test(ua)) {
-      setDetectedOS("ios");
-      setAppTab("ios");
-    } else if (/android/i.test(ua)) {
-      setDetectedOS("android");
-      setAppTab("android");
-    } else {
-      setDetectedOS("desktop");
-    }
-  }, []);
 
   const activeBot = BOT_PLATFORM_DETAILS[botTab];
   const botsProfileHref = isAuthenticated
     ? "/profile#messenger-bots-panel"
     : "/auth?next=" + encodeURIComponent("/profile#messenger-bots-panel");
 
+  if (!showMobileAppPromo && !showMessengerBots) {
+    return null;
+  }
+
   return (
     <div className="mt-14 space-y-12">
       {/* ==================== SECTION 1: MOBILE APPS SHOWCASE & INSTALL TUTORIAL ==================== */}
+      {showMobileAppPromo && (
       <section
         id="mobile-apps"
         className="scroll-mt-24 rounded-3xl bg-gradient-to-bl from-slate-900/95 via-slate-950 to-emerald-950/25 border border-emerald-500/25 p-6 sm:p-8 lg:p-10 relative overflow-hidden shadow-2xl"
@@ -473,8 +483,10 @@ export default function HomeEcosystemShowcase({
           </div>
         </div>
       </section>
+      )}
 
       {/* ==================== SECTION 2: SOCIAL MEDIA BOTS & REAL-TIME ALERTS TUTORIAL ==================== */}
+      {showMessengerBots && (
       <section
         id="messenger-bots"
         className="scroll-mt-24 rounded-3xl bg-gradient-to-bl from-sky-950/35 via-slate-950 to-indigo-950/35 border border-sky-500/25 p-6 sm:p-8 lg:p-10 relative overflow-hidden shadow-2xl"
@@ -488,7 +500,7 @@ export default function HomeEcosystemShowcase({
             <div className="space-y-2.5 max-w-2xl">
               <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-sky-500/15 border border-sky-400/35 text-sky-300 text-xs font-bold">
                 <Bot className="w-3.5 h-3.5" />
-                <span>بات‌های هوشمند پیام‌رسان • تلگرام، بله، واتساپ و ایتا</span>
+                <span>بات‌های هوشمند پیام‌رسان • تلگرام، بله، روبیکا و ایتا</span>
               </div>
               <h2 className="text-2xl sm:text-3xl font-black text-white leading-tight">
                 به محض ثبت ملک دلخواهت،{" "}
@@ -497,13 +509,13 @@ export default function HomeEcosystemShowcase({
                 </span>
               </h2>
               <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                دیگر لازم نیست روزی ده‌بار سایت را چک کنید! مثلاً مشخص کنید «آپارتمان فروشی در سازمان برنامه شمالی»؛ به محض ثبت اولین فایل مطابق با خواسته شما، کارت کامل آگهی با عکس، قیمت و لینک مستقیم در تلگرام، بله، واتساپ یا ایتا برایتان ارسال می‌شود.
+                دیگر لازم نیست روزی ده‌بار سایت را چک کنید! مثلاً مشخص کنید «آپارتمان فروشی در سازمان برنامه شمالی»؛ به محض ثبت اولین فایل مطابق با خواسته شما، کارت کامل آگهی با عکس، قیمت و لینک مستقیم در تلگرام، بله، روبیکا یا ایتا برایتان ارسال می‌شود.
               </p>
             </div>
 
             {/* 4 Platform Selector Pills */}
             <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-slate-950/90 border border-white/10 self-start lg:self-end shrink-0">
-              {(["telegram", "bale", "whatsapp", "eitaa"] as BotPlatform[]).map((key) => {
+              {(["telegram", "bale", "rubika", "eitaa"] as BotPlatform[]).map((key) => {
                 const item = BOT_PLATFORM_DETAILS[key];
                 const isActive = botTab === key;
                 return (
@@ -557,7 +569,7 @@ export default function HomeEcosystemShowcase({
                 گام دوم: اتصال پیام‌رسان در پروفایل
               </div>
               <p className="text-[11px] sm:text-xs text-slate-400 leading-relaxed">
-                در صفحه پروفایل بخش <strong>«بات‌های پیام‌رسان»</strong>، تلگرام، بله، واتساپ یا کانال ایتای خود را با یک کلیک یا شماره موبایل متصل کنید.
+                در صفحه پروفایل بخش <strong>«بات‌های پیام‌رسان»</strong>، تلگرام، بله، روبیکا یا کانال ایتای خود را با یک کلیک یا شناسه کانال متصل کنید.
               </p>
             </div>
 
@@ -727,6 +739,7 @@ export default function HomeEcosystemShowcase({
           </div>
         </div>
       </section>
+      )}
     </div>
   );
 }

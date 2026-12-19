@@ -19,7 +19,7 @@ export function validateEnv(): AppConfig {
   const databaseUrl = process.env.DATABASE_URL || "file:./dev.db";
   const rawJwtSecret = process.env.JWT_SECRET;
   const port = parseInt(process.env.PORT || "3000", 10);
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || `http://localhost:${port}`;
+  const appUrl = getSiteUrl(`http://localhost:${port}`);
 
   if (nodeEnv === "production") {
     if (!rawJwtSecret) {
@@ -62,4 +62,13 @@ export function validateEnv(): AppConfig {
 export function getJwtSecret(): string {
   const config = validateEnv();
   return config.jwtSecret;
+}
+
+export function getSiteUrl(fallback = "https://yekhoone.ir"): string {
+  const raw =
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    process.env.NEXT_PUBLIC_APP_URL ||
+    process.env.SITE_URL ||
+    fallback;
+  return raw.replace(/\/+$/, "");
 }

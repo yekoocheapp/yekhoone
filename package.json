@@ -8,6 +8,11 @@
     "start": "next start",
     "lint": "eslint",
     "test": "npx tsx scripts/test-security.ts",
+    "test:security": "node scripts/test-security-advanced.mjs",
+    "test:cms": "node scripts/test-cms.mjs",
+    "admin:create": "node scripts/create-super-admin.mjs",
+    "bot:dev": "node scripts/telegram-dev-poller.mjs",
+    "bot:rubika": "node scripts/rubika-dev-poller.mjs",
     "studio": "prisma studio --url=file://./prisma/dev.db"
   },
   "dependencies": {
@@ -22,6 +27,7 @@
     "maplibre-gl": "^6.14.0",
     "next": "^16.4.6",
     "postcss": "^8.5.30",
+    "qrcode": "^1.5.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "three": "^0.186.1"
@@ -32,6 +38,7 @@
     "@types/better-sqlite3": "^9.6.0",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^20",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",

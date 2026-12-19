@@ -100,13 +100,16 @@ export default function PropertyShareModal({
     }
   }, [isLoggedIn]);
 
-  useEffect(() => {
-    if (!property) return;
-    setCopied(false);
-    setFeedbackMsg(null);
-    setSentIds({});
-    setShareNote("");
-  }, [property?.id]);
+  const [prevSharePropId, setPrevSharePropId] = useState(property?.id ?? null);
+  if ((property?.id ?? null) !== prevSharePropId) {
+    setPrevSharePropId(property?.id ?? null);
+    if (property) {
+      setCopied(false);
+      setFeedbackMsg(null);
+      setSentIds({});
+      setShareNote("");
+    }
+  }
 
   useEffect(() => {
     if (!property || activeTab !== "members" || !isLoggedIn) return;

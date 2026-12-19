@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { DEFAULT_CITY, DEFAULT_PROVINCE } from "@/data/iranLocations";
+import { getPermissionsForAdminRole, resolveAdminRole } from "@/lib/cms/permissions";
 
 export async function GET() {
   try {
@@ -25,6 +26,11 @@ export async function GET() {
       }
     }
 
+    const adminRole = resolveAdminRole(
+      user.role,
+      (user as { adminRole?: string | null }).adminRole
+    );
+
     return NextResponse.json({
       authenticated: true,
       user: {
@@ -36,17 +42,21 @@ export async function GET() {
         email: user.email,
         phone: user.phone,
         role: user.role,
+        adminRole,
+        adminPermissions: getPermissionsForAdminRole(adminRole),
+        totpEnabled: Boolean((user as { totpEnabled?: boolean }).totpEnabled),
         province,
         city,
         isVerified: user.isVerified,
         createdAt: user.createdAt,
         buyerProfile: user.buyerProfile,
         sellerProfile: user.sellerProfile,
+        developerProfile: user.developerProfile,
         agentProfile: user.agentProfile,
         agency: user.agency
       }
     });
-  } catch (error) {
+  } catch {
     return NextResponse.json({ authenticated: false, error: "خطا در احراز هویت" }, { status: 500 });
   }
 }

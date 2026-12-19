@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { checkRateLimit } from "@/lib/rate-limit";
 import {
   formatPropertyPostCard,
   getMessengerAdapter,
@@ -18,9 +19,20 @@ export async function POST(request: Request) {
       );
     }
 
+    const rateCheck = checkRateLimit(`messenger-test:${user.id}`, 5, 10 * 60 * 1000);
+    if (!rateCheck.success) {
+      return NextResponse.json(
+        { error: "تعداد ارسال پیام تست بیش از حد مجاز است. لطفاً ۱۰ دقیقه دیگر تلاش کنید." },
+        {
+          status: 429,
+          headers: { "Retry-After": Math.ceil(rateCheck.resetMs / 1000).toString() }
+        }
+      );
+    }
+
     const body = await request.json().catch(() => ({}));
     const platform = String(body.platform || "").toLowerCase() as MessengerPlatform;
-    if (!["telegram", "bale", "whatsapp", "eitaa"].includes(platform)) {
+    if (!["telegram", "bale", "rubika", "eitaa"].includes(platform)) {
       return NextResponse.json({ error: "پلتفرم نامعتبر است." }, { status: 400 });
     }
 

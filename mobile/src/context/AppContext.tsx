@@ -40,7 +40,7 @@ interface AppContextValue {
     phone: string;
     e164: string;
     operator: string | null;
-    isExistingUser: boolean;
+    isExistingUser?: boolean;
     expiresInSeconds: number;
     resendCooldownSeconds: number;
     devCode?: string;

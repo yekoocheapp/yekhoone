@@ -1,4 +1,5 @@
 import { Property, initialProperties } from "./properties";
+import type { AdminPermission, AdminRole } from "@/lib/cms/permissions";
 
 export type UserRole = "buyer" | "seller" | "developer" | "agent" | "agency" | "admin" | "member" | "guest";
 
@@ -17,6 +18,8 @@ export interface BaseUserProfile {
   createdAt?: string;
   isCategoryCompleted: boolean;
   selectedCategory?: "buyer" | "seller" | "developer" | "agent" | "agency" | "admin";
+  adminRole?: AdminRole | null;
+  adminPermissions?: AdminPermission[];
 }
 
 export interface BuyerProfile {

@@ -43,6 +43,73 @@ interface PropertySubmissionFormProps {
   initialProperty?: Record<string, unknown> | null;
 }
 
+interface InitialPropertyInput {
+  id?: number | string;
+  images?: string | string[];
+  type?: string;
+  isBarter?: boolean;
+  isPartnership?: boolean;
+  province?: string;
+  city?: string;
+  district?: string;
+  propertyType?: string;
+  title?: string;
+  address?: string;
+  locationVisibility?: string;
+  locationRadiusMeters?: number | string;
+  lat?: number | string;
+  lng?: number | string;
+  meters?: number | string;
+  bedrooms?: number | string;
+  floor?: number | string;
+  totalFloors?: number | string;
+  age?: number | string;
+  totalPrice?: string;
+  deposit?: string;
+  rent?: string;
+  hasParking?: boolean;
+  hasElevator?: boolean;
+  hasStorage?: boolean;
+  hasBalcony?: boolean;
+  hasRoofGarden?: boolean;
+  hasPoolSaunaJacuzzi?: boolean;
+  hasFiberInternet?: boolean;
+  hasCentralAntenna?: boolean;
+  hasWaterPumpTank?: boolean;
+  orientation?: string;
+  coolingSystem?: string;
+  heatingSystem?: string;
+  flooring?: string;
+  deedStatus?: string;
+  description?: string;
+  videoUrl?: string;
+  videoTourUrl?: string;
+  hasVirtualTour?: boolean;
+  virtualTourData?: unknown;
+  barterTerms?: {
+    targetAsset?: string;
+    targetAssetLabel?: string;
+    cashDeltaTomans?: string;
+    isDirectSwap?: boolean;
+    notes?: string;
+  };
+  partnershipTerms?: {
+    ownerSharePercent?: number | string;
+    builderSharePercent?: number | string;
+    belaAvazTomans?: string;
+    projectDurationMonths?: number | string;
+    permitStatus?: string;
+    builderReputationNotes?: string;
+  };
+  contactPreference?: string;
+  callHoursAllDay?: boolean;
+  callStartHour?: number | string;
+  callEndHour?: number | string;
+  chatHoursAllDay?: boolean;
+  chatStartHour?: number | string;
+  chatEndHour?: number | string;
+}
+
 export default function PropertySubmissionForm({
   onSuccess,
   onCancel,
@@ -53,7 +120,7 @@ export default function PropertySubmissionForm({
   const { currentRole, baseUser, activeProvince, activeCity } = useUser();
 
   const isEditing = Boolean(initialProperty && initialProperty.id);
-  const initProp = (initialProperty || {}) as Record<string, any>;
+  const initProp = (initialProperty || {}) as InitialPropertyInput;
 
   const parseInitialImages = (): string[] => {
     const raw = initProp.images;
@@ -185,8 +252,10 @@ export default function PropertySubmissionForm({
 
   // Contact & Availability Schedule Preferences
   const [contactPreference, setContactPreference] = useState<ContactPreference>(
-    initProp.contactPreference === "call_only" || initProp.contactPreference === "chat_only"
-      ? initProp.contactPreference
+    initProp.contactPreference === "phone_only" || initProp.contactPreference === "call_only"
+      ? "phone_only"
+      : initProp.contactPreference === "chat_only"
+      ? "chat_only"
       : "both"
   );
   const [callHoursAllDay, setCallHoursAllDay] = useState<boolean>(Boolean(initProp.callHoursAllDay));

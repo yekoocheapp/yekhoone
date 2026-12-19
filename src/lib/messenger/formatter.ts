@@ -90,6 +90,7 @@ export function formatTomansPretty(value?: string | number | null): string {
 export function getPublicSiteUrl(): string {
   const raw =
     process.env.NEXT_PUBLIC_SITE_URL ||
+    process.env.NEXT_PUBLIC_APP_URL ||
     process.env.SITE_URL ||
     "https://yekhoone.ir";
   return raw.replace(/\/+$/, "");
@@ -164,7 +165,7 @@ export function formatPropertyPostCard(
 ): FormattedPropertyMessage {
   const baseUrl = getPublicSiteUrl();
   const propertyUrl = `${baseUrl}/property/${property.id}`;
-  const mapUrl = `${baseUrl}/?propertyId=${property.id}`;
+  const mapUrl = `${baseUrl}/map?propertyId=${property.id}`;
   const photoUrl = resolvePropertyPhotoUrl(property);
   const dealLabel = getDealTypeLabel(property);
   const priceLine = buildPriceSummary(property);

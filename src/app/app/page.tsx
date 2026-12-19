@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useSyncExternalStore } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -19,15 +19,17 @@ import {
 
 type DetectedOS = "android" | "ios" | "desktop";
 
-export default function AppDownloadHubPage() {
-  const [os, setOs] = useState<DetectedOS>("desktop");
+const noopSubscribe = () => () => {};
+function getClientOS(): DetectedOS {
+  if (typeof navigator === "undefined") return "desktop";
+  const ua = navigator.userAgent || "";
+  if (/android/i.test(ua)) return "android";
+  if (/iPhone|iPad|iPod/i.test(ua)) return "ios";
+  return "desktop";
+}
 
-  useEffect(() => {
-    const ua = navigator.userAgent || "";
-    if (/android/i.test(ua)) setOs("android");
-    else if (/iPhone|iPad|iPod/i.test(ua)) setOs("ios");
-    else setOs("desktop");
-  }, []);
+export default function AppDownloadHubPage() {
+  const os = useSyncExternalStore<DetectedOS>(noopSubscribe, getClientOS, () => "desktop");
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
@@ -137,8 +139,7 @@ export default function AppDownloadHubPage() {
             </div>
 
             <p className="text-[11px] text-slate-400 leading-relaxed">
-              فایل نصبی APK از طریق بیلد رسمی `EAS Preview` تولید و در مسیر `/downloads/yekhoone-latest.apk` قرار می‌گیرد.
-              آپدیت‌های سریع رابط کاربری نیز به‌صورت آنی (OTA) بدون نیاز به دانلود مجدد اعمال می‌شوند.
+              فایل نصبی اندروید (APK) به‌صورت رسمی امضا و منتشر می‌شود و به‌روزرسانی‌های سریع رابط کاربری نیز به‌صورت آنی (OTA) بدون نیاز به دانلود مجدد اعمال می‌شوند.
             </p>
           </div>
 

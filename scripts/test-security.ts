@@ -158,14 +158,24 @@ async function runSecurityTests() {
     `Status ${anonBrowseRes.status}, count=${anonBrowseData.properties?.length}`
   );
 
-  const anonDetailRes = await fetch(`${BASE_URL}/api/properties/1`);
-  const anonDetailData = await anonDetailRes.json();
-  assert(
-    "Anonymous users can view public property details (GET /api/properties/1 returns 200)",
-    anonDetailRes.status === 200 && Boolean(anonDetailData.property),
-    "Status 200 with property data",
-    `Status ${anonDetailRes.status}`
-  );
+  const firstPublicPropId = anonBrowseData.properties?.[0]?.id;
+  if (firstPublicPropId) {
+    const anonDetailRes = await fetch(`${BASE_URL}/api/properties/${firstPublicPropId}`);
+    const anonDetailData = await anonDetailRes.json();
+    assert(
+      `Anonymous users can view public property details (GET /api/properties/${firstPublicPropId} returns 200)`,
+      anonDetailRes.status === 200 && Boolean(anonDetailData.property),
+      "Status 200 with property data",
+      `Status ${anonDetailRes.status}`
+    );
+  } else {
+    assert(
+      "Non-existent property detail returns 404 cleanly",
+      (await fetch(`${BASE_URL}/api/properties/99999999`)).status === 404,
+      "Status 404",
+      "Checked fallback"
+    );
+  }
 
   // -------------------------------------------------------------
   // Test 4: POST /api/properties without authentication (must be 401)
@@ -188,7 +198,7 @@ async function runSecurityTests() {
   );
 
   // -------------------------------------------------------------
-  // Test 5: POST /api/properties by buyer role (must be 403 Forbidden)
+  // Test 5: POST /api/properties by buyer role forces postKind === "buyer_request"
   // -------------------------------------------------------------
   const res4 = await fetch(`${BASE_URL}/api/properties`, {
     method: "POST",
@@ -197,16 +207,21 @@ async function runSecurityTests() {
       Cookie: buyerCookie
     },
     body: JSON.stringify({
-      title: "ملک غیرمجاز متقاضی",
+      title: "درخواست آزمایشی متقاضی مسکن",
       district: "سعادت‌آباد",
-      meters: 100
+      meters: 100,
+      postKind: "property_listing" // Buyer must NOT be able to forge a seller listing
     })
   });
+  const data4 = await res4.json();
+  if (data4?.property?.id) {
+    await prisma.property.delete({ where: { id: data4.property.id } }).catch(() => {});
+  }
   assert(
-    "Buyer role cannot create listings (returns 403 Forbidden)",
-    res4.status === 403,
-    "Status 403",
-    `Status ${res4.status}`
+    "Buyer role is strictly restricted to buyer_request postKind on POST /api/properties",
+    res4.status === 200 && data4?.property?.postKind === "buyer_request",
+    "Status 200 with postKind === 'buyer_request'",
+    `Status ${res4.status}, postKind=${data4?.property?.postKind}`
   );
 
   // -------------------------------------------------------------
@@ -241,25 +256,21 @@ async function runSecurityTests() {
   );
 
   // -------------------------------------------------------------
-  // Test 7: POST /api/properties/bump without authentication (must be 401)
+  // Test 7 & 8: Manual Bumping Permanently Disabled Policy (POST /api/properties/bump -> 403)
   // -------------------------------------------------------------
-  console.log("\n3. Property Bumping Security (POST /api/properties/bump):");
+  console.log("\n3. Property Bumping Policy (POST /api/properties/bump permanently disabled):");
   const res5 = await fetch(`${BASE_URL}/api/properties/bump`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ propertyId: 1 })
   });
   assert(
-    "Unauthenticated bump is rejected with 401",
-    res5.status === 401,
-    "Status 401",
+    "Unauthenticated manual bump is rejected with 403 under Fair Merit-Rotation policy",
+    res5.status === 403,
+    "Status 403",
     `Status ${res5.status}`
   );
 
-  // -------------------------------------------------------------
-  // Test 8: POST /api/properties/bump on property not owned by user (must be 403)
-  // -------------------------------------------------------------
-  // Property 1 has userId: null (not owned by buyerUser)
   const res6 = await fetch(`${BASE_URL}/api/properties/bump`, {
     method: "POST",
     headers: {
@@ -269,7 +280,7 @@ async function runSecurityTests() {
     body: JSON.stringify({ propertyId: 1 })
   });
   assert(
-    "Non-owner cannot bump another user's property (returns 403)",
+    "Authenticated manual bump is rejected with 403 under Fair Merit-Rotation policy",
     res6.status === 403,
     "Status 403",
     `Status ${res6.status}`
@@ -597,7 +608,7 @@ async function runSecurityTests() {
       sellerPhone: sellerUser.phone || "09125896325",
       hostAgentName: "مشاور تست",
       hostAgencyName: "املاک تست",
-      status: "scheduled"
+      status: "live"
     }
   });
 
@@ -717,7 +728,7 @@ async function runSecurityTests() {
     `Status ${crossBumpRes.status}`
   );
 
-  // Authorized agency manager CAN bump agency property
+  // Authorized agency manager manual bump is also disabled under Fair Merit-Rotation policy (403)
   const authAgencyBumpRes = await fetch(`${BASE_URL}/api/properties/bump`, {
     method: "POST",
     headers: {
@@ -727,9 +738,9 @@ async function runSecurityTests() {
     body: JSON.stringify({ propertyId: saadatProp.id })
   });
   assert(
-    "Authorized agency manager can bump agency property (returns 200)",
-    authAgencyBumpRes.status === 200,
-    "Status 200",
+    "Manual bump remains disabled even for agency manager (returns 403)",
+    authAgencyBumpRes.status === 403,
+    "Status 403",
     `Status ${authAgencyBumpRes.status}`
   );
 
@@ -952,7 +963,7 @@ async function runSecurityTests() {
     `Status ${adminEditRes.status}`
   );
 
-  // Admin bumps
+  // Admin manual bump is also disabled under Fair Merit-Rotation policy (403)
   const adminBumpRes = await fetch(`${BASE_URL}/api/properties/bump`, {
     method: "POST",
     headers: {
@@ -962,9 +973,9 @@ async function runSecurityTests() {
     body: JSON.stringify({ propertyId: adminTestProp.id })
   });
   assert(
-    "Admin can bump property listing (returns 200)",
-    adminBumpRes.status === 200,
-    "Status 200",
+    "Manual bump remains disabled even for admin (returns 403)",
+    adminBumpRes.status === 403,
+    "Status 403",
     `Status ${adminBumpRes.status}`
   );
 
@@ -2719,7 +2730,7 @@ async function runSecurityTests() {
       propertyId: dispP5Property.id,
       title: "جلسه قرارداد تست فاز ۵",
       propertyAddress: dispP5Property.address,
-      status: "scheduled",
+      status: "live",
       scheduledDate: "1405/08/10",
       scheduledTime: "17:00",
       hostAgentName: "مهندس مشاور",
@@ -2816,17 +2827,28 @@ async function runSecurityTests() {
     `status=${logoutRes.status}, setCookie=${setCookieHeader}`
   );
 
-  // 22d. Public Registration Privilege Escalation Prevention
-  const p6EscalationContact = `test-escalation-${Date.now()}@example.com`;
+  // 22d. Public Registration Privilege Escalation Prevention (with server-signed HMAC CAPTCHA)
+  const capRes22d = await fetch(`${BASE_URL}/api/captcha`);
+  const capJson22d = await capRes22d.json();
+  const capSvg22d = Buffer.from(
+    String(capJson22d.imageDataUri || "").replace("data:image/svg+xml;base64,", ""),
+    "base64"
+  ).toString("utf8");
+  const capAnswer22d = [...capSvg22d.matchAll(/<text[^>]*>([^<]+)<\/text>/g)]
+    .map((m) => m[1].trim())
+    .join("");
+  const p6EscalationContact = `0990${Date.now().toString().slice(-7)}`;
   const escalationSignupRes = await fetch(`${BASE_URL}/api/auth/signup`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", Origin: BASE_URL },
     body: JSON.stringify({
       firstName: "مهاجم",
       lastName: "امنیتی",
       contact: p6EscalationContact,
       password: "password123",
-      role: "admin" // Attempting to self-assign admin role!
+      role: "admin", // Attempting to self-assign admin role!
+      captchaToken: capJson22d.token,
+      captchaAnswer: capAnswer22d
     })
   });
   const escalationData = await escalationSignupRes.json();

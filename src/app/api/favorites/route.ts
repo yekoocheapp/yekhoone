@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { checkRateLimit } from "@/lib/rate-limit";
+import { applyLocationPrivacy } from "@/lib/propertyPrivacy";
+import {
+  isPhoneAllowedByPreference,
+  isWithinAllowedHours,
+  normalizeContactPreference
+} from "@/lib/contactSchedule";
 
 export async function GET() {
   try {
@@ -10,7 +17,16 @@ export async function GET() {
     }
 
     const favorites = await prisma.favorite.findMany({
-      where: { userId: user.id },
+      where: {
+        userId: user.id,
+        ...(user.role === "admin"
+          ? {}
+          : {
+              property: {
+                OR: [{ moderationStatus: "approved" }, { userId: user.id }]
+              }
+            })
+      },
       include: {
         property: {
           include: {
@@ -26,7 +42,44 @@ export async function GET() {
     });
 
     const propertyIds = favorites.map((f) => f.propertyId);
-    const properties = favorites.map((f) => f.property);
+    const properties = favorites.map((f) => {
+      const p = f.property;
+      const isOwnerOrAdmin = Boolean(
+        user.role === "admin" ||
+          (p.userId && p.userId === user.id) ||
+          (user.role === "agency" && user.agencyId && p.agencyId === user.agencyId)
+      );
+      const pref = normalizeContactPreference(p.contactPreference);
+      const canSeePhone =
+        isOwnerOrAdmin ||
+        (isPhoneAllowedByPreference(pref) &&
+          isWithinAllowedHours(p.callHoursAllDay, p.callStartHour, p.callEndHour));
+      const safeLoc = applyLocationPrivacy(
+        {
+          id: p.id,
+          lat: p.lat,
+          lng: p.lng,
+          address: p.address,
+          district: p.district,
+          city: p.city,
+          locationVisibility: p.locationVisibility,
+          locationRadiusMeters: p.locationRadiusMeters
+        },
+        isOwnerOrAdmin
+      );
+      return {
+        ...p,
+        address: safeLoc.address,
+        lat: safeLoc.lat,
+        lng: safeLoc.lng,
+        coordinates: safeLoc.coordinates,
+        agentPhone: canSeePhone ? p.agentPhone : "",
+        agencyPhone: canSeePhone ? p.agencyPhone : "",
+        agency: p.agency
+          ? { ...p.agency, phone: canSeePhone ? p.agency.phone : "" }
+          : null
+      };
+    });
 
     return NextResponse.json({
       success: true,
@@ -46,6 +99,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "لطفاً ابتدا وارد حساب کاربری خود شوید." }, { status: 401 });
     }
 
+    const favRate = checkRateLimit(`fav-post:${user.id}`, 60, 15 * 60 * 1000);
+    if (!favRate.success) {
+      return NextResponse.json(
+        { error: "تعداد درخواست‌های نشان‌کردن بیش از سقف مجاز است." },
+        { status: 429 }
+      );
+    }
+
     const body = await request.json();
     const rawId = body?.propertyId;
     const propertyId = typeof rawId === "number" ? rawId : parseInt(rawId, 10);
@@ -54,12 +115,17 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "شناسه ملک نامعتبر است." }, { status: 400 });
     }
 
-    // Verify property exists
+    // Verify property exists and is publicly approved (unless owner or admin — SEC-MED-06)
     const property = await prisma.property.findUnique({
       where: { id: propertyId },
-      select: { id: true, title: true, userId: true }
+      select: { id: true, title: true, userId: true, moderationStatus: true }
     });
-    if (!property) {
+    if (
+      !property ||
+      (property.moderationStatus !== "approved" &&
+        user.role !== "admin" &&
+        property.userId !== user.id)
+    ) {
       return NextResponse.json({ error: "ملک مورد نظر یافت نشد." }, { status: 404 });
     }
 

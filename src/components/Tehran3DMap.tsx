@@ -51,6 +51,7 @@ export default function Tehran3DMap({
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
+  const lastFittedBoundsKeyRef = useRef<string>("");
   const [mapLoaded, setMapLoaded] = useState<boolean>(false);
   const [compassBearing, setCompassBearing] = useState<number>(0);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
@@ -94,7 +95,7 @@ export default function Tehran3DMap({
         console.warn("setWorkerUrl fallback:", e);
       }
       try {
-        (maplibregl as any).workerUrl = workerUrl;
+        (maplibregl as unknown as { workerUrl?: string }).workerUrl = workerUrl;
       } catch {}
       try {
         if (maplibregl.getRTLTextPluginStatus() === "unavailable") {
@@ -245,18 +246,57 @@ export default function Tehran3DMap({
     };
   }, []);
 
-  // Fly to custom city center whenever active Iranian city changes
+  // Fly to custom city center or auto-fit loaded building markers into viewport (BUG-14)
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapLoaded || !centerCoords) return;
-    map.flyTo({
-      center: [centerCoords.lng, centerCoords.lat],
-      zoom: 12.8,
-      pitch: 0,
-      bearing: 0,
-      duration: 1200
-    });
-  }, [centerCoords?.lat, centerCoords?.lng, mapLoaded]);
+    if (!map || !mapLoaded || selectedBuildingId) return;
+
+    const validCoords = buildings
+      .filter((b) => Number.isFinite(b.coordinates?.lng) && Number.isFinite(b.coordinates?.lat))
+      .map((b) => [b.coordinates.lng, b.coordinates.lat] as [number, number]);
+
+    if (validCoords.length >= 2) {
+      const boundsKey = `${centerCoords?.lat ?? "d"}:${centerCoords?.lng ?? "d"}:${validCoords.length}`;
+      if (lastFittedBoundsKeyRef.current !== boundsKey) {
+        lastFittedBoundsKeyRef.current = boundsKey;
+        const bounds = new maplibregl.LngLatBounds(validCoords[0], validCoords[0]);
+        for (const coord of validCoords) {
+          bounds.extend(coord);
+        }
+        map.fitBounds(bounds, {
+          padding: { top: 96, bottom: 96, left: 64, right: 64 },
+          maxZoom: 13.5,
+          duration: 900
+        });
+      }
+      return;
+    }
+
+    if (validCoords.length === 1) {
+      const singleKey = `single:${validCoords[0][0]}:${validCoords[0][1]}`;
+      if (lastFittedBoundsKeyRef.current !== singleKey) {
+        lastFittedBoundsKeyRef.current = singleKey;
+        map.flyTo({
+          center: validCoords[0],
+          zoom: 13.5,
+          pitch: 0,
+          bearing: 0,
+          duration: 900
+        });
+      }
+      return;
+    }
+
+    if (centerCoords) {
+      map.flyTo({
+        center: [centerCoords.lng, centerCoords.lat],
+        zoom: 12.2,
+        pitch: 0,
+        bearing: 0,
+        duration: 1200
+      });
+    }
+  }, [centerCoords?.lat, centerCoords?.lng, mapLoaded, buildings, selectedBuildingId]);
 
   // Update Custom HTML Cadastral Markers on the Map
   useEffect(() => {
@@ -297,22 +337,41 @@ export default function Tehran3DMap({
         priceLabel = bldg.name;
       }
 
-      el.innerHTML = `
-        <div class="relative flex flex-col items-center transition-all duration-300 ${
-          isSelected ? "scale-115 z-40" : "hover:scale-105 z-20"
-        }">
-          <!-- Cadastral Price Pill -->
-          <div class="px-2.5 py-1 rounded-xl shadow-2xl font-black text-[11px] whitespace-nowrap border flex items-center gap-1.5 ${badgeColor}">
-            <span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>
-            <span>${priceLabel}</span>
-            <span class="text-[9px] opacity-80 border-r border-black/20 pr-1 mr-0.5">${frontageWidth}م بر</span>
-          </div>
+      // Safe DOM construction (textContent only — zero innerHTML XSS risk)
+      const wrapper = document.createElement("div");
+      wrapper.className = `relative flex flex-col items-center transition-all duration-300 ${
+        isSelected ? "scale-115 z-40" : "hover:scale-105 z-20"
+      }`;
 
-          <!-- Pin Stem & Cadastral Dot -->
-          <div class="w-2.5 h-2.5 rotate-45 -mt-1 shadow-md ${badgeColor}"></div>
-          <div class="w-2.5 h-2.5 rounded-full ${isSelected ? "bg-amber-400 ring-4 ring-amber-400/50 scale-125" : "bg-amber-400"} mt-0.5 shadow-lg"></div>
-        </div>
-      `;
+      const pill = document.createElement("div");
+      pill.className = `px-2.5 py-1 rounded-xl shadow-2xl font-black text-[11px] whitespace-nowrap border flex items-center gap-1.5 ${badgeColor}`;
+
+      const pulseDot = document.createElement("span");
+      pulseDot.className = "w-1.5 h-1.5 rounded-full bg-white animate-pulse";
+
+      const labelSpan = document.createElement("span");
+      labelSpan.textContent = String(priceLabel || "");
+
+      const frontageSpan = document.createElement("span");
+      frontageSpan.className = "text-[9px] opacity-80 border-r border-black/20 pr-1 mr-0.5";
+      frontageSpan.textContent = `${frontageWidth}م بر`;
+
+      pill.appendChild(pulseDot);
+      pill.appendChild(labelSpan);
+      pill.appendChild(frontageSpan);
+
+      const pinStem = document.createElement("div");
+      pinStem.className = `w-2.5 h-2.5 rotate-45 -mt-1 shadow-md ${badgeColor}`;
+
+      const cadastralDot = document.createElement("div");
+      cadastralDot.className = `w-2.5 h-2.5 rounded-full ${
+        isSelected ? "bg-amber-400 ring-4 ring-amber-400/50 scale-125" : "bg-amber-400"
+      } mt-0.5 shadow-lg`;
+
+      wrapper.appendChild(pill);
+      wrapper.appendChild(pinStem);
+      wrapper.appendChild(cadastralDot);
+      el.appendChild(wrapper);
 
       el.addEventListener("click", (e) => {
         e.stopPropagation();

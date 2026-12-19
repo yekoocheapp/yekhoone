@@ -1,4 +1,27 @@
 import { NextResponse } from "next/server";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+
+const GEOCODE_CACHE_TTL_MS = 5 * 60 * 1000;
+const GEOCODE_CACHE_MAX = 2000;
+const geocodeCache = new Map<string, { address: string; expiresAt: number }>();
+
+function getCachedGeocode(key: string): string | null {
+  const hit = geocodeCache.get(key);
+  if (!hit) return null;
+  if (hit.expiresAt <= Date.now()) {
+    geocodeCache.delete(key);
+    return null;
+  }
+  return hit.address;
+}
+
+function setCachedGeocode(key: string, address: string) {
+  if (geocodeCache.size >= GEOCODE_CACHE_MAX) {
+    const oldest = geocodeCache.keys().next().value;
+    if (oldest !== undefined) geocodeCache.delete(oldest);
+  }
+  geocodeCache.set(key, { address, expiresAt: Date.now() + GEOCODE_CACHE_TTL_MS });
+}
 
 function toPersianDigits(val: number | string): string {
   return String(val).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
@@ -59,6 +82,15 @@ async function queryNominatim(lat: number, lng: number, zoom: number) {
 }
 
 export async function GET(request: Request) {
+  const clientIp = getClientIp(request);
+  const rate = checkRateLimit(`geocode-rev:${clientIp}`, 25, 60 * 1000);
+  if (!rate.success) {
+    return NextResponse.json(
+      { error: "تعداد درخواست‌های استعلام آدرس بیش از حد مجاز است. لطفاً کمی بعد تلاش کنید." },
+      { status: 429, headers: { "Retry-After": String(Math.ceil(rate.resetMs / 1000)) } }
+    );
+  }
+
   const { searchParams } = new URL(request.url);
   const lat = Number(searchParams.get("lat"));
   const lng = Number(searchParams.get("lng"));
@@ -67,11 +99,21 @@ export async function GET(request: Request) {
   const district = normalizeTehranLabel(searchParams.get("district") || "");
   const radius = Math.max(50, Math.min(2000, Math.round(Number(searchParams.get("radius")) || 250)));
 
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
     return NextResponse.json(
       { error: "مختصات جغرافیایی معتبر نیست." },
       { status: 400 }
     );
+  }
+
+  const cacheKey = `${mode}:${lat.toFixed(4)}:${lng.toFixed(4)}:${cityParam}:${district}:${radius}`;
+  const cachedAddress = getCachedGeocode(cacheKey);
+  if (cachedAddress) {
+    return NextResponse.json({
+      success: true,
+      address: cachedAddress,
+      source: "cache"
+    });
   }
 
   const fallbackCity = cityParam || "تهران";
@@ -143,9 +185,12 @@ export async function GET(request: Request) {
       formatted = `محدوده تقریبی ${core} (شعاع ${toPersianDigits(radius)} متر)`;
     }
 
+    const normalizedFormatted = normalizeTehranLabel(formatted);
+    setCachedGeocode(cacheKey, normalizedFormatted);
+
     return NextResponse.json({
       success: true,
-      address: normalizeTehranLabel(formatted),
+      address: normalizedFormatted,
       source: "nominatim"
     });
   } catch {

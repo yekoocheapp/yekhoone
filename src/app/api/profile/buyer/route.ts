@@ -264,6 +264,7 @@ export async function PUT(request: Request) {
         include: {
           buyerProfile: true,
           sellerProfile: true,
+          developerProfile: true,
           agentProfile: true,
           agency: true
         }

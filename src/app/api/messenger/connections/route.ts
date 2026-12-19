@@ -1,11 +1,15 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { isCmsFeatureEnabled } from "@/lib/cms/siteConfigService";
+import { checkRateLimit } from "@/lib/rate-limit";
 import {
   createMessengerLinkToken,
   getAllPlatformStatuses
 } from "@/lib/messenger";
-import { normalizeWhatsAppPhone } from "@/lib/messenger/adapters/whatsapp";
+
+const SAFE_EITAA_CHANNEL_RE = /^(@[A-Za-z][A-Za-z0-9_]{2,63}|-?\d{5,20})$/;
+const MAX_EITAA_CONNECTIONS_PER_USER = 3;
 
 function parseChannelsJson(raw: string): string[] {
   try {
@@ -14,7 +18,7 @@ function parseChannelsJson(raw: string): string[] {
   } catch {
     // ignore
   }
-  return ["in_app", "telegram", "bale", "whatsapp"];
+  return ["in_app", "telegram", "bale", "rubika"];
 }
 
 export async function GET() {
@@ -89,12 +93,33 @@ export async function POST(request: Request) {
       );
     }
 
+    if (user.role !== "admin") {
+      const botsEnabled = await isCmsFeatureEnabled("enableMessengerBots");
+      if (!botsEnabled) {
+        return NextResponse.json(
+          { error: "سرویس اتصال بات‌های پیام‌رسان به‌صورت موقت توسط مدیریت سامانه غیرفعال شده است." },
+          { status: 503 }
+        );
+      }
+    }
+
+    const rateCheck = checkRateLimit(`messenger-conn:${user.id}`, 20, 15 * 60 * 1000);
+    if (!rateCheck.success) {
+      return NextResponse.json(
+        { error: "تعداد درخواست‌های اتصال پیام‌رسان بیش از حد مجاز است. لطفاً کمی بعد تلاش کنید." },
+        {
+          status: 429,
+          headers: { "Retry-After": Math.ceil(rateCheck.resetMs / 1000).toString() }
+        }
+      );
+    }
+
     const body = await request.json().catch(() => ({}));
     const action = String(body.action || "");
     const platform = String(body.platform || "").toLowerCase();
 
     if (action === "create_link") {
-      if (!["telegram", "bale", "whatsapp"].includes(platform)) {
+      if (!["telegram", "bale", "rubika"].includes(platform)) {
         return NextResponse.json(
           { error: "پلتفرم انتخابی برای اتصال با لینک معتبر نیست." },
           { status: 400 }
@@ -103,7 +128,7 @@ export async function POST(request: Request) {
 
       const tokenInfo = await createMessengerLinkToken(
         user.id,
-        platform as "telegram" | "bale" | "whatsapp"
+        platform as "telegram" | "bale" | "rubika"
       );
 
       return NextResponse.json({
@@ -114,76 +139,66 @@ export async function POST(request: Request) {
     }
 
     if (action === "connect_direct") {
-      if (platform === "whatsapp") {
-        const normalized = normalizeWhatsAppPhone(String(body.phone || body.externalChatId || ""));
-        if (normalized.length < 10 || normalized.length > 15) {
-          return NextResponse.json(
-            { error: "شماره واتساپ معتبر نیست (مثال: 09123456789)." },
-            { status: 400 }
-          );
-        }
-
-        const connection = await prisma.messengerConnection.upsert({
-          where: {
-            platform_externalChatId: {
-              platform: "whatsapp",
-              externalChatId: normalized
-            }
-          },
-          update: {
-            userId: user.id,
-            displayLabel: `+${normalized}`,
-            isActive: true,
-            isVerified: true
-          },
-          create: {
-            userId: user.id,
-            platform: "whatsapp",
-            externalChatId: normalized,
-            displayLabel: `+${normalized}`,
-            isActive: true,
-            isVerified: true
-          }
-        });
-
-        return NextResponse.json({
-          success: true,
-          message: "شماره واتساپ با موفقیت برای دریافت گوش‌به‌زنگ متصل شد.",
-          connection
-        });
-      }
-
       if (platform === "eitaa") {
         const rawChannel = String(body.channelId || body.externalChatId || "").trim();
-        if (!rawChannel || rawChannel.length < 3) {
+        if (!rawChannel || !SAFE_EITAA_CHANNEL_RE.test(rawChannel)) {
           return NextResponse.json(
-            { error: "شناسه کانال یا گروه ایتا الزامی است (مثال: @my_channel یا شناسه عددی ایتایار)." },
+            {
+              error:
+                "شناسه کانال یا گروه ایتا نامعتبر است (فرمت مجاز: @channel_name یا شناسه عددی معتبر ایتایار)."
+            },
             { status: 400 }
           );
         }
 
-        const connection = await prisma.messengerConnection.upsert({
+        const existingConn = await prisma.messengerConnection.findUnique({
           where: {
             platform_externalChatId: {
               platform: "eitaa",
               externalChatId: rawChannel
             }
-          },
-          update: {
-            userId: user.id,
-            displayLabel: String(body.label || rawChannel).trim().slice(0, 80),
-            isActive: true,
-            isVerified: true
-          },
-          create: {
-            userId: user.id,
-            platform: "eitaa",
-            externalChatId: rawChannel,
-            displayLabel: String(body.label || rawChannel).trim().slice(0, 80),
-            isActive: true,
-            isVerified: true
           }
         });
+
+        // Ownership protection: never overwrite another user's linked Eitaa channel
+        if (existingConn && existingConn.userId !== user.id) {
+          return NextResponse.json(
+            { error: "این کانال یا گروه ایتا قبلاً توسط کاربر دیگری متصل شده است." },
+            { status: 409 }
+          );
+        }
+
+        if (!existingConn) {
+          const userEitaaCount = await prisma.messengerConnection.count({
+            where: { userId: user.id, platform: "eitaa" }
+          });
+          if (userEitaaCount >= MAX_EITAA_CONNECTIONS_PER_USER) {
+            return NextResponse.json(
+              { error: "حداکثر ۳ کانال یا گروه ایتا برای هر حساب کاربری قابل اتصال است." },
+              { status: 400 }
+            );
+          }
+        }
+
+        const safeLabel = String(body.label || rawChannel).trim().slice(0, 80);
+        const connection = existingConn
+          ? await prisma.messengerConnection.update({
+              where: { id: existingConn.id },
+              data: {
+                displayLabel: safeLabel,
+                isActive: true
+              }
+            })
+          : await prisma.messengerConnection.create({
+              data: {
+                userId: user.id,
+                platform: "eitaa",
+                externalChatId: rawChannel,
+                displayLabel: safeLabel,
+                isActive: true,
+                isVerified: false
+              }
+            });
 
         return NextResponse.json({
           success: true,
@@ -193,7 +208,7 @@ export async function POST(request: Request) {
       }
 
       return NextResponse.json(
-        { error: "اتصال مستقیم فقط برای واتساپ و کانال ایتا پشتیبانی می‌شود." },
+        { error: "اتصال مستقیم فقط برای کانال یا گروه ایتا پشتیبانی می‌شود." },
         { status: 400 }
       );
     }
@@ -239,6 +254,17 @@ export async function DELETE(request: Request) {
       return NextResponse.json(
         { error: "لطفاً ابتدا وارد حساب کاربری خود شوید." },
         { status: 401 }
+      );
+    }
+
+    const rateCheck = checkRateLimit(`messenger-del:${user.id}`, 30, 15 * 60 * 1000);
+    if (!rateCheck.success) {
+      return NextResponse.json(
+        { error: "تعداد درخواست‌های قطع اتصال پیام‌رسان بیش از حد مجاز است. لطفاً کمی بعد تلاش کنید." },
+        {
+          status: 429,
+          headers: { "Retry-After": Math.ceil(rateCheck.resetMs / 1000).toString() }
+        }
       );
     }
 

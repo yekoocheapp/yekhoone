@@ -69,34 +69,42 @@ export default function BookmarkedPropertiesPanel() {
   const [loading, setLoading] = useState<boolean>(true);
 
   const favoriteIds = buyerProfile.favoritePropertyIds;
-
-  const fetchBookmarks = useCallback(async () => {
-    setLoading(true);
-    try {
-      if (baseUser) {
-        const res = await fetch("/api/favorites");
-        if (res.ok) {
-          const data = await res.json();
-          if (data.success && Array.isArray(data.favorites)) {
-            setItems(data.favorites);
-            return;
-          }
-        }
-      }
-      // Fallback to static catalog matching favoriteIds
-      const fallback = initialProperties.filter((p) => favoriteIds.includes(p.id));
-      setItems(fallback);
-    } catch {
-      const fallback = initialProperties.filter((p) => favoriteIds.includes(p.id));
-      setItems(fallback);
-    } finally {
-      setLoading(false);
-    }
-  }, [baseUser, favoriteIds.length]);
+  const favoriteIdsKey = favoriteIds.join(",");
 
   useEffect(() => {
-    fetchBookmarks();
-  }, [fetchBookmarks]);
+    let active = true;
+    const load = async () => {
+      try {
+        if (baseUser) {
+          const res = await fetch("/api/favorites");
+          if (res.ok) {
+            const data = await res.json();
+            if (active && data.success && Array.isArray(data.favorites)) {
+              setItems(data.favorites);
+              return;
+            }
+          }
+        }
+        if (active) {
+          const idSet = new Set(favoriteIdsKey ? favoriteIdsKey.split(",").map(Number) : []);
+          const fallback = initialProperties.filter((p) => idSet.has(p.id));
+          setItems(fallback);
+        }
+      } catch {
+        if (active) {
+          const idSet = new Set(favoriteIdsKey ? favoriteIdsKey.split(",").map(Number) : []);
+          const fallback = initialProperties.filter((p) => idSet.has(p.id));
+          setItems(fallback);
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [baseUser, favoriteIdsKey]);
 
   // Keep visible list immediately synced when user unbookmarks an item
   const visibleItems = items.filter((item) => favoriteIds.includes(item.id));

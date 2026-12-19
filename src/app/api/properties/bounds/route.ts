@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { obfuscateApproximateCoords } from "@/lib/propertyPrivacy";
 
 interface PolygonPoint {
   lat: number;
@@ -137,8 +138,15 @@ export async function GET(request: Request) {
       } catch {
         parsedImages = [];
       }
+      const safeCoords =
+        p.locationVisibility === "exact"
+          ? { lat: p.lat, lng: p.lng }
+          : obfuscateApproximateCoords(p.id, p.lat, p.lng, p.locationRadiusMeters ?? 300);
+
       return {
         ...p,
+        lat: safeCoords.lat,
+        lng: safeCoords.lng,
         images: parsedImages,
         coverImage: parsedImages[0] || "/property-default-cover.svg",
       };

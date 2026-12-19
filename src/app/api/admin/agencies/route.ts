@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { requireAdmin, recordAuditLog } from "@/lib/admin";
+import { requireAdminPermission, recordAuditLog } from "@/lib/admin";
 
 export async function GET(request: Request) {
   try {
-    const auth = await requireAdmin();
+    const auth = await requireAdminPermission("moderation:agencies");
     if (auth.error) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
@@ -59,7 +59,7 @@ export async function GET(request: Request) {
 
 export async function PUT(request: Request) {
   try {
-    const auth = await requireAdmin();
+    const auth = await requireAdminPermission("moderation:agencies");
     if (auth.error || !auth.user) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }

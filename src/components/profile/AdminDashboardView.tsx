@@ -5,8 +5,17 @@ import Link from "next/link";
 import BookmarkedPropertiesPanel from "@/components/profile/BookmarkedPropertiesPanel";
 import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
 import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
+import CmsSiteControlPanel from "@/components/profile/cms/CmsSiteControlPanel";
+import { useUser } from "@/context/UserContext";
+import {
+  ADMIN_ROLE_META,
+  type AdminRole,
+  VALID_ADMIN_ROLES,
+  hasAdminPermission
+} from "@/lib/cms/permissions";
 import {
   ShieldAlert,
+  Sliders,
   Bookmark,
   BarChart3,
   MessageSquare,
@@ -90,6 +99,8 @@ interface UserItem {
   phone?: string | null;
   email?: string | null;
   role: string;
+  adminRole?: string | null;
+  effectiveAdminRole?: AdminRole | null;
   isVerified: boolean;
   agencyId?: string | null;
   agency?: { id: string; name: string } | null;
@@ -204,16 +215,37 @@ interface RoleUpgradeRequestItem {
   };
 }
 
-export default function AdminDashboardView({
-  initialTab = "overview"
-}: {
-  initialTab?: "overview" | "users" | "role_requests" | "agencies" | "properties" | "reports" | "audit_logs" | "chat" | "analytics" | "favorites";
-} = {}) {
-  const [activeTab, setActiveTab] = useState<"overview" | "users" | "role_requests" | "agencies" | "properties" | "reports" | "audit_logs" | "chat" | "analytics" | "favorites">(initialTab);
+export type AdminDashboardTab =
+  | "overview"
+  | "cms"
+  | "users"
+  | "role_requests"
+  | "agencies"
+  | "properties"
+  | "reports"
+  | "audit_logs"
+  | "chat"
+  | "analytics"
+  | "favorites";
 
-  useEffect(() => {
+export default function AdminDashboardView({
+  initialTab = "overview",
+  adminRole: propAdminRole
+}: {
+  initialTab?: AdminDashboardTab;
+  adminRole?: AdminRole;
+} = {}) {
+  const { baseUser } = useUser();
+  const effectiveAdminRole: AdminRole = propAdminRole || baseUser?.adminRole || "super_admin";
+  const canManageUsers = hasAdminPermission(effectiveAdminRole, "users:manage");
+  const canManageAdminRoles = hasAdminPermission(effectiveAdminRole, "users:manage_admin_roles");
+
+  const [activeTab, setActiveTab] = useState<AdminDashboardTab>(initialTab);
+  const [prevInitialTab, setPrevInitialTab] = useState(initialTab);
+  if (initialTab !== prevInitialTab) {
+    setPrevInitialTab(initialTab);
     if (initialTab) setActiveTab(initialTab);
-  }, [initialTab]);
+  }
   const [roleRequestsList, setRoleRequestsList] = useState<RoleUpgradeRequestItem[]>([]);
   const [processingRequestId, setProcessingRequestId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -450,10 +482,47 @@ export default function AdminDashboardView({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "خطا در تغییر نقش");
-      setUsersList(prev => prev.map(u => (u.id === userId ? { ...u, role: newRole } : u)));
+      setUsersList(prev =>
+        prev.map(u =>
+          u.id === userId
+            ? {
+                ...u,
+                role: newRole,
+                adminRole: data.user?.adminRole ?? (newRole === "admin" ? "moderator" : null),
+                effectiveAdminRole: data.user?.effectiveAdminRole ?? (newRole === "admin" ? "moderator" : null)
+              }
+            : u
+        )
+      );
       showToast(`نقش کاربری با موفقیت به «${ROLE_LABELS[newRole] || newRole}» تغییر یافت.`);
     } catch (err: unknown) {
       setErrorMessage(err instanceof Error ? err.message : "خطا در تغییر نقش");
+    } finally {
+      setUpdatingUserId(null);
+    }
+  };
+
+  const handleUpdateAdminSubRole = async (userId: string, newAdminRole: AdminRole) => {
+    setUpdatingUserId(userId);
+    setErrorMessage(null);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId, adminRole: newAdminRole })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "خطا در تغییر سطح دسترسی مدیریتی");
+      setUsersList(prev =>
+        prev.map(u =>
+          u.id === userId
+            ? { ...u, adminRole: newAdminRole, effectiveAdminRole: newAdminRole }
+            : u
+        )
+      );
+      showToast(`نقش مدیریتی با موفقیت به «${ADMIN_ROLE_META[newAdminRole].shortLabel}» تغییر یافت.`);
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : "خطا در تغییر نقش مدیریتی");
     } finally {
       setUpdatingUserId(null);
     }
@@ -776,30 +845,33 @@ export default function AdminDashboardView({
         </div>
       )}
 
-      {/* Admin Tab Navigation */}
+      {/* Admin Tab Navigation (RBAC-filtered) */}
       <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-slate-800/80">
         {[
-          { id: "overview", label: "آمار کلان سامانه", icon: ShieldAlert },
-          { id: "users", label: "مدیریت کاربران", icon: Users },
-          { id: "role_requests", label: "درخواست‌های ارتقای رسته", icon: CheckCircle2 },
-          { id: "agencies", label: "احراز دپارتمان‌ها", icon: Building2 },
-          { id: "properties", label: "میز ممیزی املاک", icon: FileText },
-          { id: "reports", label: "گزارش‌های تخلف", icon: AlertTriangle },
-          { id: "audit_logs", label: "دفترچه ثبت وقایع", icon: History },
-          { id: "chat", label: "گفتگوها و چت", icon: MessageSquare },
-          { id: "analytics", label: "آمار بازدید", icon: BarChart3 },
-          { id: "favorites", label: "نشان‌شده‌ها", icon: Bookmark }
-        ].map(t => {
+          { id: "overview", label: "آمار کلان سامانه", icon: ShieldAlert, allowed: hasAdminPermission(effectiveAdminRole, "admin:overview") },
+          { id: "cms", label: "مدیریت سایت (CMS)", icon: Sliders, allowed: hasAdminPermission(effectiveAdminRole, "cms:read") },
+          { id: "users", label: "مدیریت کاربران و تیم", icon: Users, allowed: hasAdminPermission(effectiveAdminRole, "users:read") },
+          { id: "role_requests", label: "درخواست‌های ارتقای رسته", icon: CheckCircle2, allowed: hasAdminPermission(effectiveAdminRole, "moderation:role_requests") },
+          { id: "agencies", label: "احراز دپارتمان‌ها", icon: Building2, allowed: hasAdminPermission(effectiveAdminRole, "moderation:agencies") },
+          { id: "properties", label: "میز ممیزی املاک", icon: FileText, allowed: hasAdminPermission(effectiveAdminRole, "moderation:properties") },
+          { id: "reports", label: "گزارش‌های تخلف", icon: AlertTriangle, allowed: hasAdminPermission(effectiveAdminRole, "moderation:reports") },
+          { id: "audit_logs", label: "دفترچه ثبت وقایع", icon: History, allowed: hasAdminPermission(effectiveAdminRole, "audit:read") },
+          { id: "chat", label: "گفتگوها و چت", icon: MessageSquare, allowed: true },
+          { id: "analytics", label: "آمار بازدید", icon: BarChart3, allowed: true },
+          { id: "favorites", label: "نشان‌شده‌ها", icon: Bookmark, allowed: true }
+        ].filter(t => t.allowed).map(t => {
           const Icon = t.icon;
           const isActive = activeTab === t.id;
           return (
             <button
               key={t.id}
               type="button"
-              onClick={() => setActiveTab(t.id as typeof activeTab)}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
+              onClick={() => setActiveTab(t.id as AdminDashboardTab)}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 cursor-pointer ${
                 isActive
                   ? "bg-gradient-to-l from-amber-500 to-amber-600 text-slate-950 shadow-md shadow-amber-500/20"
+                  : t.id === "cms"
+                  ? "bg-amber-500/10 text-amber-300 border border-amber-500/30 hover:bg-amber-500/20"
                   : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800"
               }`}
             >
@@ -809,6 +881,11 @@ export default function AdminDashboardView({
           );
         })}
       </div>
+
+      {/* TAB: CMS SITE CONTROL CENTER */}
+      {activeTab === "cms" && hasAdminPermission(effectiveAdminRole, "cms:read") && (
+        <CmsSiteControlPanel />
+      )}
 
       {/* TAB: CHAT INBOX */}
       {activeTab === "chat" && <ChatInboxPanel />}
@@ -946,6 +1023,15 @@ export default function AdminDashboardView({
                     <span className="px-2 py-0.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-400 text-[10px] font-bold">
                       {ROLE_LABELS[u.role] || u.role}
                     </span>
+                    {u.role === "admin" && (
+                      <span
+                        className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold ${
+                          ADMIN_ROLE_META[u.effectiveAdminRole || "super_admin"].badgeClass
+                        }`}
+                      >
+                        {ADMIN_ROLE_META[u.effectiveAdminRole || "super_admin"].shortLabel}
+                      </span>
+                    )}
                     {u.isVerified ? (
                       <span className="flex items-center gap-1 text-[11px] text-emerald-400">
                         <CheckCircle2 className="w-3.5 h-3.5" />
@@ -965,25 +1051,41 @@ export default function AdminDashboardView({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <select
                     value={u.role}
-                    disabled={updatingUserId === u.id}
+                    disabled={updatingUserId === u.id || !canManageUsers}
                     onChange={e => handleUpdateUserRole(u.id, e.target.value)}
-                    className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"
+                    className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500 disabled:opacity-50"
                   >
                     <option value="buyer">متقاضی مسکن</option>
                     <option value="seller">مالک / سازنده</option>
                     <option value="agent">مشاور املاک</option>
                     <option value="agency">مدیر دپارتمان</option>
-                    <option value="admin">مدیر ارشد سامانه</option>
+                    {canManageAdminRoles && <option value="admin">تیم مدیریت (Admin)</option>}
                   </select>
+
+                  {u.role === "admin" && canManageAdminRoles && (
+                    <select
+                      value={u.effectiveAdminRole || "super_admin"}
+                      disabled={updatingUserId === u.id}
+                      onChange={e => handleUpdateAdminSubRole(u.id, e.target.value as AdminRole)}
+                      title="سطح دسترسی نقش مدیریتی (RBAC)"
+                      className="px-3 py-1.5 rounded-xl bg-slate-950 border border-amber-500/40 text-xs text-amber-200 focus:outline-none focus:border-amber-400 disabled:opacity-50"
+                    >
+                      {VALID_ADMIN_ROLES.map(r => (
+                        <option key={r} value={r}>
+                          {ADMIN_ROLE_META[r].shortLabel}
+                        </option>
+                      ))}
+                    </select>
+                  )}
 
                   <button
                     type="button"
-                    disabled={updatingUserId === u.id}
+                    disabled={updatingUserId === u.id || !canManageUsers}
                     onClick={() => handleToggleUserVerification(u)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all disabled:opacity-40 ${
                       u.isVerified
                         ? "bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30"
                         : "bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"

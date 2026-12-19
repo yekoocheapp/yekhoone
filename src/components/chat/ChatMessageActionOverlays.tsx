@@ -27,13 +27,14 @@ export function DeleteMessageConfirmModal({
   onCancel: () => void;
   onConfirm: (message: RichChatMessage, scope: DeleteScope) => void;
 }) {
-  const [scope, setScope] = useState<DeleteScope>("me");
-
-  useEffect(() => {
+  const [scope, setScope] = useState<DeleteScope>(message?.isMine ? "both" : "me");
+  const [prevMsgId, setPrevMsgId] = useState<string | null>(message?.id ?? null);
+  if ((message?.id ?? null) !== prevMsgId) {
+    setPrevMsgId(message?.id ?? null);
     if (message) {
       setScope(message.isMine ? "both" : "me");
     }
-  }, [message]);
+  }
 
   if (!message) return null;
 
@@ -247,11 +248,14 @@ export function EditMessageBar({
   onCancel: () => void;
   onSave: (messageId: string, newBody: string) => Promise<void>;
 }) {
-  const [text, setText] = useState("");
-
-  useEffect(() => {
-    if (message) setText(message.body);
-  }, [message]);
+  const [text, setText] = useState(message?.body ?? "");
+  const [prevEditMsgId, setPrevEditMsgId] = useState<string | null>(message?.id ?? null);
+  if ((message?.id ?? null) !== prevEditMsgId) {
+    setPrevEditMsgId(message?.id ?? null);
+    if (message) {
+      setText(message.body);
+    }
+  }
 
   if (!message) return null;
 

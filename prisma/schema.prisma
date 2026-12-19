@@ -17,8 +17,13 @@ model User {
   phone        String?
   email        String?
   passwordHash String
-  role         String    @default("buyer") // buyer, seller, developer, agent, agency, admin
-  province     String    @default("تهران")
+  role                String    @default("buyer") // buyer, seller, developer, agent, agency, admin
+  adminRole           String?   // super_admin, editor, moderator, seo_manager (null defaults to super_admin when role === "admin")
+  totpEnabled         Boolean   @default(false)
+  totpSecretEnc       String?   // AES-256-GCM encrypted Base32 TOTP secret (never plaintext)
+  totpBackupCodesJson String?   // JSON array of HMAC-SHA256 hashed single-use recovery codes
+  totpEnabledAt       DateTime?
+  province            String    @default("تهران")
   city         String    @default("تهران")
   isVerified   Boolean   @default(false)
   lastSeenAt   DateTime?
@@ -565,4 +570,54 @@ model OtpCode {
 
   @@index([phone, createdAt])
   @@index([expiresAt])
+}
+
+// ==================== PRISMA-NATIVE CMS MODELS ====================
+
+model CmsSiteConfig {
+  id                 String    @id @default(cuid())
+  key                String    @unique @default("global")
+  publishedVersionId String?
+  draftVersionId     String?
+  scheduledVersionId String?
+  scheduledPublishAt DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  versions CmsConfigVersion[]
+}
+
+model CmsConfigVersion {
+  id                  String        @id @default(cuid())
+  configId            String
+  config              CmsSiteConfig @relation(fields: [configId], references: [id], onDelete: Cascade)
+  versionNumber       Int
+  status              String        @default("draft") // draft, published, scheduled, archived
+  dataJson            String
+  changeNote          String?
+  changedSectionsJson String?
+  authorId            String?
+  authorName          String
+  authorAdminRole     String        @default("super_admin")
+  scheduledFor        DateTime?
+  publishedAt         DateTime?
+  createdAt           DateTime      @default(now())
+
+  @@unique([configId, versionNumber])
+  @@index([configId, status, createdAt])
+}
+
+model CmsMediaAsset {
+  id             String   @id @default(cuid())
+  url            String   @unique
+  filename       String
+  mimeType       String
+  sizeBytes      Int
+  altText        String?
+  category       String   @default("general") // hero, og, brand, general
+  uploadedById   String?
+  uploadedByName String
+  createdAt      DateTime @default(now())
+
+  @@index([category, createdAt])
 }

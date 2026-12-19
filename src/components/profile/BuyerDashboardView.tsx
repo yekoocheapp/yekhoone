@@ -50,6 +50,13 @@ import PersianPriceInput from "@/components/PersianPriceInput";
 import TehranDistrictSelect from "@/components/TehranDistrictSelect";
 import PropertySubmissionForm from "@/components/PropertySubmissionForm";
 import { formatPriceCommas } from "@/lib/persianNumberWords";
+import {
+  getDealTypeLabel,
+  normalizeSavedFilterCriteria,
+  serializeCriteriaForStorage,
+  serializeCriteriaToUrlParams,
+  toPersianDigits
+} from "@/lib/savedFilters";
 
 const TEHRAN_DISTRICTS = [
   "سعادت‌آباد",
@@ -234,10 +241,11 @@ export default function BuyerDashboardView({
 }: BuyerDashboardViewProps = {}) {
   const { baseUser, logout, updateBaseUser, toggleFavorite, currentRole, setCurrentRole } = useUser();
   const [activeTab, setActiveTab] = useState<BuyerTab>(initialTab);
-
-  useEffect(() => {
+  const [prevInitialTab, setPrevInitialTab] = useState<BuyerTab>(initialTab);
+  if (initialTab !== prevInitialTab) {
+    setPrevInitialTab(initialTab);
     if (initialTab) setActiveTab(initialTab);
-  }, [initialTab]);
+  }
 
   // Role Switcher & Delete Account States (Inside Settings)
   const [roleSwitching, setRoleSwitching] = useState(false);
@@ -302,7 +310,12 @@ export default function BuyerDashboardView({
     setIsDeleting(true);
     try {
       const res = await fetch("/api/auth/delete-account", {
-        method: "DELETE"
+        method: "DELETE",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Confirm-Delete": "true"
+        },
+        body: JSON.stringify({ confirmDelete: "DELETE_MY_ACCOUNT" })
       });
       if (res.ok) {
         if (typeof window !== "undefined") {
@@ -399,6 +412,20 @@ export default function BuyerDashboardView({
   const [newAssetDelta, setNewAssetDelta] = useState("امکان پرداخت مابه‌التفاوت نقدی");
   const [newAssetDeed, setNewAssetDeed] = useState("سند رسمی قطعی");
   const [barterToast, setBarterToast] = useState<string | null>(null);
+
+  // Multi-demand profile helpers (declared before loadBuyerData so React Compiler sees stable binding)
+  const applyDemandToForm = (d: DemandProfile) => {
+    setDemandType(d.demandType || "buy");
+    setMinBudget(d.minBudget || "");
+    setMaxBudget(d.maxBudget || "");
+    setDesiredDistricts(Array.isArray(d.desiredDistricts) ? d.desiredDistricts : []);
+    setSelectedPropertyTypes(Array.isArray(d.propertyTypes) ? d.propertyTypes : []);
+    setMinMeters(d.minMeters || "");
+    setMinBedrooms(d.minBedrooms || "2");
+    setSelectedAmenities(Array.isArray(d.amenities) ? d.amenities : []);
+    setUrgency(d.urgency || "1month");
+    setAdditionalNotes(d.additionalNotes || "");
+  };
 
   // Load all buyer data from /api/profile/buyer
   const loadBuyerData = async () => {
@@ -550,20 +577,6 @@ export default function BuyerDashboardView({
     }
   };
 
-  // Multi-demand profile helpers
-  const applyDemandToForm = (d: DemandProfile) => {
-    setDemandType(d.demandType || "buy");
-    setMinBudget(d.minBudget || "");
-    setMaxBudget(d.maxBudget || "");
-    setDesiredDistricts(Array.isArray(d.desiredDistricts) ? d.desiredDistricts : []);
-    setSelectedPropertyTypes(Array.isArray(d.propertyTypes) ? d.propertyTypes : []);
-    setMinMeters(d.minMeters || "");
-    setMinBedrooms(d.minBedrooms || "2");
-    setSelectedAmenities(Array.isArray(d.amenities) ? d.amenities : []);
-    setUrgency(d.urgency || "1month");
-    setAdditionalNotes(d.additionalNotes || "");
-  };
-
   const snapshotCurrentDemand = (): DemandProfile => ({
     id: demands[activeDemandIndex]?.id || `demand-${Date.now()}`,
     demandType,
@@ -699,14 +712,12 @@ export default function BuyerDashboardView({
     if (!newSearchTitle.trim()) return;
 
     try {
-      const filters: Record<string, string> = {
-        dealType: newSearchDealType,
-        district: newSearchDistrict,
-        category: newSearchCategory
-      };
-      if (newSearchQuery.trim()) {
-        filters.q = newSearchQuery.trim();
-      }
+      const filters = serializeCriteriaForStorage({
+        dealType: newSearchDealType as "sale" | "rent" | "barter" | "partnership" | "demand" | "all",
+        districts: newSearchDistrict && newSearchDistrict !== "همه" ? [newSearchDistrict] : [],
+        propertyType: newSearchCategory,
+        search: newSearchQuery.trim()
+      });
 
       const res = await fetch("/api/profile/buyer/saved-searches", {
         method: "POST",
@@ -1685,13 +1696,10 @@ export default function BuyerDashboardView({
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {savedSearches.map((item) => {
-                const filters = item.filters || {};
-                const queryParams = new URLSearchParams();
-                if (filters.dealType) queryParams.set("dealType", filters.dealType);
-                if (filters.category) queryParams.set("category", filters.category);
-                if (filters.district) queryParams.set("district", filters.district);
-                if (filters.q) queryParams.set("q", filters.q);
-                const runUrl = `/?${queryParams.toString()}`;
+                const normalized = normalizeSavedFilterCriteria(item.filters || {});
+                const runUrl = `/?${serializeCriteriaToUrlParams(normalized).toString()}`;
+                const districtsList = normalized.districts || [];
+                const munDist = normalized.municipalDistrict ?? null;
 
                 const isEditing = editingSearchId === item.id;
 
@@ -1753,29 +1761,44 @@ export default function BuyerDashboardView({
 
                       {/* Filter Chips */}
                       <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                        {filters.dealType && (
-                          <span className="px-2.5 py-1 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20 font-bold">
-                            {filters.dealType === "rent"
-                              ? "رهن و اجاره"
-                              : filters.dealType === "barter"
-                              ? "تهاتر"
-                              : "خرید"}
-                          </span>
-                        )}
-                        {filters.district && (
+                        {normalized.city && (
                           <span className="px-2.5 py-1 rounded-xl bg-slate-950 text-slate-300 border border-slate-800 flex items-center gap-1">
+                            <MapPin className="w-3 h-3 text-amber-400" />
+                            {normalized.city}
+                          </span>
+                        )}
+                        {normalized.dealType && normalized.dealType !== "all" && (
+                          <span className="px-2.5 py-1 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20 font-bold">
+                            {getDealTypeLabel(normalized.dealType)}
+                          </span>
+                        )}
+                        {munDist !== null && (
+                          <span className="px-2.5 py-1 rounded-xl bg-amber-500/10 text-amber-300 border border-amber-500/25 font-bold">
+                            کل منطقه {toPersianDigits(munDist)}
+                          </span>
+                        )}
+                        {districtsList.map((nb) => (
+                          <span
+                            key={nb}
+                            className="px-2.5 py-1 rounded-xl bg-slate-950 text-slate-300 border border-slate-800 flex items-center gap-1"
+                          >
                             <MapPin className="w-3 h-3 text-slate-500" />
-                            {filters.district}
+                            {nb}
                           </span>
-                        )}
-                        {filters.category && (
+                        ))}
+                        {normalized.propertyType && normalized.propertyType !== "همه" && (
                           <span className="px-2.5 py-1 rounded-xl bg-slate-950 text-slate-300 border border-slate-800">
-                            {filters.category}
+                            {normalized.propertyType}
                           </span>
                         )}
-                        {filters.q && (
+                        {normalized.search && (
                           <span className="px-2.5 py-1 rounded-xl bg-blue-500/10 text-blue-400 border border-blue-500/20">
-                            کلیدواژه: {filters.q}
+                            کلیدواژه: {normalized.search}
+                          </span>
+                        )}
+                        {normalized.onlyVirtualTour && (
+                          <span className="px-2.5 py-1 rounded-xl bg-indigo-500/15 text-indigo-300 border border-indigo-400/30">
+                            فقط تور ۳۶۰°
                           </span>
                         )}
                       </div>

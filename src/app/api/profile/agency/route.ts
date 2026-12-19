@@ -9,6 +9,13 @@ export async function GET() {
       return NextResponse.json({ error: "لطفاً ابتدا وارد حساب کاربری خود شوید." }, { status: 401 });
     }
 
+    if (user.role !== "agency" && user.role !== "admin") {
+      return NextResponse.json(
+        { error: "این پنل تنها برای مدیران دپارتمان املاک قابل دسترس است." },
+        { status: 403 }
+      );
+    }
+
     // Lookup agency only through authenticated ownership or explicit agency membership
     let agency = null;
     if (user.agencyId) {

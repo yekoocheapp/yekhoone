@@ -77,17 +77,12 @@ export async function POST(request: Request) {
 
     const smsResult = await sendOtpSms(phoneCheck.canonical09, code);
 
-    const existingUser = await prisma.user.findUnique({
-      where: { contact: phoneCheck.canonical09 },
-      select: { id: true },
-    });
-
+    // Do not expose account existence prior to OTP verification (anti-enumeration — SEC-MED-08)
     return NextResponse.json({
       success: true,
       phone: phoneCheck.canonical09,
       e164: phoneCheck.e164,
       operator: phoneCheck.operator,
-      isExistingUser: Boolean(existingUser),
       expiresInSeconds: OTP_TTL_SECONDS,
       resendCooldownSeconds: RESEND_COOLDOWN_SECONDS,
       ...(smsResult.devCode ? { devCode: smsResult.devCode } : {}),

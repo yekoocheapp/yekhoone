@@ -1,11 +1,20 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { isCmsFeatureEnabled } from "@/lib/cms/siteConfigService";
+import { checkRateLimit } from "@/lib/rate-limit";
+import {
+  ALL_ALERT_CHANNEL_IDS,
+  DEFAULT_ALERT_CHANNELS,
+  buildSavedFilterTitle,
+  normalizeSavedFilterCriteria,
+  serializeCriteriaForStorage
+} from "@/lib/savedFilters";
 
-const ALLOWED_CHANNELS = new Set(["in_app", "telegram", "bale", "whatsapp", "eitaa"]);
+const ALLOWED_CHANNELS = new Set<string>(ALL_ALERT_CHANNEL_IDS);
 
 function parseNotifyChannels(raw?: string | null): string[] {
-  if (!raw) return ["in_app", "telegram", "bale", "whatsapp"];
+  if (!raw) return [...DEFAULT_ALERT_CHANNELS];
   try {
     const arr = JSON.parse(raw);
     if (Array.isArray(arr)) {
@@ -14,15 +23,23 @@ function parseNotifyChannels(raw?: string | null): string[] {
   } catch {
     // ignore
   }
-  return ["in_app", "telegram", "bale", "whatsapp"];
+  return [...DEFAULT_ALERT_CHANNELS];
 }
 
 function sanitizeNotifyChannels(input: unknown): string[] | null {
   if (!Array.isArray(input)) return null;
-  const cleaned = Array.from(
+  return Array.from(
     new Set(input.map((c) => String(c).toLowerCase()).filter((c) => ALLOWED_CHANNELS.has(c)))
   );
-  return cleaned;
+}
+
+function safeParseFilters(raw: string): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(raw);
+    return normalizeSavedFilterCriteria(parsed) as Record<string, unknown>;
+  } catch {
+    return normalizeSavedFilterCriteria({}) as Record<string, unknown>;
+  }
 }
 
 export async function GET() {
@@ -37,23 +54,15 @@ export async function GET() {
       orderBy: { createdAt: "desc" }
     });
 
-    const parsed = savedSearches.map((s) => {
-      let filters: Record<string, unknown> = {};
-      try {
-        filters = JSON.parse(s.filtersJson);
-      } catch {
-        filters = {};
-      }
-      return {
-        id: s.id,
-        title: s.title,
-        filters,
-        isAlertEnabled: s.isAlertEnabled,
-        notifyChannels: parseNotifyChannels(s.notifyChannels),
-        createdAt: s.createdAt,
-        updatedAt: s.updatedAt
-      };
-    });
+    const parsed = savedSearches.map((s) => ({
+      id: s.id,
+      title: s.title,
+      filters: safeParseFilters(s.filtersJson),
+      isAlertEnabled: s.isAlertEnabled,
+      notifyChannels: parseNotifyChannels(s.notifyChannels),
+      createdAt: s.createdAt,
+      updatedAt: s.updatedAt
+    }));
 
     return NextResponse.json({
       success: true,
@@ -72,6 +81,32 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "لطفاً ابتدا وارد حساب کاربری خود شوید." }, { status: 401 });
     }
 
+    if (user.role !== "admin") {
+      const savedSearchesEnabled = await isCmsFeatureEnabled("enableSavedSearches");
+      if (!savedSearchesEnabled) {
+        return NextResponse.json(
+          { error: "امکان ذخیره فیلتر جستجو به‌صورت موقت توسط مدیریت سامانه غیرفعال شده است." },
+          { status: 503 }
+        );
+      }
+    }
+
+    const rate = checkRateLimit(`saved-search-post:${user.id}`, 30, 15 * 60 * 1000);
+    if (!rate.success) {
+      return NextResponse.json(
+        { error: "تعداد ذخیره جستجو بیش از سقف مجاز است. لطفاً کمی بعد تلاش کنید." },
+        { status: 429, headers: { "Retry-After": String(Math.ceil(rate.resetMs / 1000)) } }
+      );
+    }
+
+    const existingCount = await prisma.savedSearch.count({ where: { userId: user.id } });
+    if (existingCount >= 50) {
+      return NextResponse.json(
+        { error: "حداکثر ۵۰ فیلتر ذخیره‌شده برای هر حساب مجاز است. لطفاً ابتدا یکی از فیلترهای قدیمی را حذف کنید." },
+        { status: 400 }
+      );
+    }
+
     const body = await request.json();
     const { title, filters, isAlertEnabled, notifyChannels } = body;
 
@@ -79,32 +114,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "فیلترهای جستجو نامعتبر است." }, { status: 400 });
     }
 
-    const sanitizedChannels = sanitizeNotifyChannels(notifyChannels) || [
-      "in_app",
-      "telegram",
-      "bale",
-      "whatsapp"
-    ];
+    const normalizedCriteria = normalizeSavedFilterCriteria(filters);
+    const serializedFilters = serializeCriteriaForStorage(normalizedCriteria);
 
-    // Auto-generate title if missing or empty
+    const sanitizedChannels = sanitizeNotifyChannels(notifyChannels) ?? [...DEFAULT_ALERT_CHANNELS];
+
     let finalTitle = typeof title === "string" ? title.trim() : "";
     if (!finalTitle) {
-      const parts: string[] = [];
-      if (filters.district && filters.district !== "همه") parts.push(filters.district);
-      if (filters.propertyType && filters.propertyType !== "همه") parts.push(filters.propertyType);
-      if (filters.dealType && filters.dealType !== "all") {
-        const dealNames: Record<string, string> = {
-          buy: "خرید",
-          sale: "فروش",
-          rent: "رهن و اجاره",
-          barter: "تهاتر",
-          partnership: "مشارکت"
-        };
-        parts.push(dealNames[filters.dealType] || filters.dealType);
-      }
-      if (filters.search) parts.push(`«${filters.search.slice(0, 15)}»`);
-
-      finalTitle = parts.length > 0 ? parts.join(" - ") : "جستجوی ذخیره‌شده";
+      finalTitle = buildSavedFilterTitle(normalizedCriteria, normalizedCriteria.city);
     }
 
     if (finalTitle.length > 120) {
@@ -115,7 +132,7 @@ export async function POST(request: Request) {
       data: {
         userId: user.id,
         title: finalTitle,
-        filtersJson: JSON.stringify(filters),
+        filtersJson: JSON.stringify(serializedFilters),
         isAlertEnabled: isAlertEnabled === undefined ? true : Boolean(isAlertEnabled),
         notifyChannels: JSON.stringify(sanitizedChannels)
       }
@@ -127,7 +144,7 @@ export async function POST(request: Request) {
       savedSearch: {
         id: savedSearch.id,
         title: savedSearch.title,
-        filters,
+        filters: normalizedCriteria,
         isAlertEnabled: savedSearch.isAlertEnabled,
         notifyChannels: sanitizedChannels,
         createdAt: savedSearch.createdAt,
@@ -147,8 +164,16 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "لطفاً ابتدا وارد حساب کاربری خود شوید." }, { status: 401 });
     }
 
+    const rate = checkRateLimit(`saved-search-patch:${user.id}`, 60, 15 * 60 * 1000);
+    if (!rate.success) {
+      return NextResponse.json(
+        { error: "تعداد درخواست‌های ویرایش بیش از سقف مجاز است." },
+        { status: 429, headers: { "Retry-After": String(Math.ceil(rate.resetMs / 1000)) } }
+      );
+    }
+
     const body = await request.json();
-    const { id, title, isAlertEnabled, notifyChannels } = body;
+    const { id, title, filters, isAlertEnabled, notifyChannels } = body;
 
     if (!id || typeof id !== "string") {
       return NextResponse.json({ error: "شناسه جستجو الزامی است." }, { status: 400 });
@@ -156,6 +181,7 @@ export async function PATCH(request: Request) {
 
     const updateData: {
       title?: string;
+      filtersJson?: string;
       isAlertEnabled?: boolean;
       notifyChannels?: string;
     } = {};
@@ -166,6 +192,14 @@ export async function PATCH(request: Request) {
         return NextResponse.json({ error: "عنوان جستجو نمی‌تواند خالی باشد." }, { status: 400 });
       }
       updateData.title = trimmedTitle.slice(0, 120);
+    }
+
+    if (filters !== undefined) {
+      if (!filters || typeof filters !== "object") {
+        return NextResponse.json({ error: "فیلترهای جستجو نامعتبر است." }, { status: 400 });
+      }
+      const normalized = normalizeSavedFilterCriteria(filters);
+      updateData.filtersJson = JSON.stringify(serializeCriteriaForStorage(normalized));
     }
 
     if (isAlertEnabled !== undefined) {
@@ -193,17 +227,34 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "جستجوی مورد نظر یافت نشد یا دسترسی غیرمجاز است." }, { status: 404 });
     }
 
+    const updatedRecord = await prisma.savedSearch.findFirst({
+      where: { id, userId: user.id }
+    });
+
+    const responseSavedSearch = updatedRecord
+      ? {
+          id: updatedRecord.id,
+          title: updatedRecord.title,
+          filters: safeParseFilters(updatedRecord.filtersJson),
+          isAlertEnabled: updatedRecord.isAlertEnabled,
+          notifyChannels: parseNotifyChannels(updatedRecord.notifyChannels),
+          createdAt: updatedRecord.createdAt,
+          updatedAt: updatedRecord.updatedAt
+        }
+      : null;
+
     return NextResponse.json({
       success: true,
-      message: "تنظیمات گوش‌به‌زنگ با موفقیت به‌روزرسانی شد.",
+      message: "تنظیمات جستجوی ذخیره‌شده با موفقیت به‌روزرسانی شد.",
       id,
+      ...(responseSavedSearch ? { savedSearch: responseSavedSearch } : {}),
       ...(updateData.title !== undefined ? { title: updateData.title } : {}),
       ...(updateData.isAlertEnabled !== undefined ? { isAlertEnabled: updateData.isAlertEnabled } : {}),
       ...(sanitizedChannels !== null ? { notifyChannels: sanitizedChannels } : {})
     });
   } catch (error) {
     console.error("PATCH /api/saved-searches error:", error);
-    return NextResponse.json({ error: "خطا در ویرایش عنوان جستجو" }, { status: 500 });
+    return NextResponse.json({ error: "خطا در ویرایش جستجوی ذخیره‌شده" }, { status: 500 });
   }
 }
 
@@ -212,6 +263,14 @@ export async function DELETE(request: Request) {
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ error: "لطفاً ابتدا وارد حساب کاربری خود شوید." }, { status: 401 });
+    }
+
+    const rate = checkRateLimit(`saved-search-del:${user.id}`, 30, 15 * 60 * 1000);
+    if (!rate.success) {
+      return NextResponse.json(
+        { error: "تعداد درخواست‌های حذف بیش از سقف مجاز است." },
+        { status: 429, headers: { "Retry-After": String(Math.ceil(rate.resetMs / 1000)) } }
+      );
     }
 
     let id: string | null = null;

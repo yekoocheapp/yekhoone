@@ -9,10 +9,8 @@ import NavigationAppLinks from "@/components/NavigationAppLinks";
 import PropertyShareModal from "@/components/PropertyShareModal";
 import { formatRelativePostedTime } from "@/lib/relativeTime";
 import {
-  getPropertyById,
   formatPersianNumber,
   formatMillionsToPersian,
-  initialProperties,
   Property
 } from "@/data/properties";
 import {
@@ -72,8 +70,9 @@ export default function PropertyDetailPage() {
   const router = useRouter();
   const id = Number(params?.id);
 
-  const [property, setProperty] = useState<Property | null>(() => getPropertyById(id) || null);
-  const [loading, setLoading] = useState<boolean>(!property);
+  const [property, setProperty] = useState<Property | null>(null);
+  const [similarProperties, setSimilarProperties] = useState<Property[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const { isFavorite, toggleFavorite, baseUser, currentRole, captureDeepLinkLocation } = useUser();
 
@@ -120,24 +119,36 @@ export default function PropertyDetailPage() {
             if (p.province && p.city) {
               captureDeepLinkLocation(p.province, p.city);
             }
+            // Fetch genuine database-backed similar listings in same city/district (BUG-09)
+            const simParams = new URLSearchParams();
+            if (p.city) simParams.set("city", p.city);
+            if (p.district) simParams.set("district", p.district);
+            fetch(`/api/properties?${simParams.toString()}`)
+              .then((r) => (r.ok ? r.json() : null))
+              .then((simData) => {
+                if (!isMounted || !simData?.success || !Array.isArray(simData.properties)) return;
+                const filtered = (simData.properties as Property[])
+                  .filter((item) => Number(item.id) !== Number(p.id))
+                  .slice(0, 4);
+                setSimilarProperties(filtered);
+              })
+              .catch(() => {});
             return;
           }
         }
-      } catch (err) {
-        console.error("Error fetching property detail:", err);
-      } finally {
-        if (isMounted) setLoading(false);
-      }
-
-      if (isMounted) {
-        const fallbackProp = getPropertyById(id);
-        if (fallbackProp) {
-          setProperty(fallbackProp);
-          const depNum = Number(String(fallbackProp.deposit || 0).replace(/[,_\s]/g, "")) || 0;
-          setCustomDeposit(depNum / 1000000);
-        } else {
+        if (isMounted) {
+          setProperty(null);
+          setSimilarProperties([]);
           setLoadError("فایل ملکی مورد نظر یافت نشد یا از سامانه حذف شده است.");
         }
+      } catch (err) {
+        console.error("Error fetching property detail:", err);
+        if (isMounted) {
+          setProperty(null);
+          setLoadError("خطا در ارتباط با سرور هنگام دریافت مشخصات فایل.");
+        }
+      } finally {
+        if (isMounted) setLoading(false);
       }
     }
 
@@ -264,9 +275,7 @@ export default function PropertyDetailPage() {
     }
   ];
 
-  const similarProperties = initialProperties.filter(
-    (p) => p.id !== property.id && p.district === property.district
-  );
+  // Similar properties are loaded dynamically from /api/properties above (no static mock fallback)
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
@@ -605,9 +614,10 @@ export default function PropertyDetailPage() {
                 <VideoTourPlayer
                   videoUrl={property.videoUrl}
                   posterImage={propertyImages[0]}
+                  galleryImages={propertyImages}
                   propertyTitle={property.title}
                   agentName={property.agentName || "مشاور فایل"}
-                  agentPhone={property.agentPhone || "09120000000"}
+                  agentPhone={property.agentPhone || ""}
                   onBookVisit={() => setBookingModalOpen(true)}
                 />
               </div>

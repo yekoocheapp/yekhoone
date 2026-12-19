@@ -7,6 +7,9 @@ import {
   isWithinAllowedHours,
   normalizeContactPreference
 } from "@/lib/contactSchedule";
+import { applyLocationPrivacy } from "@/lib/propertyPrivacy";
+import { sanitizeSafeMediaOrWebUrl } from "@/lib/urlSafety";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 const ALLOWED_DEAL_TYPES = ["sale", "rent", "barter", "partnership"];
 
@@ -97,51 +100,55 @@ export async function GET(
     }
 
     // Record live property view event (with 5s dedup to prevent React StrictMode double-counting)
+    let viewIncremented = false;
     try {
-      const forwardedFor = request.headers.get("x-forwarded-for") || "";
-      const clientIp = forwardedFor.split(",")[0]?.trim() || "anon";
+      const clientIp = getClientIp(request);
       const viewerKey = currentUser ? `u:${currentUser.id}` : `ip:${clientIp}`;
       const fiveSecondsAgo = new Date(Date.now() - 5000);
 
-      let recentlyViewed = false;
-      if (prisma.propertyView) {
-        const recent = await prisma.propertyView.findFirst({
-          where: {
-            propertyId: propId,
-            viewerKey,
-            createdAt: { gte: fiveSecondsAgo }
-          },
-          select: { id: true }
-        });
-        recentlyViewed = Boolean(recent);
-        if (!recentlyViewed) {
-          await Promise.all([
-            prisma.propertyView.create({
-              data: { propertyId: propId, viewerKey }
-            }),
-            prisma.property.update({
+      if (property.moderationStatus === "approved") {
+        let recentlyViewed = false;
+        if (prisma.propertyView) {
+          const recent = await prisma.propertyView.findFirst({
+            where: {
+              propertyId: propId,
+              viewerKey,
+              createdAt: { gte: fiveSecondsAgo }
+            },
+            select: { id: true }
+          });
+          recentlyViewed = Boolean(recent);
+          if (!recentlyViewed) {
+            await Promise.all([
+              prisma.propertyView.create({
+                data: { propertyId: propId, viewerKey }
+              }),
+              prisma.property.update({
+                where: { id: propId },
+                data: { viewsCount: { increment: 1 } }
+              })
+            ]);
+            viewIncremented = true;
+          }
+        } else {
+          const recentRows = await prisma.$queryRaw<Array<{ id: string }>>`
+            SELECT id FROM PropertyView
+            WHERE propertyId = ${propId} AND viewerKey = ${viewerKey} AND createdAt >= ${fiveSecondsAgo.toISOString()}
+            LIMIT 1
+          `;
+          recentlyViewed = recentRows.length > 0;
+          if (!recentlyViewed) {
+            const vid = `pv_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+            await prisma.$executeRaw`
+              INSERT INTO PropertyView (id, propertyId, viewerKey, createdAt)
+              VALUES (${vid}, ${propId}, ${viewerKey}, ${new Date().toISOString()})
+            `;
+            await prisma.property.update({
               where: { id: propId },
               data: { viewsCount: { increment: 1 } }
-            })
-          ]);
-        }
-      } else {
-        const recentRows = await prisma.$queryRaw<Array<{ id: string }>>`
-          SELECT id FROM PropertyView
-          WHERE propertyId = ${propId} AND viewerKey = ${viewerKey} AND createdAt >= ${fiveSecondsAgo.toISOString()}
-          LIMIT 1
-        `;
-        recentlyViewed = recentRows.length > 0;
-        if (!recentlyViewed) {
-          const vid = `pv_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-          await prisma.$executeRaw`
-            INSERT INTO PropertyView (id, propertyId, viewerKey, createdAt)
-            VALUES (${vid}, ${propId}, ${viewerKey}, ${new Date().toISOString()})
-          `;
-          await prisma.property.update({
-            where: { id: propId },
-            data: { viewsCount: { increment: 1 } }
-          });
+            });
+            viewIncremented = true;
+          }
         }
       }
     } catch (viewErr) {
@@ -188,7 +195,13 @@ export async function GET(
 
     const [benchmarkPool, openReportsCount] = await Promise.all([
       prisma.property.findMany({
-        where: { moderationStatus: "approved", type: property.type },
+        where: {
+          moderationStatus: "approved",
+          type: property.type,
+          ...(property.city ? { city: property.city } : {})
+        },
+        orderBy: { createdAt: "desc" },
+        take: 250,
         select: {
           id: true,
           type: true,
@@ -213,7 +226,7 @@ export async function GET(
     ]);
 
     const favoritesCount = property._count?.favorites || 0;
-    const currentViewsCount = (property.viewsCount || 0) + (property.moderationStatus === "approved" ? 1 : 0);
+    const currentViewsCount = (property.viewsCount || 0) + (viewIncremented ? 1 : 0);
 
     const merit = evaluatePropertyMerit(
       {
@@ -231,7 +244,8 @@ export async function GET(
     const isOwnerOrAdmin = Boolean(
       currentUser &&
         (currentUser.role === "admin" ||
-          (property.userId && property.userId === currentUser.id))
+          (property.userId && property.userId === currentUser.id) ||
+          (currentUser.role === "agency" && currentUser.agencyId && property.agencyId === currentUser.agencyId))
     );
     const canSeePhone =
       isOwnerOrAdmin ||
@@ -258,11 +272,28 @@ export async function GET(
       }
     }
 
+    const safeLocation = applyLocationPrivacy(
+      {
+        id: property.id,
+        lat: property.lat,
+        lng: property.lng,
+        address: property.address,
+        district: property.district,
+        city: propCity,
+        locationVisibility: property.locationVisibility,
+        locationRadiusMeters: property.locationRadiusMeters
+      },
+      isOwnerOrAdmin
+    );
+
     const { _count: _unusedCount, ...cleanProperty } = property;
     const formatted = {
       ...cleanProperty,
       province: propProvince,
       city: propCity,
+      address: safeLocation.address,
+      lat: safeLocation.lat,
+      lng: safeLocation.lng,
       agentPhone: canSeePhone ? property.agentPhone : "",
       agencyPhone: canSeePhone ? property.agencyPhone : "",
       agency: property.agency
@@ -282,7 +313,7 @@ export async function GET(
       tags: parsedTags,
       virtualTour: parsedVirtualTour,
       videoUrl: property.videoTourUrl,
-      coordinates: { lat: property.lat, lng: property.lng },
+      coordinates: safeLocation.coordinates,
       viewsCount: currentViewsCount,
       favoritesCount,
       meritScore: merit.meritScore,
@@ -310,6 +341,14 @@ export async function PUT(
       return NextResponse.json(
         { error: "برای ویرایش فایل ملکی، لطفاً ابتدا وارد حساب کاربری خود شوید." },
         { status: 401 }
+      );
+    }
+
+    const editRate = checkRateLimit(`prop-edit:${user.id}`, 30, 15 * 60 * 1000);
+    if (!editRate.success) {
+      return NextResponse.json(
+        { error: "تعداد ویرایش‌های آگهی در ۱۵ دقیقه گذشته به سقف مجاز رسیده است." },
+        { status: 429, headers: { "Retry-After": String(Math.ceil(editRate.resetMs / 1000)) } }
       );
     }
 
@@ -509,8 +548,13 @@ export async function PUT(
     if (locationRadiusMeters !== undefined) {
       updateData.locationRadiusMeters = Math.min(5000, Math.max(50, Math.round(Number(locationRadiusMeters) || 300)));
     }
-    if (contactPreference !== undefined && ["both", "call_only", "chat_only"].includes(String(contactPreference))) {
-      updateData.contactPreference = String(contactPreference);
+    if (contactPreference !== undefined) {
+      const normalizedPref = String(contactPreference) === "call_only"
+        ? "phone_only"
+        : String(contactPreference);
+      if (["both", "phone_only", "chat_only"].includes(normalizedPref)) {
+        updateData.contactPreference = normalizedPref;
+      }
     }
     if (callHoursAllDay !== undefined) updateData.callHoursAllDay = Boolean(callHoursAllDay);
     if (callStartHour !== undefined) updateData.callStartHour = Math.min(23, Math.max(0, Number(callStartHour) || 9));
@@ -528,7 +572,7 @@ export async function PUT(
     }
 
     if (videoUrl !== undefined || videoTourUrl !== undefined) {
-      updateData.videoTourUrl = (videoTourUrl || videoUrl) ? String(videoTourUrl || videoUrl).trim() : null;
+      updateData.videoTourUrl = sanitizeSafeMediaOrWebUrl(videoTourUrl || videoUrl);
     }
 
     if (hasVirtualTour !== undefined) {
@@ -648,6 +692,14 @@ export async function DELETE(
       );
     }
 
+    const deleteRate = checkRateLimit(`prop-delete:${user.id}`, 20, 15 * 60 * 1000);
+    if (!deleteRate.success) {
+      return NextResponse.json(
+        { error: "تعداد درخواست‌های حذف آگهی بیش از حد مجاز است." },
+        { status: 429, headers: { "Retry-After": String(Math.ceil(deleteRate.resetMs / 1000)) } }
+      );
+    }
+
     const { id } = await params;
     const propId = Number(id);
     if (isNaN(propId) || propId <= 0) {
@@ -677,15 +729,16 @@ export async function DELETE(
       );
     }
 
-    // Relational check: Prevent deletion if active or recorded NeshasstSession contracts exist
-    const linkedSessionsCount = await prisma.neshasstSession.count({
-      where: { propertyId: propId }
+    // Relational check: Prevent deletion ONLY if live or concluded Neshasst contract sessions exist.
+    // Unconfirmed scheduled or cancelled bookings must not allow third-party delete lockout (SEC-HIGH-03).
+    const bindingSessionsCount = await prisma.neshasstSession.count({
+      where: { propertyId: propId, status: { in: ["live", "concluded"] } }
     });
 
-    if (linkedSessionsCount > 0) {
+    if (bindingSessionsCount > 0) {
       return NextResponse.json(
         {
-          error: "امکان حذف این فایل ملکی وجود ندارد زیرا دارای جلسه نشست یا قرارداد ثبت‌شده در سامانه است."
+          error: "امکان حذف این فایل ملکی وجود ندارد زیرا دارای جلسه نشست فعال یا قرارداد منعقدشده است."
         },
         { status: 409 }
       );
@@ -693,6 +746,9 @@ export async function DELETE(
 
     // Safely delete dependent records and property atomically
     await prisma.$transaction(async (tx) => {
+      await tx.neshasstSession.deleteMany({
+        where: { propertyId: propId, status: { notIn: ["live", "concluded"] } }
+      });
       await tx.favorite.deleteMany({ where: { propertyId: propId } });
       await tx.barterTerms.deleteMany({ where: { propertyId: propId } });
       await tx.partnershipTerms.deleteMany({ where: { propertyId: propId } });

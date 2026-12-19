@@ -71,15 +71,41 @@ function MapPageContent() {
       .then((res) => res.json())
       .then((data) => {
         if (!mounted || !data?.success || !Array.isArray(data.properties)) return;
-        const mapped: TehranBuilding[] = data.properties
+        interface ApiMapProperty {
+          id: number | string;
+          title: string;
+          district?: string | null;
+          address?: string | null;
+          type?: string | null;
+          propertyType?: string | null;
+          meters?: number | string | null;
+          bedrooms?: number | string | null;
+          floor?: number | string | null;
+          totalFloors?: number | string | null;
+          unitsPerFloor?: number | string | null;
+          age?: number | string | null;
+          deposit?: number | string | null;
+          rent?: number | string | null;
+          totalPrice?: number | string | null;
+          hasElevator?: boolean;
+          hasParking?: boolean;
+          hasStorage?: boolean;
+          hasRoofGarden?: boolean;
+          hasPoolSaunaJacuzzi?: boolean;
+          hasVirtualTour?: boolean;
+          locationVisibility?: string | null;
+          coordinates?: { lat: number; lng: number } | null;
+        }
+        const rawProperties = data.properties as ApiMapProperty[];
+        const mapped: TehranBuilding[] = rawProperties
           .filter(
-            (p: any) =>
+            (p): p is ApiMapProperty & { coordinates: { lat: number; lng: number } } =>
               p.locationVisibility !== "hidden" &&
-              p.coordinates &&
-              typeof p.coordinates.lat === "number" &&
-              typeof p.coordinates.lng === "number"
+              Boolean(p.coordinates) &&
+              typeof p.coordinates?.lat === "number" &&
+              typeof p.coordinates?.lng === "number"
           )
-          .map((p: any) => {
+          .map((p) => {
             const unitStatus = p.type === "rent" ? "rent" : "sale";
             const totalFloors = Math.max(1, Number(p.totalFloors) || 1);
             const floorNum = Math.max(1, Number(p.floor) || 1);

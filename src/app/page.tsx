@@ -1,9 +1,8 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import AlgorithmShowcaseSection from "@/components/AlgorithmShowcaseSection";
 import HomeEcosystemShowcase from "@/components/HomeEcosystemShowcase";
 import NotificationBell from "@/components/NotificationBell";
@@ -12,7 +11,22 @@ import PropertyShareModal, { type ShareableProperty } from "@/components/Propert
 import CityLocationModal from "@/components/CityLocationModal";
 import GuestCityOnboardingModal from "@/components/GuestCityOnboardingModal";
 import HeroCalligraphyTitle from "@/components/HeroCalligraphyTitle";
-import { MAJOR_CITY_NEIGHBORHOODS, getProvinceHeroImage } from "@/data/iranLocations";
+import GlobalAnnouncementBar from "@/components/cms/GlobalAnnouncementBar";
+import NeighborhoodFilterPicker from "@/components/NeighborhoodFilterPicker";
+import SavedFiltersControl from "@/components/SavedFiltersControl";
+import { getProvinceHeroImage } from "@/data/iranLocations";
+import {
+  type SavedFilterCriteria,
+  type SavedFilterDealType,
+  type SavedFilterRecord,
+  type SavedFilterSortBy,
+  filterPropertiesByCriteria,
+  getDealTypeLabel,
+  getLocationHeadingLabel,
+  hasActiveFilterCriteria,
+  parseCriteriaFromUrlParams,
+  toPersianDigits
+} from "@/lib/savedFilters";
 import { formatRelativePostedTime } from "@/lib/relativeTime";
 import {
   formatAllowedHoursLabel,
@@ -59,23 +73,98 @@ import {
   User,
   LogOut,
   Bookmark,
-  BookmarkCheck,
   Share2,
   MessageSquare,
   Clock,
   Lock,
   Smartphone,
-  Bot
+  Bot,
+  Link2,
+  Mail
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
+import { useCmsConfig } from "@/context/CmsConfigContext";
+import {
+  interpolateCityTemplate,
+  type FooterLinkAccent,
+  type HeaderNavAccent,
+  type HeaderNavIcon,
+  type HeaderNavVisibility
+} from "@/lib/cms/siteConfigSchema";
+
+function renderHeaderNavIcon(icon: HeaderNavIcon, accent: HeaderNavAccent) {
+  const colorClass =
+    accent === "emerald"
+      ? "text-emerald-400"
+      : accent === "sky"
+      ? "text-sky-400"
+      : accent === "amber"
+      ? "text-amber-400"
+      : accent === "violet"
+      ? "text-violet-400"
+      : "text-slate-300";
+  const cls = `w-3.5 h-3.5 shrink-0 ${colorClass}`;
+  switch (icon) {
+    case "smartphone":
+      return <Smartphone className={cls} />;
+    case "bot":
+      return <Bot className={cls} />;
+    case "map":
+      return <Compass className={cls} />;
+    case "sparkles":
+      return <Sparkles className={cls} />;
+    case "building":
+      return <Building2 className={cls} />;
+    case "shield":
+      return <ShieldCheck className={cls} />;
+    default:
+      return <Link2 className={cls} />;
+  }
+}
+
+function getHeaderNavVisibilityClass(vis: HeaderNavVisibility): string {
+  if (vis === "all") return "inline-flex";
+  if (vis === "desktop_lg") return "hidden lg:inline-flex";
+  return "hidden md:inline-flex";
+}
+
+function getHeaderNavHoverBorder(accent: HeaderNavAccent): string {
+  switch (accent) {
+    case "emerald":
+      return "hover:border-emerald-400/50";
+    case "sky":
+      return "hover:border-sky-400/50";
+    case "amber":
+      return "hover:border-amber-400/50";
+    case "violet":
+      return "hover:border-violet-400/50";
+    default:
+      return "hover:border-white/30";
+  }
+}
+
+function getFooterLinkClass(accent: FooterLinkAccent): string {
+  switch (accent) {
+    case "emerald":
+      return "hover:text-emerald-300";
+    case "sky":
+      return "hover:text-sky-300";
+    case "amber":
+      return "hover:text-amber-300";
+    default:
+      return "hover:text-white";
+  }
+}
 
 export default function HomePage() {
-  const router = useRouter();
+  const { config: cmsConfig } = useCmsConfig();
+  const flags = cmsConfig.featureFlags;
   const {
     currentRole,
     baseUser,
     activeProvince,
     activeCity,
+    updateActiveLocation,
     buyerProfile,
     sellerProfile,
     agentProfile,
@@ -85,7 +174,9 @@ export default function HomePage() {
     logout
   } = useUser();
   const [properties, setProperties] = useState<Property[]>([]);
-  const [loadingProperties, setLoadingProperties] = useState<boolean>(true);
+  const locationKey = `${activeProvince || ""}:${activeCity || ""}`;
+  const [loadedLocationKey, setLoadedLocationKey] = useState<string>("");
+  const loadingProperties = loadedLocationKey !== locationKey;
   const [cityModalOpen, setCityModalOpen] = useState<boolean>(false);
   const [isScrolled, setIsScrolled] = useState<boolean>(false);
 
@@ -99,10 +190,10 @@ export default function HomePage() {
   // Sync with live Backend API scoped strictly to activeProvince & activeCity
   useEffect(() => {
     let active = true;
-    setLoadingProperties(true);
     const params = new URLSearchParams();
     if (activeProvince) params.set("province", activeProvince);
     if (activeCity) params.set("city", activeCity);
+    const reqLocationKey = `${activeProvince || ""}:${activeCity || ""}`;
 
     fetch(`/api/properties?${params.toString()}`)
       .then((res) => res.json())
@@ -119,7 +210,7 @@ export default function HomePage() {
         if (active) setProperties([]);
       })
       .finally(() => {
-        if (active) setLoadingProperties(false);
+        if (active) setLoadedLocationKey(reqLocationKey);
       });
 
     return () => {
@@ -127,29 +218,73 @@ export default function HomePage() {
     };
   }, [activeProvince, activeCity]);
 
+  const [dealType, setDealType] = useState<SavedFilterDealType>("all");
+  const [selectedCategory, setSelectedCategory] = useState<string>("همه");
+  const [selectedDistricts, setSelectedDistricts] = useState<string[]>([]);
+  const [selectedMunicipalDistrict, setSelectedMunicipalDistrict] = useState<number | null>(null);
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [onlyVirtualTour, setOnlyVirtualTour] = useState<boolean>(false);
+  const [platformStats, setPlatformStats] = useState<{
+    activeProperties: number | null;
+    totalUsers: number | null;
+    totalNeshasst: number | null;
+  }>({
+    activeProperties: null,
+    totalUsers: null,
+    totalNeshasst: null
+  });
+  const [sortBy, setSortBy] = useState<SavedFilterSortBy>("algorithmic");
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const filterResetKey = `${dealType}|${selectedCategory}|${selectedDistricts.join(",")}|${selectedMunicipalDistrict ?? ""}|${searchQuery}|${onlyVirtualTour}|${sortBy}`;
+  const [pageState, setPageState] = useState<{ key: string; page: number }>({ key: "", page: 1 });
+  const currentPage = pageState.key === filterResetKey ? pageState.page : 1;
+  const setCurrentPage = (page: number) => setPageState({ key: filterResetKey, page });
+  const ITEMS_PER_PAGE = 18; // 6 rows × 3 columns
+  const [calculatorOpen, setCalculatorOpen] = useState<boolean>(false);
+  const [contactModalProperty, setContactModalProperty] = useState<Property | null>(null);
+  const [chatModalProperty, setChatModalProperty] = useState<Property | null>(null);
+  const [shareModalProperty, setShareModalProperty] = useState<ShareableProperty | null>(null);
+
+  // Saved Filters Command Center states
+  const [activeSavedFilterId, setActiveSavedFilterId] = useState<string | null>(null);
+  const [savedFiltersModalMode, setSavedFiltersModalMode] = useState<"closed" | "save" | "manage">("closed");
+
   useEffect(() => {
-    // Restore filters from URL search params (e.g. from Saved Searches)
+    // Restore filters from URL search params (supports multi-neighborhood, municipal district, city, sort)
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
-      const urlDealType = params.get("dealType") as any;
-      if (urlDealType && ["all", "rent", "sale", "barter", "partnership"].includes(urlDealType)) {
-        setDealType(urlDealType);
-      }
-      const urlCategory = params.get("category") || params.get("propertyType");
-      if (urlCategory) {
-        setSelectedCategory(urlCategory);
-      }
-      const urlDistrict = params.get("district");
-      if (urlDistrict) {
-        setSelectedDistrict(urlDistrict);
-      }
-      const urlSearch = params.get("search") || params.get("q");
-      if (urlSearch) {
-        setSearchQuery(urlSearch);
-      }
-      if (params.get("virtualTour") === "true") {
-        setOnlyVirtualTour(true);
-      }
+      const parsed = parseCriteriaFromUrlParams(params);
+      queueMicrotask(() => {
+        if (parsed.dealType && parsed.dealType !== "all") {
+          setDealType(parsed.dealType);
+        }
+        if (parsed.propertyType && parsed.propertyType !== "همه") {
+          setSelectedCategory(parsed.propertyType);
+        }
+        if (parsed.districts && parsed.districts.length > 0) {
+          setSelectedDistricts(parsed.districts);
+          setSelectedMunicipalDistrict(null);
+        } else if (parsed.municipalDistrict) {
+          setSelectedMunicipalDistrict(parsed.municipalDistrict);
+          setSelectedDistricts([]);
+        }
+        if (parsed.search) {
+          setSearchQuery(parsed.search);
+        }
+        if (parsed.onlyVirtualTour) {
+          setOnlyVirtualTour(true);
+        }
+        if (parsed.sortBy && parsed.sortBy !== "algorithmic") {
+          setSortBy(parsed.sortBy);
+        }
+        if (
+          parsed.province &&
+          parsed.city &&
+          (parsed.province !== activeProvince || parsed.city !== activeCity)
+        ) {
+          updateActiveLocation(parsed.province, parsed.city, "deep_link");
+        }
+      });
     }
 
     fetch("/api/stats")
@@ -164,96 +299,84 @@ export default function HomePage() {
         }
       })
       .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const [dealType, setDealType] = useState<"all" | "rent" | "sale" | "barter" | "partnership" | "demand">("all");
-  const [selectedCategory, setSelectedCategory] = useState<string>("همه");
-  const [selectedDistrict, setSelectedDistrict] = useState<string>("همه");
-  const [searchQuery, setSearchQuery] = useState<string>("");
-  const [onlyVirtualTour, setOnlyVirtualTour] = useState<boolean>(false);
-  const [platformStats, setPlatformStats] = useState<{
-    activeProperties: number | null;
-    totalUsers: number | null;
-    totalNeshasst: number | null;
-  }>({
-    activeProperties: null,
-    totalUsers: null,
-    totalNeshasst: null
-  });
-  const [sortBy, setSortBy] = useState<"algorithmic" | "newest" | "price_asc" | "price_desc" | "meters_desc" | "meters_asc" | "age_asc">("algorithmic");
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  const [currentPage, setCurrentPage] = useState<number>(1);
-  const ITEMS_PER_PAGE = 18; // 6 rows × 3 columns
-  const [calculatorOpen, setCalculatorOpen] = useState<boolean>(false);
-  const [contactModalProperty, setContactModalProperty] = useState<Property | null>(null);
-  const [chatModalProperty, setChatModalProperty] = useState<Property | null>(null);
-  const [shareModalProperty, setShareModalProperty] = useState<ShareableProperty | null>(null);
 
-  // Saved Search Modal states
-  const [saveSearchModalOpen, setSaveSearchModalOpen] = useState<boolean>(false);
-  const [saveSearchTitle, setSaveSearchTitle] = useState<string>("");
-  const [saveSearchLoading, setSaveSearchLoading] = useState<boolean>(false);
-  const [saveSearchSuccess, setSaveSearchSuccess] = useState<boolean>(false);
-  const [saveSearchError, setSaveSearchError] = useState<string | null>(null);
+  const currentFilterCriteria = useMemo<SavedFilterCriteria>(
+    () => ({
+      province: activeProvince,
+      city: activeCity,
+      municipalDistrict: selectedMunicipalDistrict,
+      districts: selectedDistricts,
+      dealType,
+      propertyType: selectedCategory,
+      search: searchQuery,
+      onlyVirtualTour,
+      sortBy
+    }),
+    [
+      activeProvince,
+      activeCity,
+      selectedMunicipalDistrict,
+      selectedDistricts,
+      dealType,
+      selectedCategory,
+      searchQuery,
+      onlyVirtualTour,
+      sortBy
+    ]
+  );
 
-  const handleOpenSaveSearch = () => {
-    if (currentRole === "guest") {
-      router.push("/auth?notice=" + encodeURIComponent("برای ذخیره و پیگیری جستجو، لطفاً ابتدا وارد حساب کاربری خود شوید.") + "&next=/");
-      return;
-    }
-    const parts: string[] = [];
-    if (selectedDistrict !== "همه") parts.push(selectedDistrict);
-    if (selectedCategory !== "همه") parts.push(selectedCategory);
-    if (dealType !== "all") {
-      const dealNames: Record<string, string> = {
-        buy: "خرید",
-        sale: "فروش",
-        rent: "رهن و اجاره",
-        barter: "تهاتر",
-        partnership: "مشارکت"
-      };
-      parts.push(dealNames[dealType] || dealType);
-    }
-    if (searchQuery.trim()) parts.push(`«${searchQuery.trim()}»`);
-    setSaveSearchTitle(parts.length > 0 ? parts.join(" - ") : "جستجوی املاک تهران");
-    setSaveSearchSuccess(false);
-    setSaveSearchError(null);
-    setSaveSearchModalOpen(true);
-  };
+  const hasActiveFilters = useMemo(
+    () => hasActiveFilterCriteria(currentFilterCriteria),
+    [currentFilterCriteria]
+  );
 
-  const handleSaveSearch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaveSearchLoading(true);
-    setSaveSearchError(null);
-    try {
-      const res = await fetch("/api/saved-searches", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: saveSearchTitle,
-          filters: {
-            dealType,
-            propertyType: selectedCategory,
-            district: selectedDistrict,
-            search: searchQuery.trim(),
-            virtualTour: onlyVirtualTour
-          }
-        })
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "خطا در ذخیره جستجو");
+  const handleResetAllFilters = useCallback(() => {
+    setDealType("all");
+    setSelectedCategory("همه");
+    setSelectedDistricts([]);
+    setSelectedMunicipalDistrict(null);
+    setSearchQuery("");
+    setOnlyVirtualTour(false);
+    setSortBy("algorithmic");
+    setActiveSavedFilterId(null);
+    setCurrentPage(1);
+  }, []);
+
+  const handleApplySavedFilter = useCallback(
+    (record: SavedFilterRecord) => {
+      const f = record.filters;
+      if (f.province && f.city && (f.province !== activeProvince || f.city !== activeCity)) {
+        updateActiveLocation(f.province, f.city, "guest_explicit");
       }
-      setSaveSearchSuccess(true);
-      setTimeout(() => {
-        setSaveSearchModalOpen(false);
-        setSaveSearchSuccess(false);
-      }, 2000);
-    } catch (err: any) {
-      setSaveSearchError(err.message || "خطا در برقراری ارتباط با سرور");
-    } finally {
-      setSaveSearchLoading(false);
-    }
-  };
+      setDealType(f.dealType || "all");
+      setSelectedCategory(f.propertyType || "همه");
+      setSelectedDistricts(f.districts || []);
+      setSelectedMunicipalDistrict(
+        (f.districts && f.districts.length > 0) ? null : (f.municipalDistrict ?? null)
+      );
+      setSearchQuery(f.search || "");
+      setOnlyVirtualTour(Boolean(f.onlyVirtualTour));
+      setSortBy(f.sortBy || "algorithmic");
+      setActiveSavedFilterId(record.id);
+      setCurrentPage(1);
+    },
+    [activeProvince, activeCity, updateActiveLocation]
+  );
+
+  const handleEditCriteriaInModal = useCallback((next: SavedFilterCriteria) => {
+    setDealType(next.dealType || "all");
+    setSelectedCategory(next.propertyType || "همه");
+    setSelectedDistricts(next.districts || []);
+    setSelectedMunicipalDistrict(
+      (next.districts && next.districts.length > 0) ? null : (next.municipalDistrict ?? null)
+    );
+    setSearchQuery(next.search || "");
+    setOnlyVirtualTour(Boolean(next.onlyVirtualTour));
+    setSortBy(next.sortBy || "algorithmic");
+    setCurrentPage(1);
+  }, []);
 
   // Rahn-Ejareh Calculator states (values stored in million Tomans)
   const [calcDeposit, setCalcDeposit] = useState<number>(500); // 500 million
@@ -267,54 +390,12 @@ export default function HomePage() {
   // Convert Rahn to full Rent (assuming 100M deposit minimum)
   const fullRentEquivalent = Math.max(0, (fullRahnEquivalent - 100) * (calcRate / 100));
 
-  const liveDistrictNames = Array.from(
-    new Set(properties.map((p) => p.district).filter(Boolean))
-  );
-  const curatedCityDistricts =
-    activeCity === "تهران"
-      ? ["سعادت‌آباد", "شهرک غرب", "پونک", "مرزداران", "نیاوران", "صادقیه", "تهرانپارس", "پاسداران", "یوسف‌آباد", "لواسانات"]
-      : MAJOR_CITY_NEIGHBORHOODS[activeCity] || [];
-  const districts = [
-    "همه",
-    ...Array.from(new Set([...curatedCityDistricts, ...liveDistrictNames]))
-  ];
   const categories = ["همه", "آپارتمان", "ویلایی", "زمین", "باغ", "کلنگی"];
 
-  const filteredProperties = properties.filter((item) => {
-    const isBuyerDemand =
-      item.agentRole === "متقاضی" ||
-      item.agencyName === "درخواست متقاضی" ||
-      (Array.isArray(item.tags) && item.tags.includes("درخواست متقاضی"));
-
-    if (dealType === "demand") {
-      if (!isBuyerDemand) return false;
-    } else if (dealType === "barter") {
-      if (!item.isBarter && item.type !== "barter") return false;
-    } else if (dealType === "partnership") {
-      if (!item.isPartnership && item.type !== "partnership") return false;
-    } else if (dealType !== "all" && item.type !== dealType) {
-      return false;
-    }
-    if (selectedCategory !== "همه" && !item.propertyType.includes(selectedCategory)) return false;
-    if (selectedDistrict !== "همه" && item.district !== selectedDistrict) return false;
-    if (onlyVirtualTour && !item.hasVirtualTour) return false;
-    if (searchQuery.trim() !== "") {
-      const q = searchQuery.toLowerCase();
-      return (
-        item.title.toLowerCase().includes(q) ||
-        item.district.toLowerCase().includes(q) ||
-        item.address.toLowerCase().includes(q) ||
-        (item.barterTerms?.targetAssetLabel && item.barterTerms.targetAssetLabel.toLowerCase().includes(q)) ||
-        (item.partnershipTerms?.builderReputationNotes && item.partnershipTerms.builderReputationNotes.toLowerCase().includes(q)) ||
-        (item.partnershipTerms?.permitStatus && item.partnershipTerms.permitStatus.toLowerCase().includes(q))
-      );
-    }
-    return true;
-  });
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [dealType, selectedCategory, selectedDistrict, searchQuery, onlyVirtualTour, sortBy]);
+  const filteredProperties = useMemo(
+    () => filterPropertiesByCriteria(properties, currentFilterCriteria, activeCity),
+    [properties, currentFilterCriteria, activeCity]
+  );
 
   // Live clock for production 30-minute Fair Merit-Rotation refresh
   useEffect(() => {
@@ -377,7 +458,7 @@ export default function HomePage() {
 
   const handlePageChange = (page: number) => {
     const next = Math.max(1, Math.min(totalPages, page));
-    setCurrentPage(next);
+    setPageState({ key: filterResetKey, page: next });
     if (typeof window !== "undefined") {
       const feedEl = document.getElementById("property-feed");
       if (feedEl) {
@@ -400,7 +481,46 @@ export default function HomePage() {
     return items;
   };
 
-  const heroArtwork = getProvinceHeroImage(activeProvince);
+  const baseHeroArtwork = getProvinceHeroImage(activeProvince);
+  const normalizedProvKey = activeProvince === "فارس" ? "پارس" : activeProvince;
+  const provinceOverride =
+    cmsConfig.hero.provinceArtworkOverrides[activeProvince] ||
+    cmsConfig.hero.provinceArtworkOverrides[normalizedProvKey];
+  const heroArtwork = provinceOverride
+    ? {
+        ...baseHeroArtwork,
+        src: provinceOverride.src,
+        alt: provinceOverride.alt || baseHeroArtwork.alt,
+        landmark: provinceOverride.landmark || baseHeroArtwork.landmark
+      }
+    : baseHeroArtwork;
+
+  const visibleHeaderNavItems = cmsConfig.header.navItems.filter((item) => {
+    if (!item.enabled) return false;
+    if (!flags.enableAppDownloadPromo && item.href === "/app") return false;
+    if (!flags.enableMessengerBots && item.href.includes("#messenger-bots")) return false;
+    return true;
+  });
+
+  const visibleFooterLinks = cmsConfig.footer.links.filter((item) => {
+    if (!item.enabled) return false;
+    if (!flags.enableAppDownloadPromo && (item.href === "/app" || item.href.includes("#mobile-apps"))) {
+      return false;
+    }
+    if (!flags.enableMessengerBots && item.href.includes("#messenger-bots")) return false;
+    if (!flags.enableMapAtlas && item.href === "/map") return false;
+    return true;
+  });
+
+  const socialEntries = (
+    [
+      { key: "telegram", label: "تلگرام", url: cmsConfig.footer.socialLinks.telegram },
+      { key: "instagram", label: "اینستاگرام", url: cmsConfig.footer.socialLinks.instagram },
+      { key: "eitaa", label: "ایتا", url: cmsConfig.footer.socialLinks.eitaa },
+      { key: "bale", label: "بله", url: cmsConfig.footer.socialLinks.bale },
+      { key: "whatsapp", label: "واتساپ", url: cmsConfig.footer.socialLinks.whatsapp }
+    ] as const
+  ).filter((s) => Boolean(s.url && s.url.trim()));
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
@@ -412,80 +532,94 @@ export default function HomePage() {
             : "bg-gradient-to-b from-slate-950/70 via-slate-950/25 to-transparent border-b border-white/[0.06] backdrop-blur-[2px]"
         }`}
       >
-        <div className="max-w-7xl mx-auto px-4 lg:px-8 h-16 sm:h-[72px] flex items-center justify-between gap-3">
+        <GlobalAnnouncementBar />
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-4 lg:px-8 h-16 sm:h-[72px] flex items-center justify-between gap-1.5 sm:gap-3">
           {/* Right Side (RTL Start): Unified Logo + Brand Lockup */}
-          <Link href="/" className="group flex items-center gap-2.5 sm:gap-3 shrink-0 min-w-0" title="صفحه اصلی یه خونه">
-            <div className="relative w-10 h-10 sm:w-11 sm:h-11 rounded-xl overflow-hidden ring-1 ring-amber-400/40 group-hover:ring-amber-300/80 shadow-lg shadow-amber-500/15 group-hover:scale-105 transition-all shrink-0">
+          <Link href="/" className="group flex items-center gap-1.5 sm:gap-3 shrink-0 min-w-0" title={`صفحه اصلی ${cmsConfig.header.brandName}`}>
+            <div className="relative w-8 h-8 sm:w-11 sm:h-11 rounded-xl overflow-hidden ring-1 ring-amber-400/40 group-hover:ring-amber-300/80 shadow-lg shadow-amber-500/15 group-hover:scale-105 transition-all shrink-0">
               <Image
-                src="/logo.jpg"
-                alt="لوگو یه خونه"
+                src={cmsConfig.header.logoUrl || "/logo.jpg"}
+                alt={`لوگو ${cmsConfig.header.brandName}`}
                 fill
                 className="object-cover"
                 priority
               />
             </div>
             <div className="flex flex-col min-w-0">
-              <span className="text-lg sm:text-xl font-black tracking-tight bg-gradient-to-l from-amber-300 via-amber-400 to-orange-400 bg-clip-text text-transparent leading-none">
-                یه خونه
+              <span className="text-base sm:text-xl font-black tracking-tight bg-gradient-to-l from-amber-300 via-amber-400 to-orange-400 bg-clip-text text-transparent leading-none whitespace-nowrap">
+                {cmsConfig.header.brandName}
               </span>
               <span className="hidden sm:block text-[11px] text-slate-200/85 font-medium mt-1 leading-none truncate group-hover:text-white transition-colors">
-                سامانه هوشمند معاملات مسکن ایران
+                {cmsConfig.header.brandTagline}
               </span>
             </div>
           </Link>
 
           {/* Left Side (RTL End): Uniform Height-Matched Glass Controls */}
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-            {/* Mobile App Download Hub Pill */}
-            <Link
-              href="/app"
-              title="دانلود اپلیکیشن اندروید و iOS یه خونه"
-              className="hidden md:inline-flex h-10 items-center gap-1.5 px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] backdrop-blur-md border border-white/15 hover:border-emerald-400/50 text-xs text-slate-100 font-semibold transition-all shadow-sm whitespace-nowrap"
-            >
-              <Smartphone className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span>دانلود اپ</span>
-            </Link>
-
-            {/* Smart Social Bots Anchor Pill */}
-            <Link
-              href="/#messenger-bots"
-              title="آموزش و اتصال بات‌های تلگرام، بله، واتساپ و ایتا"
-              className="hidden lg:inline-flex h-10 items-center gap-1.5 px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] backdrop-blur-md border border-white/15 hover:border-sky-400/50 text-xs text-slate-100 font-semibold transition-all shadow-sm whitespace-nowrap"
-            >
-              <Bot className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-              <span>بات‌های هوشمند</span>
-            </Link>
+          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 shrink-0">
+            {/* CMS Dynamic Header Navigation Pills */}
+            {visibleHeaderNavItems.map((navItem) => {
+              const isExternal = /^https?:\/\//i.test(navItem.href) || navItem.openInNewTab;
+              const pillClasses = `${getHeaderNavVisibilityClass(navItem.visibility)} h-10 items-center gap-1.5 px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] backdrop-blur-md border border-white/15 ${getHeaderNavHoverBorder(navItem.accent)} text-xs text-slate-100 font-semibold transition-all shadow-sm whitespace-nowrap`;
+              if (isExternal) {
+                return (
+                  <a
+                    key={navItem.id}
+                    href={navItem.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={navItem.title || navItem.label}
+                    className={pillClasses}
+                  >
+                    {renderHeaderNavIcon(navItem.icon, navItem.accent)}
+                    <span>{navItem.label}</span>
+                  </a>
+                );
+              }
+              return (
+                <Link
+                  key={navItem.id}
+                  href={navItem.href}
+                  title={navItem.title || navItem.label}
+                  className={pillClasses}
+                >
+                  {renderHeaderNavIcon(navItem.icon, navItem.accent)}
+                  <span>{navItem.label}</span>
+                </Link>
+              );
+            })}
 
             {/* Active City Selector Pill (Nationwide 31 Provinces) */}
             <button
               type="button"
               onClick={() => setCityModalOpen(true)}
               title={`شهر فعال: ${activeProvince}، ${activeCity} (برای تغییر کلیک کنید)`}
-              className="h-10 inline-flex items-center gap-1.5 px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] backdrop-blur-md border border-white/15 hover:border-amber-400/50 text-xs text-slate-100 font-semibold transition-all shadow-sm cursor-pointer whitespace-nowrap"
+              className="h-9 sm:h-10 inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] backdrop-blur-md border border-white/15 hover:border-amber-400/50 text-[11px] sm:text-xs text-slate-100 font-semibold transition-all shadow-sm cursor-pointer whitespace-nowrap"
             >
               <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <span className="max-w-[78px] sm:max-w-[115px] truncate">{activeCity}</span>
+              <span className="max-w-[58px] sm:max-w-[115px] truncate">{activeCity}</span>
             </button>
 
             {/* Sign in / Profile Pill */}
             {currentRole === "guest" ? (
               <Link
                 href="/auth"
-                className="h-10 inline-flex items-center gap-2 px-3 sm:px-3.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] backdrop-blur-md border border-white/15 hover:border-white/30 text-xs text-slate-100 hover:text-white transition-all shadow-sm group whitespace-nowrap"
+                className="h-9 sm:h-10 inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] backdrop-blur-md border border-white/15 hover:border-white/30 text-[11px] sm:text-xs text-slate-100 hover:text-white transition-all shadow-sm group whitespace-nowrap"
                 title="ورود و ثبت‌نام در سامانه"
               >
                 <User className="w-3.5 h-3.5 text-amber-300 group-hover:scale-110 transition-transform shrink-0" />
-                <span className="font-semibold">ورود / ثبت‌نام</span>
+                <span className="font-semibold sm:hidden">ورود</span>
+                <span className="font-semibold hidden sm:inline">ورود / ثبت‌نام</span>
               </Link>
             ) : (
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1 sm:gap-1.5">
                 <Link
                   href="/profile"
-                  className="h-10 inline-flex items-center gap-2 px-2.5 sm:px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] backdrop-blur-md border border-emerald-400/35 text-xs text-slate-100 hover:text-white transition-all shadow-sm group"
+                  className="h-9 sm:h-10 inline-flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] backdrop-blur-md border border-emerald-400/35 text-[11px] sm:text-xs text-slate-100 hover:text-white transition-all shadow-sm group"
                   title="مشاهده پروفایل کاربری"
                 >
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                  <span className="font-bold max-w-[90px] sm:max-w-[115px] truncate text-white">
+                  <span className="font-bold max-w-[56px] sm:max-w-[115px] truncate text-white">
                     {baseUser?.fullName || "کاربر گرامی"}
                   </span>
                   <span className="hidden sm:inline-block text-[10px] px-1.5 py-0.5 rounded bg-slate-800/90 text-amber-400 font-bold shrink-0">
@@ -506,7 +640,7 @@ export default function HomePage() {
                 <button
                   type="button"
                   onClick={() => logout()}
-                  className="h-10 w-10 inline-flex items-center justify-center rounded-xl bg-white/[0.06] hover:bg-rose-500/20 backdrop-blur-md border border-white/15 hover:border-rose-400/50 text-slate-300 hover:text-rose-300 transition-all shadow-sm cursor-pointer"
+                  className="h-9 w-9 sm:h-10 sm:w-10 inline-flex items-center justify-center rounded-xl bg-white/[0.06] hover:bg-rose-500/20 backdrop-blur-md border border-white/15 hover:border-rose-400/50 text-slate-300 hover:text-rose-300 transition-all shadow-sm cursor-pointer"
                   title="خروج از حساب کاربری"
                 >
                   <LogOut className="w-3.5 h-3.5" />
@@ -515,17 +649,23 @@ export default function HomePage() {
             )}
 
             {/* Primary CTA: Register Property / Buyer Request */}
-            <Link
-              href="/submit-property"
-              className={`h-10 inline-flex items-center gap-1.5 sm:gap-2 px-3.5 sm:px-4 rounded-xl font-black text-xs sm:text-sm shadow-lg transition-all hover:scale-[1.02] whitespace-nowrap ${
-                currentRole === "buyer"
-                  ? "bg-gradient-to-l from-violet-500 to-purple-600 hover:from-violet-400 hover:to-purple-500 text-white shadow-violet-500/25 border border-violet-300/30"
-                  : "bg-gradient-to-l from-amber-400 via-amber-500 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 shadow-amber-500/25"
-              }`}
-            >
-              <PlusCircle className="w-4 h-4 shrink-0" />
-              <span>{currentRole === "buyer" ? "ثبت درخواست" : "ثبت ملک"}</span>
-            </Link>
+            {(flags.enablePropertySubmission || currentRole === "admin") && (
+              <Link
+                href="/submit-property"
+                className={`h-9 sm:h-10 inline-flex items-center gap-1 sm:gap-2 px-2.5 sm:px-4 rounded-xl font-black text-[11px] sm:text-sm shadow-lg transition-all hover:scale-[1.02] whitespace-nowrap ${
+                  currentRole === "buyer"
+                    ? "bg-gradient-to-l from-violet-500 to-purple-600 hover:from-violet-400 hover:to-purple-500 text-white shadow-violet-500/25 border border-violet-300/30"
+                    : "bg-gradient-to-l from-amber-400 via-amber-500 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 shadow-amber-500/25"
+                }`}
+              >
+                <PlusCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span>
+                  {currentRole === "buyer"
+                    ? cmsConfig.header.primaryCtaLabelBuyer
+                    : cmsConfig.header.primaryCtaLabelDefault}
+                </span>
+              </Link>
+            )}
           </div>
         </div>
       </header>
@@ -553,38 +693,63 @@ export default function HomePage() {
             <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4 sm:gap-5">
               {/* Right side: Compact headline & subtitle in upper starry sky */}
               <div className="flex flex-col justify-center">
-                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-950/55 backdrop-blur-md border border-amber-500/35 text-amber-300 text-xs font-semibold mb-3 w-fit shadow-lg">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>پلتفرم یکپارچه معاملات مسکن، تهاتر و مشارکت در سراسر ایران ({activeCity})</span>
-                </div>
+                {cmsConfig.hero.badgeTemplate && (
+                  <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-950/55 backdrop-blur-md border border-amber-500/35 text-amber-300 text-xs font-semibold mb-3 w-fit shadow-lg">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span>
+                      {interpolateCityTemplate(
+                        cmsConfig.hero.badgeTemplate,
+                        activeCity,
+                        activeProvince
+                      )}
+                    </span>
+                  </div>
+                )}
 
-                <HeroCalligraphyTitle />
+                <HeroCalligraphyTitle
+                  line1={cmsConfig.hero.headlineLine1}
+                  line2={cmsConfig.hero.headlineLine2}
+                />
 
-                <p className="font-sans text-amber-100/95 text-xs sm:text-sm leading-relaxed font-medium max-w-xl px-4 py-2.5 rounded-2xl bg-slate-950/72 backdrop-blur-md border border-amber-400/20 border-r-2 border-r-amber-400/80 shadow-[0_12px_36px_rgba(0,0,0,0.75)] yk-hero-glide-delay">
-                  دسترسی بی‌واسطه به فایل‌های کارشناسی‌شده {activeCity} با قابلیت کاوش پلاک‌به‌پلاک روی نقشه هوشمند، تور ویدیویی ۳۶۰ درجه، بازار تهاتر و قراردادهای مشارکت در ساخت.
-                </p>
+                {cmsConfig.hero.subtitleTemplate && (
+                  <p className="font-sans text-amber-100/95 text-xs sm:text-sm leading-relaxed font-medium max-w-xl px-4 py-2.5 rounded-2xl bg-slate-950/72 backdrop-blur-md border border-amber-400/20 border-r-2 border-r-amber-400/80 shadow-[0_12px_36px_rgba(0,0,0,0.75)] yk-hero-glide-delay">
+                    {interpolateCityTemplate(
+                      cmsConfig.hero.subtitleTemplate,
+                      activeCity,
+                      activeProvince
+                    )}
+                  </p>
+                )}
               </div>
 
               {/* Left side: Compact Glass Map CTA + Subtle Landmark Credit */}
               <div className="flex flex-col items-start lg:items-end gap-2.5 shrink-0">
-                <Link
-                  href="/map"
-                  className="group inline-flex items-center gap-3 px-4 py-3 rounded-2xl bg-slate-950/55 hover:bg-slate-950/75 backdrop-blur-xl border border-amber-400/40 hover:border-amber-400/70 shadow-2xl shadow-black/50 transition-all hover:scale-[1.02]"
-                >
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 flex items-center justify-center shadow-lg shadow-amber-500/30 shrink-0">
-                    <Compass className="w-5 h-5 group-hover:rotate-90 transition-transform duration-500" />
-                  </div>
-                  <div className="text-right">
-                    <div className="flex items-center gap-1.5 text-xs sm:text-sm font-black text-white">
-                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                      <span>اطلس نقشه هوشمند {activeCity}</span>
+                {cmsConfig.hero.showMapCta && flags.enableMapAtlas && (
+                  <Link
+                    href={cmsConfig.hero.mapCtaHref || "/map"}
+                    className="group inline-flex items-center gap-3 px-4 py-3 rounded-2xl bg-slate-950/55 hover:bg-slate-950/75 backdrop-blur-xl border border-amber-400/40 hover:border-amber-400/70 shadow-2xl shadow-black/50 transition-all hover:scale-[1.02]"
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 flex items-center justify-center shadow-lg shadow-amber-500/30 shrink-0">
+                      <Compass className="w-5 h-5 group-hover:rotate-90 transition-transform duration-500" />
                     </div>
-                    <div className="text-[11px] text-amber-200/90 font-medium">
-                      کاوش پلاک‌به‌پلاک و موقعیت زنده
+                    <div className="text-right">
+                      <div className="flex items-center gap-1.5 text-xs sm:text-sm font-black text-white">
+                        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                        <span>
+                          {interpolateCityTemplate(
+                            cmsConfig.hero.mapCtaTitleTemplate,
+                            activeCity,
+                            activeProvince
+                          )}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-amber-200/90 font-medium">
+                        {cmsConfig.hero.mapCtaSubtitle}
+                      </div>
                     </div>
-                  </div>
-                  <ExternalLink className="w-4 h-4 text-amber-300 opacity-80 group-hover:opacity-100 shrink-0" />
-                </Link>
+                    <ExternalLink className="w-4 h-4 text-amber-300 opacity-80 group-hover:opacity-100 shrink-0" />
+                  </Link>
+                )}
 
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-950/45 backdrop-blur-md border border-white/10 text-[11px] text-slate-200/90 max-w-xs">
                   <MapPin className="w-3 h-3 text-amber-400 shrink-0" />
@@ -631,28 +796,32 @@ export default function HomePage() {
                 >
                   رهن و اجاره
                 </button>
-                <button
-                  onClick={() => setDealType("barter")}
-                  className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer ${
-                    dealType === "barter"
-                      ? "bg-sky-500 text-slate-950 font-extrabold shadow-md shadow-sky-500/20"
-                      : "text-sky-400 hover:text-sky-300 hover:bg-sky-950/30 border border-sky-500/30"
-                  }`}
-                >
-                  <ArrowRightLeft className="w-3.5 h-3.5" />
-                  <span>تهاتر و معاوضه</span>
-                </button>
-                <button
-                  onClick={() => setDealType("partnership")}
-                  className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer ${
-                    dealType === "partnership"
-                      ? "bg-emerald-500 text-slate-950 font-extrabold shadow-md shadow-emerald-500/20"
-                      : "text-emerald-400 hover:text-emerald-300 hover:bg-emerald-950/30 border border-emerald-500/30"
-                  }`}
-                >
-                  <Building2 className="w-3.5 h-3.5" />
-                  <span>مشارکت در ساخت</span>
-                </button>
+                {flags.enableBarter && (
+                  <button
+                    onClick={() => setDealType("barter")}
+                    className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer ${
+                      dealType === "barter"
+                        ? "bg-sky-500 text-slate-950 font-extrabold shadow-md shadow-sky-500/20"
+                        : "text-sky-400 hover:text-sky-300 hover:bg-sky-950/30 border border-sky-500/30"
+                    }`}
+                  >
+                    <ArrowRightLeft className="w-3.5 h-3.5" />
+                    <span>تهاتر و معاوضه</span>
+                  </button>
+                )}
+                {flags.enablePartnership && (
+                  <button
+                    onClick={() => setDealType("partnership")}
+                    className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer ${
+                      dealType === "partnership"
+                        ? "bg-emerald-500 text-slate-950 font-extrabold shadow-md shadow-emerald-500/20"
+                        : "text-emerald-400 hover:text-emerald-300 hover:bg-emerald-950/30 border border-emerald-500/30"
+                    }`}
+                  >
+                    <Building2 className="w-3.5 h-3.5" />
+                    <span>مشارکت در ساخت</span>
+                  </button>
+                )}
                 <button
                   onClick={() => setDealType("demand")}
                   className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer ${
@@ -667,15 +836,17 @@ export default function HomePage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setCalculatorOpen(true)}
-                  title="محاسبه‌گر تبدیل رهن و اجاره"
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-950/55 hover:bg-slate-800/80 text-slate-200 text-xs font-medium border border-white/10 transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  <Calculator className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>تبدیل رهن و اجاره</span>
-                </button>
+                {flags.enableMortgageCalculator && (
+                  <button
+                    type="button"
+                    onClick={() => setCalculatorOpen(true)}
+                    title="محاسبه‌گر تبدیل رهن و اجاره"
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-950/55 hover:bg-slate-800/80 text-slate-200 text-xs font-medium border border-white/10 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <Calculator className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span>تبدیل رهن و اجاره</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -691,31 +862,34 @@ export default function HomePage() {
                   <span>فقط تور ۳۶۰°</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={handleOpenSaveSearch}
-                  title="ذخیره این ترکیب جستجو در پروفایل"
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-xs font-bold border border-amber-500/35 transition-all shadow-sm whitespace-nowrap cursor-pointer"
-                >
-                  <Bookmark className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>ذخیره جستجو</span>
-                </button>
+                {(flags.enableSavedSearches || currentRole === "admin") && (
+                  <button
+                    type="button"
+                    onClick={() => setSavedFiltersModalMode("save")}
+                    title="ذخیره و مدیریت فیلترهای جستجو"
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-xs font-bold border border-amber-500/35 transition-all shadow-sm whitespace-nowrap cursor-pointer"
+                  >
+                    <Bookmark className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span>ذخیره فیلتر</span>
+                  </button>
+                )}
               </div>
             </div>
 
-            {/* Row 2: District Select + Keyword Search Input */}
+            {/* Row 2: Complete Neighborhood/District Picker + Keyword Search Input */}
             <div className="flex flex-col sm:flex-row items-stretch gap-2.5">
-              <div className="sm:w-48 shrink-0">
-                <select
-                  value={selectedDistrict}
-                  onChange={(e) => setSelectedDistrict(e.target.value)}
-                  className="w-full h-full bg-slate-950/70 border border-white/10 rounded-xl px-3 py-2.5 text-xs sm:text-sm text-slate-200 focus:outline-none focus:border-amber-400/70 transition-colors"
-                >
-                  <option value="همه" className="bg-slate-900">همه محله‌های {activeCity}</option>
-                  {districts.filter(d => d !== "همه").map((d) => (
-                    <option key={d} value={d} className="bg-slate-900">محله {d}</option>
-                  ))}
-                </select>
+              <div className="sm:w-64 lg:w-72 shrink-0">
+                <NeighborhoodFilterPicker
+                  province={activeProvince}
+                  city={activeCity}
+                  selectedDistricts={selectedDistricts}
+                  selectedMunicipalDistrict={selectedMunicipalDistrict}
+                  properties={properties}
+                  onChange={({ districts, municipalDistrict }) => {
+                    setSelectedDistricts(districts);
+                    setSelectedMunicipalDistrict(municipalDistrict);
+                  }}
+                />
               </div>
 
               <div className="relative flex-1 min-w-0">
@@ -725,7 +899,7 @@ export default function HomePage() {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="نام خیابان، پلاک، محله، شرایط تهاتر یا مشارکت..."
-                  className="w-full bg-slate-950/70 border border-white/10 rounded-xl pr-9 pl-3 py-2.5 text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-none focus:border-amber-400/70 transition-colors"
+                  className="w-full h-full bg-slate-950/70 border border-white/10 rounded-xl pr-9 pl-3 py-2.5 text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-none focus:border-amber-400/70 transition-colors"
                 />
               </div>
             </div>
@@ -747,6 +921,106 @@ export default function HomePage() {
                 </button>
               ))}
             </div>
+
+            {/* Active Filters Removable Chips Strip */}
+            {hasActiveFilters && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-2.5 mt-2.5 border-t border-white/10 text-[11px]">
+                <span className="text-slate-400 font-semibold pl-1">فیلترهای فعال:</span>
+
+                {dealType !== "all" && (
+                  <button
+                    type="button"
+                    onClick={() => setDealType("all")}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-400/40 text-amber-200 font-bold hover:bg-amber-500/25 cursor-pointer"
+                  >
+                    <span>{getDealTypeLabel(dealType)}</span>
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+
+                {selectedCategory !== "همه" && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCategory("همه")}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-800/90 border border-white/15 text-slate-200 font-bold hover:border-rose-400/50 cursor-pointer"
+                  >
+                    <span>{selectedCategory === "باغ" ? "باغ و باغچه" : selectedCategory}</span>
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+
+                {selectedMunicipalDistrict !== null && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMunicipalDistrict(null)}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-200 font-bold hover:bg-amber-500/30 cursor-pointer"
+                  >
+                    <span>کل منطقه {toPersianDigits(selectedMunicipalDistrict)}</span>
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+
+                {selectedDistricts.map((nb) => (
+                  <button
+                    key={nb}
+                    type="button"
+                    onClick={() =>
+                      setSelectedDistricts((prev) => prev.filter((item) => item !== nb))
+                    }
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-200 font-bold hover:bg-amber-500/30 cursor-pointer"
+                  >
+                    <span>محله {nb}</span>
+                    <X className="w-3 h-3" />
+                  </button>
+                ))}
+
+                {searchQuery.trim() !== "" && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-sky-500/15 border border-sky-400/40 text-sky-200 font-bold cursor-pointer"
+                  >
+                    <span>«{searchQuery.trim()}»</span>
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+
+                {onlyVirtualTour && (
+                  <button
+                    type="button"
+                    onClick={() => setOnlyVirtualTour(false)}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-500/20 border border-indigo-400/40 text-indigo-200 font-bold cursor-pointer"
+                  >
+                    <span>فقط تور ۳۶۰°</span>
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleResetAllFilters}
+                  className="mr-auto text-[11px] font-bold text-rose-300 hover:text-rose-200 px-2 py-0.5 rounded-lg hover:bg-rose-500/10 cursor-pointer transition-colors"
+                >
+                  پاک کردن همه فیلترها
+                </button>
+              </div>
+            )}
+
+            {/* Complete User-Controlled Saved Filters Bar & Command Center Modal */}
+            <SavedFiltersControl
+              currentRole={currentRole}
+              activeProvince={activeProvince}
+              activeCity={activeCity}
+              currentCriteria={currentFilterCriteria}
+              activeSavedFilterId={activeSavedFilterId}
+              properties={properties}
+              modalMode={savedFiltersModalMode}
+              onModalModeChange={setSavedFiltersModalMode}
+              onApplyFilter={handleApplySavedFilter}
+              onActiveFilterIdChange={setActiveSavedFilterId}
+              onResetAllFilters={handleResetAllFilters}
+              onEditCriteriaInModal={handleEditCriteriaInModal}
+            />
           </div>
 
           {/* Live Database Stats Strip Below Glass Dock */}
@@ -784,11 +1058,8 @@ export default function HomePage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
           <div>
             <h2 className="text-xl sm:text-2xl font-bold text-white">
-              فایل‌های مسکن در {selectedDistrict === "همه" ? `کل ${activeCity}` : selectedDistrict}
+              فایل‌های مسکن در {getLocationHeadingLabel(activeCity, selectedDistricts, selectedMunicipalDistrict)}
             </h2>
-            <p className="text-xs text-slate-400 mt-1">
-              نمایش {sortedProperties.length} فایل تایید شده با قیمت کارشناسی (روی هر کارت کلیک کنید تا وارد صفحه کامل ملک شوید)
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 text-xs font-medium">
@@ -803,8 +1074,8 @@ export default function HomePage() {
             )}
             <button
               type="button"
-              onClick={handleOpenSaveSearch}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-400 border border-amber-500/30 font-bold transition-all shadow-sm"
+              onClick={() => setSavedFiltersModalMode("save")}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-400 border border-amber-500/30 font-bold transition-all shadow-sm cursor-pointer"
             >
               <Bookmark className="w-3.5 h-3.5" />
               <span>ذخیره این فیلترها</span>
@@ -851,13 +1122,34 @@ export default function HomePage() {
                   : "فیلترهای جستجو را تغییر دهید یا جستجو را پاک کنید تا همه فایل‌ها نمایش داده شوند."}
               </p>
             </div>
-            <Link
-              href="/submit-property"
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-l from-amber-500 to-amber-600 hover:from-amber-400 text-slate-950 font-black text-xs sm:text-sm shadow-lg shadow-amber-500/20 transition-all"
-            >
-              <PlusCircle className="w-4 h-4" />
-              <span>ثبت اولین آگهی</span>
-            </Link>
+            {properties.length === 0 ? (
+              <Link
+                href="/submit-property"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-l from-amber-500 to-amber-600 hover:from-amber-400 text-slate-950 font-black text-xs sm:text-sm shadow-lg shadow-amber-500/20 transition-all"
+              >
+                <PlusCircle className="w-4 h-4" />
+                <span>ثبت اولین آگهی</span>
+              </Link>
+            ) : (
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleResetAllFilters}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 font-bold text-xs sm:text-sm transition-all cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                  <span>پاک کردن فیلترها</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSavedFiltersModalMode("save")}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-l from-amber-500 to-amber-600 hover:from-amber-400 text-slate-950 font-black text-xs sm:text-sm shadow-lg shadow-amber-500/20 transition-all cursor-pointer"
+                >
+                  <Bookmark className="w-4 h-4" />
+                  <span>ذخیره گوش‌به‌زنگ برای این فیلتر</span>
+                </button>
+              </div>
+            )}
           </div>
         ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -1287,7 +1579,9 @@ export default function HomePage() {
         <HomeEcosystemShowcase
           activeCity={activeCity}
           isAuthenticated={Boolean(baseUser && currentRole !== "guest")}
-          onStartSaveSearch={handleOpenSaveSearch}
+          onStartSaveSearch={() => setSavedFiltersModalMode("save")}
+          showMobileAppPromo={flags.enableAppDownloadPromo}
+          showMessengerBots={flags.enableMessengerBots}
         />
 
         {/* ==================== 1. HOW THE ALGORITHM WORKS (PHOTO + INFOGRAPHIC + FULL GUIDE) ==================== */}
@@ -1297,6 +1591,7 @@ export default function HomePage() {
         />
 
         {/* ==================== 2. WEBSITE SMART ATLAS & MAP SHOWCASE ==================== */}
+        {flags.enableMapAtlas && (
         <section
           id="atlas"
           className="mt-12 rounded-[2rem] bg-gradient-to-br from-slate-900 via-slate-950 to-slate-950 border border-amber-500/30 overflow-hidden shadow-2xl relative"
@@ -1406,6 +1701,7 @@ export default function HomePage() {
             </div>
           </div>
         </section>
+        )}
 
         {/* ==================== 3. CLOSING PLATFORM OVERVIEW (MOVED TO BOTTOM AFTER ATLAS) ==================== */}
         <section className="mt-12 p-6 sm:p-10 rounded-3xl bg-gradient-to-l from-indigo-950/50 via-slate-900/90 to-slate-950 border border-slate-800 relative overflow-hidden shadow-xl">
@@ -1449,28 +1745,102 @@ export default function HomePage() {
 
       {/* ==================== FOOTER ==================== */}
       <footer className="border-t border-slate-900 bg-slate-950 px-4 lg:px-8 py-10 mt-16 text-slate-400 text-xs">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
-          <div className="flex items-center gap-3">
-            <div className="relative w-8 h-8 rounded-xl overflow-hidden border border-amber-500/30">
-              <Image src="/logo.jpg" alt="لوگو" fill className="object-cover" />
+        <div className="max-w-7xl mx-auto space-y-6">
+          <div className="flex flex-col md:flex-row items-center justify-between gap-6">
+            <div className="flex items-center gap-3">
+              <div className="relative w-8 h-8 rounded-xl overflow-hidden border border-amber-500/30 shrink-0">
+                <Image
+                  src={cmsConfig.header.logoUrl || "/logo.jpg"}
+                  alt={`لوگو ${cmsConfig.footer.brandTitle}`}
+                  fill
+                  className="object-cover"
+                />
+              </div>
+              <div>
+                <span className="font-bold text-white text-sm">{cmsConfig.footer.brandTitle}</span>
+                <p className="text-[11px] text-slate-500">{cmsConfig.footer.brandSubtitle}</p>
+              </div>
             </div>
-            <div>
-              <span className="font-bold text-white text-sm">یه خونه (YeKhoone)</span>
-              <p className="text-[11px] text-slate-500">سامانه هوشمند معاملات مسکن و نقشه سراسر ایران</p>
+
+            <div className="flex flex-wrap items-center justify-center gap-5 text-slate-400">
+              {visibleFooterLinks.map((ftLink) => {
+                const isExternal = /^https?:\/\//i.test(ftLink.href) || ftLink.openInNewTab;
+                const cls = getFooterLinkClass(ftLink.accent);
+                if (isExternal) {
+                  return (
+                    <a
+                      key={ftLink.id}
+                      href={ftLink.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={cls}
+                    >
+                      {ftLink.label}
+                    </a>
+                  );
+                }
+                return (
+                  <Link key={ftLink.id} href={ftLink.href} className={cls}>
+                    {ftLink.label}
+                  </Link>
+                );
+              })}
+            </div>
+
+            <div className="text-slate-500 text-center md:text-left">
+              {cmsConfig.footer.copyrightText}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-5 text-slate-400">
-            <Link href="/" className="hover:text-white">صفحه اصلی</Link>
-            <Link href="/map" className="hover:text-white">اطلس نقشه</Link>
-            <Link href="/#mobile-apps" className="hover:text-emerald-300">اپلیکیشن موبایل</Link>
-            <Link href="/#messenger-bots" className="hover:text-sky-300">بات‌های پیام‌رسان</Link>
-            <Link href="/#algorithm" className="hover:text-white">الگوریتم عادلانه</Link>
-          </div>
+          {(cmsConfig.footer.supportPhone ||
+            cmsConfig.footer.supportEmail ||
+            cmsConfig.footer.officeAddress ||
+            socialEntries.length > 0) && (
+            <div className="pt-5 border-t border-slate-900/90 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-slate-500">
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-4">
+                {cmsConfig.footer.supportPhone && (
+                  <a
+                    href={`tel:${cmsConfig.footer.supportPhone.replace(/[^\d+]/g, "")}`}
+                    className="inline-flex items-center gap-1.5 hover:text-amber-300 transition-colors"
+                  >
+                    <Phone className="w-3.5 h-3.5 text-amber-400" />
+                    <span dir="ltr">{cmsConfig.footer.supportPhone}</span>
+                  </a>
+                )}
+                {cmsConfig.footer.supportEmail && (
+                  <a
+                    href={`mailto:${cmsConfig.footer.supportEmail}`}
+                    className="inline-flex items-center gap-1.5 hover:text-amber-300 transition-colors"
+                  >
+                    <Mail className="w-3.5 h-3.5 text-sky-400" />
+                    <span dir="ltr">{cmsConfig.footer.supportEmail}</span>
+                  </a>
+                )}
+                {cmsConfig.footer.officeAddress && (
+                  <span className="inline-flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>{cmsConfig.footer.officeAddress}</span>
+                  </span>
+                )}
+              </div>
 
-          <div className="text-slate-500">
-            © ۱۴۰۵ کلیه حقوق برای پلتفرم «یه خونه» (yekhoone.ir) محفوظ است.
-          </div>
+              {socialEntries.length > 0 && (
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {socialEntries.map((s) => (
+                    <a
+                      key={s.key}
+                      href={s.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 hover:border-amber-500/40 text-slate-300 hover:text-white transition-colors"
+                    >
+                      {s.label}
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </footer>
 
@@ -1861,123 +2231,6 @@ export default function HomePage() {
         />
       )}
 
-      {/* ==================== SAVE SEARCH MODAL ==================== */}
-      {saveSearchModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="fixed inset-0" onClick={() => !saveSearchLoading && setSaveSearchModalOpen(false)} />
-          <div className="relative w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-7 shadow-2xl z-10 animate-in zoom-in-95 duration-200">
-            <div className="flex items-center justify-between border-b border-slate-800/80 pb-4 mb-4">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 flex items-center justify-center">
-                  <Bookmark className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-white">ذخیره این جستجو</h3>
-                  <p className="text-[11px] text-slate-400">ذخیره فیلترها برای دسترسی سریع در پروفایل</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSaveSearchModalOpen(false)}
-                className="p-1.5 rounded-xl bg-slate-800 text-slate-400 hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {saveSearchSuccess ? (
-              <div className="text-center py-6 space-y-3">
-                <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 flex items-center justify-center mx-auto">
-                  <CheckCircle2 className="w-7 h-7" />
-                </div>
-                <h4 className="text-base font-bold text-white">جستجوی شما با موفقیت ذخیره شد!</h4>
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  می‌توانید در هر زمان از طریق میز کار کاربری خود این فیلترها را دوباره مشاهده یا اجرا نمایید.
-                </p>
-                <div className="pt-2 flex items-center gap-2 justify-center">
-                  <Link
-                    href="/profile"
-                    className="px-4 py-2 rounded-xl bg-amber-500 text-slate-950 font-bold text-xs hover:bg-amber-400 transition-all"
-                  >
-                    مشاهده در میز کار
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => setSaveSearchModalOpen(false)}
-                    className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 font-semibold text-xs hover:bg-slate-700 transition-all"
-                  >
-                    بستن
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <form onSubmit={handleSaveSearch} className="space-y-4">
-                {saveSearchError && (
-                  <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs">
-                    {saveSearchError}
-                  </div>
-                )}
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-200 mb-1.5">عنوان جستجو</label>
-                  <input
-                    type="text"
-                    required
-                    value={saveSearchTitle}
-                    onChange={(e) => setSaveSearchTitle(e.target.value)}
-                    placeholder="مثلاً: خرید آپارتمان در سعادت‌آباد"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs sm:text-sm focus:outline-none focus:border-amber-500 font-semibold"
-                  />
-                </div>
-
-                <div className="p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-2 text-xs">
-                  <span className="block text-[11px] font-bold text-slate-400">معیارهای ذخیره‌شده این جستجو:</span>
-                  <div className="flex flex-wrap gap-1.5">
-                    <span className="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-slate-300 text-[11px]">
-                      نوع معامله: {dealType === "all" ? "همه انواع" : dealType === "rent" ? "رهن و اجاره" : dealType === "barter" ? "تهاتر" : dealType === "partnership" ? "مشارکت" : "فروش"}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-slate-300 text-[11px]">
-                      محله: {selectedDistrict === "همه" ? "کل تهران" : selectedDistrict}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-slate-300 text-[11px]">
-                      دسته ملک: {selectedCategory}
-                    </span>
-                    {searchQuery.trim() && (
-                      <span className="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-amber-300 text-[11px]">
-                        متن: «{searchQuery.trim()}»
-                      </span>
-                    )}
-                    {onlyVirtualTour && (
-                      <span className="px-2 py-0.5 rounded-md bg-indigo-950 border border-indigo-800 text-indigo-300 text-[11px]">
-                        تور ۳۶۰° فعال
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-end gap-2.5 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setSaveSearchModalOpen(false)}
-                    className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition-all"
-                  >
-                    انصراف
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={saveSearchLoading}
-                    className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-l from-amber-500 to-amber-600 hover:from-amber-400 text-slate-950 font-bold text-xs shadow-md shadow-amber-500/20 transition-all disabled:opacity-50"
-                  >
-                    <BookmarkCheck className="w-4 h-4" />
-                    <span>{saveSearchLoading ? "در حال ذخیره..." : "ذخیره در پروفایل"}</span>
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
-
       <PropertyShareModal
         property={shareModalProperty}
         onClose={() => setShareModalProperty(null)}
@@ -1987,14 +2240,18 @@ export default function HomePage() {
         isOpen={cityModalOpen}
         onClose={() => setCityModalOpen(false)}
         onChanged={() => {
-          setSelectedDistrict("همه");
+          setSelectedDistricts([]);
+          setSelectedMunicipalDistrict(null);
+          setActiveSavedFilterId(null);
           setCurrentPage(1);
         }}
       />
 
       <GuestCityOnboardingModal
         onCityConfirmed={() => {
-          setSelectedDistrict("همه");
+          setSelectedDistricts([]);
+          setSelectedMunicipalDistrict(null);
+          setActiveSavedFilterId(null);
           setCurrentPage(1);
         }}
       />

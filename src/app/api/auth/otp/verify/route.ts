@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import {
   COOKIE_NAME,
+  getSessionCookieMaxAge,
   issueMobileTokenPair,
+  signAdminTwoFactorChallenge,
   signOnboardingToken,
   signToken,
   verifyOtpHash,
@@ -57,10 +59,12 @@ export async function POST(request: Request) {
       );
     }
 
-    if (otpRecord.expiresAt.getTime() <= Date.now()) {
-      await prisma.otpCode.update({
-        where: { id: otpRecord.id },
-        data: { consumedAt: new Date() },
+    const now = new Date();
+
+    if (otpRecord.expiresAt.getTime() <= now.getTime()) {
+      await prisma.otpCode.updateMany({
+        where: { id: otpRecord.id, consumedAt: null },
+        data: { consumedAt: now },
       });
       return NextResponse.json(
         { error: "اعتبار این کد به پایان رسیده است. لطفاً کد جدید دریافت کنید." },
@@ -69,9 +73,9 @@ export async function POST(request: Request) {
     }
 
     if (otpRecord.attempts >= otpRecord.maxAttempts) {
-      await prisma.otpCode.update({
-        where: { id: otpRecord.id },
-        data: { consumedAt: new Date() },
+      await prisma.otpCode.updateMany({
+        where: { id: otpRecord.id, consumedAt: null },
+        data: { consumedAt: now },
       });
       return NextResponse.json(
         { error: "حداکثر تلاش مجاز به پایان رسید. لطفاً کد جدید درخواست کنید." },
@@ -81,16 +85,40 @@ export async function POST(request: Request) {
 
     const isMatch = verifyOtpHash(phoneCheck.canonical09, code, otpRecord.codeHash);
     if (!isMatch) {
-      const nextAttempts = otpRecord.attempts + 1;
-      const exhausted = nextAttempts >= otpRecord.maxAttempts;
-      await prisma.otpCode.update({
-        where: { id: otpRecord.id },
+      // Atomic increment prevents parallel brute-force race conditions (SEC-MED-02)
+      const incResult = await prisma.otpCode.updateMany({
+        where: {
+          id: otpRecord.id,
+          consumedAt: null,
+          attempts: { lt: otpRecord.maxAttempts },
+        },
         data: {
-          attempts: nextAttempts,
-          ...(exhausted ? { consumedAt: new Date() } : {}),
+          attempts: { increment: 1 },
         },
       });
-      const remaining = Math.max(0, otpRecord.maxAttempts - nextAttempts);
+
+      if (incResult.count === 0) {
+        return NextResponse.json(
+          { error: "حداکثر تلاش مجاز به پایان رسید. لطفاً کد جدید درخواست کنید." },
+          { status: 429 }
+        );
+      }
+
+      const refreshed = await prisma.otpCode.findUnique({
+        where: { id: otpRecord.id },
+        select: { attempts: true, maxAttempts: true },
+      });
+      const currentAttempts = refreshed?.attempts ?? otpRecord.attempts + 1;
+      const exhausted = currentAttempts >= otpRecord.maxAttempts;
+
+      if (exhausted) {
+        await prisma.otpCode.updateMany({
+          where: { id: otpRecord.id, consumedAt: null },
+          data: { consumedAt: new Date() },
+        });
+      }
+
+      const remaining = Math.max(0, otpRecord.maxAttempts - currentAttempts);
       return NextResponse.json(
         {
           error: exhausted
@@ -101,10 +129,23 @@ export async function POST(request: Request) {
       );
     }
 
-    await prisma.otpCode.update({
-      where: { id: otpRecord.id },
-      data: { consumedAt: new Date() },
+    // Atomic single-use claim prevents concurrent double-verification (SEC-MED-02)
+    const claimed = await prisma.otpCode.updateMany({
+      where: {
+        id: otpRecord.id,
+        consumedAt: null,
+        expiresAt: { gt: now },
+        attempts: { lt: otpRecord.maxAttempts },
+      },
+      data: { consumedAt: now },
     });
+
+    if (claimed.count !== 1) {
+      return NextResponse.json(
+        { error: "این کد تأیید قبلاً استفاده شده یا منقضی شده است. لطفاً کد جدید دریافت کنید." },
+        { status: 400 }
+      );
+    }
 
     const user = await prisma.user.findUnique({
       where: { contact: phoneCheck.canonical09 },
@@ -135,11 +176,24 @@ export async function POST(request: Request) {
       });
     }
 
+    // Prevent SIM-Swap bypass of Admin 2FA via SMS OTP login
+    if (user.role === "admin" && user.totpEnabled) {
+      const twoFactorToken = signAdminTwoFactorChallenge(user.id);
+      return NextResponse.json({
+        success: true,
+        mode: "requires_2fa" as const,
+        requiresTwoFactor: true,
+        twoFactorToken,
+        message: "برای تکمیل ورود مدیر، لطفاً کد ۶ رقمی Google Authenticator را وارد نمایید.",
+      });
+    }
+
     const webToken = signToken({
       userId: user.id,
       contact: user.contact,
       role: user.role,
       fullName: user.fullName,
+      mfaVerified: false,
     });
 
     const mobileTokens = await issueMobileTokenPair(user, request, body);
@@ -172,7 +226,7 @@ export async function POST(request: Request) {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
-      maxAge: 30 * 24 * 60 * 60,
+      maxAge: getSessionCookieMaxAge(user.role),
       path: "/",
     });
 

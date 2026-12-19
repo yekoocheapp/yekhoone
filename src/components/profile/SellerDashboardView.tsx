@@ -164,10 +164,11 @@ export default function SellerDashboardView({
   onOpenSettings
 }: SellerDashboardViewProps = {}) {
   const [activeTab, setActiveTab] = useState<SellerTab>(initialTab);
-
-  useEffect(() => {
+  const [prevInitialTab, setPrevInitialTab] = useState<SellerTab>(initialTab);
+  if (initialTab !== prevInitialTab) {
+    setPrevInitialTab(initialTab);
     if (initialTab) setActiveTab(initialTab);
-  }, [initialTab]);
+  }
   const [, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);

@@ -8,13 +8,70 @@ import { getJwtSecret } from "./env";
 export const COOKIE_NAME = "yekhoone_session";
 export const ACCESS_TOKEN_TTL_SECONDS = 15 * 60; // 15 minutes for mobile Bearer access tokens
 export const REFRESH_TOKEN_TTL_DAYS = 30;
+export const ADMIN_SESSION_TTL_SECONDS = 8 * 60 * 60; // Short-lived 8-hour session for admin accounts
+export const STANDARD_SESSION_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days for standard accounts
+
+export function getSessionCookieMaxAge(role?: string | null): number {
+  return role === "admin" ? ADMIN_SESSION_TTL_SECONDS : STANDARD_SESSION_TTL_SECONDS;
+}
 
 export interface TokenPayload {
   userId: string;
   contact: string;
   role: string;
   fullName: string;
+  mfaVerified?: boolean;
   tokenType?: "session" | "access";
+  jti?: string;
+}
+
+const MAX_REVOKED_JTIS = 50_000;
+const globalForRevocation = globalThis as unknown as {
+  __yekhooneRevokedJtis?: Map<string, number>;
+};
+const revokedJtis =
+  globalForRevocation.__yekhooneRevokedJtis ??
+  (globalForRevocation.__yekhooneRevokedJtis = new Map<string, number>());
+
+function pruneRevokedJtis(nowMs: number) {
+  if (revokedJtis.size < 1000) return;
+  for (const [jti, expMs] of revokedJtis.entries()) {
+    if (expMs <= nowMs) {
+      revokedJtis.delete(jti);
+    }
+  }
+  while (revokedJtis.size > MAX_REVOKED_JTIS) {
+    const oldest = revokedJtis.keys().next().value;
+    if (!oldest) break;
+    revokedJtis.delete(oldest);
+  }
+}
+
+export function revokeSessionToken(rawToken: string | null | undefined): boolean {
+  if (!rawToken) return false;
+  try {
+    const secret = getJwtSecret();
+    const decoded = jwt.verify(rawToken, secret, { algorithms: ["HS256"] }) as TokenPayload & { exp?: number };
+    if (!decoded?.jti) return false;
+    const nowMs = Date.now();
+    const expMs = typeof decoded.exp === "number" ? decoded.exp * 1000 : nowMs + 30 * 24 * 60 * 60 * 1000;
+    pruneRevokedJtis(nowMs);
+    revokedJtis.set(decoded.jti, expMs);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isJtiRevoked(jti: string | undefined): boolean {
+  if (!jti) return false;
+  const expMs = revokedJtis.get(jti);
+  if (expMs === undefined) return false;
+  if (expMs <= Date.now()) {
+    revokedJtis.delete(jti);
+    return false;
+  }
+  return true;
 }
 
 export async function hashPassword(password: string): Promise<string> {
@@ -26,11 +83,16 @@ export async function comparePassword(password: string, hash: string): Promise<b
 }
 
 /**
- * Web session JWT (stored in HttpOnly cookie, 30d).
+ * Web session JWT (stored in HttpOnly cookie: 8h for admins, 30d for standard users).
  */
 export function signToken(payload: TokenPayload): string {
   const secret = getJwtSecret();
-  return jwt.sign({ ...payload, tokenType: "session" }, secret, { expiresIn: "30d" });
+  const jti = crypto.randomBytes(16).toString("hex");
+  const expiresIn = payload.role === "admin" ? "8h" : "30d";
+  return jwt.sign({ ...payload, tokenType: "session", jti }, secret, {
+    algorithm: "HS256",
+    expiresIn,
+  });
 }
 
 /**
@@ -38,7 +100,9 @@ export function signToken(payload: TokenPayload): string {
  */
 export function signAccessToken(payload: TokenPayload): string {
   const secret = getJwtSecret();
-  return jwt.sign({ ...payload, tokenType: "access" }, secret, {
+  const jti = crypto.randomBytes(16).toString("hex");
+  return jwt.sign({ ...payload, tokenType: "access", jti }, secret, {
+    algorithm: "HS256",
     expiresIn: ACCESS_TOKEN_TTL_SECONDS,
   });
 }
@@ -46,8 +110,12 @@ export function signAccessToken(payload: TokenPayload): string {
 export function verifyToken(token: string): TokenPayload | null {
   try {
     const secret = getJwtSecret();
-    const decoded = jwt.verify(token, secret) as TokenPayload;
-    if ((decoded as { tokenType?: string }).tokenType === "otp_onboarding") {
+    const decoded = jwt.verify(token, secret, { algorithms: ["HS256"] }) as TokenPayload;
+    const tType = (decoded as { tokenType?: string }).tokenType;
+    if (tType === "otp_onboarding" || tType === "admin_2fa_challenge") {
+      return null;
+    }
+    if (isJtiRevoked(decoded.jti)) {
       return null;
     }
     return decoded;
@@ -71,17 +139,55 @@ export function verifyOtpHash(phone: string, code: string, storedHash: string): 
 
 export function signOnboardingToken(phone: string): string {
   const secret = getJwtSecret();
-  return jwt.sign({ phone, tokenType: "otp_onboarding" }, secret, { expiresIn: "15m" });
+  return jwt.sign({ phone, tokenType: "otp_onboarding" }, secret, {
+    algorithm: "HS256",
+    expiresIn: "15m",
+  });
 }
 
 export function verifyOnboardingToken(token: string): { phone: string } | null {
   try {
     const secret = getJwtSecret();
-    const decoded = jwt.verify(token, secret) as { phone?: string; tokenType?: string };
+    const decoded = jwt.verify(token, secret, { algorithms: ["HS256"] }) as { phone?: string; tokenType?: string };
     if (decoded.tokenType !== "otp_onboarding" || typeof decoded.phone !== "string") {
       return null;
     }
     return { phone: decoded.phone };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Short-lived (5 minute) single-use challenge token issued after primary password/OTP check
+ * when an admin account has TOTP 2FA enabled.
+ */
+export function signAdminTwoFactorChallenge(userId: string): string {
+  const secret = getJwtSecret();
+  const jti = crypto.randomBytes(16).toString("hex");
+  return jwt.sign({ userId, tokenType: "admin_2fa_challenge", jti }, secret, {
+    algorithm: "HS256",
+    expiresIn: "5m",
+  });
+}
+
+export function verifyAdminTwoFactorChallenge(
+  token: string
+): { userId: string; jti?: string } | null {
+  try {
+    const secret = getJwtSecret();
+    const decoded = jwt.verify(token, secret, { algorithms: ["HS256"] }) as {
+      userId?: string;
+      tokenType?: string;
+      jti?: string;
+    };
+    if (decoded.tokenType !== "admin_2fa_challenge" || typeof decoded.userId !== "string") {
+      return null;
+    }
+    if (isJtiRevoked(decoded.jti)) {
+      return null;
+    }
+    return { userId: decoded.userId, jti: decoded.jti };
   } catch {
     return null;
   }
@@ -153,17 +259,32 @@ export async function rotateRefreshToken(rawRefreshToken: string, meta?: {
   }
 
   if (existing.expiresAt.getTime() <= Date.now()) {
-    await prisma.refreshToken.update({
-      where: { id: existing.id },
+    await prisma.refreshToken.updateMany({
+      where: { id: existing.id, revokedAt: null },
       data: { revokedAt: new Date() },
     });
     return { ok: false as const, reason: "expired" as const };
   }
 
-  await prisma.refreshToken.update({
-    where: { id: existing.id },
-    data: { revokedAt: new Date() },
+  // Atomic compare-and-swap prevents concurrent refresh token race conditions (TOCTOU)
+  const now = new Date();
+  const claimed = await prisma.refreshToken.updateMany({
+    where: {
+      id: existing.id,
+      revokedAt: null,
+      expiresAt: { gt: now },
+    },
+    data: { revokedAt: now },
   });
+
+  if (claimed.count !== 1) {
+    // Concurrent reuse detected: revoke all active sessions for this user
+    await prisma.refreshToken.updateMany({
+      where: { userId: existing.userId, revokedAt: null },
+      data: { revokedAt: now },
+    });
+    return { ok: false as const, reason: "reused" as const };
+  }
 
   const user = existing.user;
   const accessToken = signAccessToken({
@@ -196,6 +317,24 @@ export async function revokeRefreshToken(rawRefreshToken: string): Promise<boole
     data: { revokedAt: new Date() },
   });
   return res.count > 0;
+}
+
+export async function revokeRefreshTokenWithOwner(
+  rawRefreshToken: string
+): Promise<{ revoked: boolean; userId: string | null }> {
+  const tokenHash = hashOpaqueToken(rawRefreshToken);
+  const existing = await prisma.refreshToken.findUnique({
+    where: { tokenHash },
+    select: { id: true, userId: true, revokedAt: true },
+  });
+  if (!existing) {
+    return { revoked: false, userId: null };
+  }
+  const res = await prisma.refreshToken.updateMany({
+    where: { id: existing.id, revokedAt: null },
+    data: { revokedAt: new Date() },
+  });
+  return { revoked: res.count > 0, userId: existing.userId };
 }
 
 /**
@@ -237,6 +376,7 @@ export async function getCurrentUser() {
     include: {
       buyerProfile: true,
       sellerProfile: true,
+      developerProfile: true,
       agentProfile: true,
       agency: true,
     },

@@ -169,20 +169,40 @@ export default function ChatInboxPanel() {
     }
   }, []);
 
+  const [prevSelectedId, setPrevSelectedId] = useState<string | null>(selectedId);
+  if (selectedId !== prevSelectedId) {
+    setPrevSelectedId(selectedId);
+    if (selectedId) {
+      setSendError(null);
+      setEditingMessage(null);
+      setConfirmDeleteMsg(null);
+      setLoadingMsgs(true);
+    }
+  }
+
   useEffect(() => {
-    fetchConversations();
-    const timer = setInterval(fetchConversations, 5000);
-    return () => clearInterval(timer);
+    const initialTimer = setTimeout(() => {
+      void fetchConversations();
+    }, 0);
+    const timer = setInterval(() => {
+      void fetchConversations();
+    }, 5000);
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(timer);
+    };
   }, [fetchConversations]);
 
   useEffect(() => {
     if (!selectedId) return;
-    setSendError(null);
-    setEditingMessage(null);
-    setConfirmDeleteMsg(null);
-    fetchThread(selectedId);
-    const timer = setInterval(() => fetchThread(selectedId, true), 1500);
+    const initialTimer = setTimeout(() => {
+      void fetchThread(selectedId, true).finally(() => setLoadingMsgs(false));
+    }, 0);
+    const timer = setInterval(() => {
+      void fetchThread(selectedId, true);
+    }, 1500);
     return () => {
+      clearTimeout(initialTimer);
       clearInterval(timer);
       notifyTyping(selectedId, false);
     };

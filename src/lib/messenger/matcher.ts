@@ -1,3 +1,4 @@
+import { TEHRAN_DISTRICTS_DATA } from "@/data/tehranDistricts";
 import {
   normalizePersianText,
   parseStringArray,
@@ -5,6 +6,10 @@ import {
   toLatinDigits
 } from "./formatter";
 import type { ParsedSavedSearchFilters, PropertyAlertSubject } from "./types";
+
+function stripParenthetical(name: string): string {
+  return name.replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim();
+}
 
 function isWildcard(value?: string | null): boolean {
   if (!value) return true;
@@ -47,19 +52,38 @@ export function parseSavedSearchFilters(
     return trimmed.length > 0 ? trimmed : undefined;
   };
 
+  const districts = Array.isArray(obj.districts)
+    ? obj.districts
+        .map((d) => (typeof d === "string" ? d.trim() : ""))
+        .filter((d) => d.length > 0 && !isWildcard(d))
+    : undefined;
+
+  const rawMun = obj.municipalDistrict;
+  let municipalDistrict: number | undefined;
+  if (typeof rawMun === "number" && Number.isInteger(rawMun) && rawMun >= 1 && rawMun <= 22) {
+    municipalDistrict = rawMun;
+  } else if (typeof rawMun === "string" && rawMun.trim()) {
+    const parsedMun = Number(toLatinDigits(rawMun).replace(/[^\d]/g, ""));
+    if (Number.isInteger(parsedMun) && parsedMun >= 1 && parsedMun <= 22) {
+      municipalDistrict = parsedMun;
+    }
+  }
+
   return {
     province: str(obj.province),
     city: str(obj.city),
     district: str(obj.district),
+    ...(districts && districts.length > 0 ? { districts } : {}),
+    ...(municipalDistrict !== undefined ? { municipalDistrict } : {}),
     dealType: str(obj.dealType || obj.type),
-    propertyType: str(obj.propertyType),
+    propertyType: str(obj.propertyType || obj.category),
     search: str(obj.search || obj.query || obj.q),
     minMeters: num(obj.minMeters),
     maxMeters: num(obj.maxMeters),
     minPrice: num(obj.minPrice),
     maxPrice: num(obj.maxPrice),
     minBedrooms: num(obj.minBedrooms),
-    onlyVirtualTour: Boolean(obj.onlyVirtualTour),
+    onlyVirtualTour: Boolean(obj.onlyVirtualTour || obj.virtualTour === true || obj.virtualTour === "true"),
     postKind: str(obj.postKind)
   };
 }
@@ -119,15 +143,34 @@ export function doesPropertyMatchSearch(
     `${property.title} ${property.province} ${property.city} ${property.district} ${property.address} ${property.propertyType} ${property.description || ""} ${tags}`
   );
 
-  // 3. District / neighborhood check (token-aware fuzzy match)
-  if (!isWildcard(filters.district)) {
-    const normDistrict = normalizePersianText(filters.district);
-    if (!locationCorpus.includes(normDistrict)) {
-      const tokens = normDistrict.split(" ").filter((t) => t.length >= 2);
-      const allTokensPresent =
-        tokens.length > 0 && tokens.every((tok) => locationCorpus.includes(tok));
-      if (!allTokensPresent) return false;
+  // 3. District / neighborhood check (supports multi-select districts, Tehran municipalDistrict, and token-aware fuzzy match)
+  const matchesDistrictTarget = (target: string): boolean => {
+    const normDistrict = normalizePersianText(target);
+    if (!normDistrict) return true;
+    if (locationCorpus.includes(normDistrict)) return true;
+
+    const baseDistrict = normalizePersianText(stripParenthetical(target));
+    if (baseDistrict && baseDistrict.length >= 2 && locationCorpus.includes(baseDistrict)) {
+      return true;
     }
+
+    const tokens = (baseDistrict || normDistrict).split(" ").filter((t) => t.length >= 2);
+    return tokens.length > 0 && tokens.every((tok) => locationCorpus.includes(tok));
+  };
+
+  if (filters.districts && filters.districts.length > 0) {
+    const matchedAny = filters.districts.some(matchesDistrictTarget);
+    if (!matchedAny) return false;
+  } else if (filters.municipalDistrict) {
+    const distInfo = TEHRAN_DISTRICTS_DATA.find((d) => d.number === filters.municipalDistrict);
+    const munPattern = new RegExp(`منطقه\\s*${filters.municipalDistrict}(?!\\d)`);
+    const matchesMunLabel = munPattern.test(locationCorpus);
+    const matchesAnyNb = distInfo
+      ? distInfo.neighborhoods.some(matchesDistrictTarget)
+      : false;
+    if (!matchesMunLabel && !matchesAnyNb) return false;
+  } else if (!isWildcard(filters.district)) {
+    if (!matchesDistrictTarget(filters.district!)) return false;
   }
 
   // 4. Deal type check

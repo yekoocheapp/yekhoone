@@ -1,11 +1,11 @@
-export type MessengerPlatform = "telegram" | "bale" | "whatsapp" | "eitaa";
+export type MessengerPlatform = "telegram" | "bale" | "rubika" | "eitaa";
 
 export type AlertChannel = "in_app" | MessengerPlatform;
 
 export const ALL_MESSENGER_PLATFORMS: MessengerPlatform[] = [
   "telegram",
   "bale",
-  "whatsapp",
+  "rubika",
   "eitaa"
 ];
 
@@ -13,13 +13,15 @@ export const DEFAULT_NOTIFY_CHANNELS: AlertChannel[] = [
   "in_app",
   "telegram",
   "bale",
-  "whatsapp"
+  "rubika"
 ];
 
 export interface ParsedSavedSearchFilters {
   province?: string;
   city?: string;
   district?: string;
+  districts?: string[];
+  municipalDistrict?: number;
   dealType?: string;
   propertyType?: string;
   search?: string;

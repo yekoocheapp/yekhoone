@@ -84,8 +84,11 @@ export default function BuildingManagementModal({
   const [unitNotes, setUnitNotes] = useState<string>(initialUnit?.notes || "");
   const [savedSuccess, setSavedSuccess] = useState<boolean>(false);
 
-  // Update selection if initial props change
-  useEffect(() => {
+  // Sync selection when initialUnit/initialFloor props change (official React adjust-state-on-prop-change pattern)
+  const propSyncKey = `${initialUnit?.id ?? ""}:${initialFloor?.floorNumber ?? ""}`;
+  const [prevPropSyncKey, setPrevPropSyncKey] = useState(propSyncKey);
+  if (propSyncKey !== prevPropSyncKey) {
+    setPrevPropSyncKey(propSyncKey);
     if (initialUnit) {
       setActiveTab("unit");
       setSelectedUnitId(initialUnit.id);
@@ -101,7 +104,7 @@ export default function BuildingManagementModal({
     if (initialFloor) {
       setSelectedFloorNum(initialFloor.floorNumber);
     }
-  }, [initialUnit, initialFloor]);
+  }
 
   if (!isOpen) return null;
 
@@ -502,27 +505,29 @@ export default function BuildingManagementModal({
                 <div>
                   <label className="text-xs text-slate-400 block mb-2">مشاعات و امکانات ساختمان</label>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
-                    {[
-                      { key: "hasElevator", label: "آسانسور" },
-                      { key: "hasParking", label: "پارکینگ سندی" },
-                      { key: "hasStorage", label: "انباری اختصاصی" },
-                      { key: "hasLobby", label: "لابی مجلل" },
-                      { key: "hasLobbyMan", label: "لابی‌من ۲۴ ساعته" },
-                      { key: "hasRoofGarden", label: "روف‌گاردن" },
-                      { key: "hasPool", label: "استخر و سونا" },
-                      { key: "hasGym", label: "سالن ورزشی" }
-                    ].map((item) => (
+                    {(
+                      [
+                        { key: "hasElevator", label: "آسانسور" },
+                        { key: "hasParking", label: "پارکینگ سندی" },
+                        { key: "hasStorage", label: "انباری اختصاصی" },
+                        { key: "hasLobby", label: "لابی مجلل" },
+                        { key: "hasLobbyMan", label: "لابی‌من ۲۴ ساعته" },
+                        { key: "hasRoofGarden", label: "روف‌گاردن" },
+                        { key: "hasPool", label: "استخر و سونا" },
+                        { key: "hasGym", label: "سالن ورزشی" }
+                      ] as Array<{ key: keyof typeof amenities; label: string }>
+                    ).map((item) => (
                       <label
                         key={item.key}
                         className={`flex items-center gap-2 p-2 rounded-xl border cursor-pointer transition-all ${
-                          (amenities as any)[item.key]
+                          amenities[item.key]
                             ? "bg-amber-500/20 border-amber-500/40 text-white"
                             : "bg-slate-950 border-slate-800 text-slate-400"
                         }`}
                       >
                         <input
                           type="checkbox"
-                          checked={(amenities as any)[item.key]}
+                          checked={amenities[item.key]}
                           onChange={(e) =>
                             setAmenities((prev) => ({
                               ...prev,

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { isCmsFeatureEnabled } from "@/lib/cms/siteConfigService";
+import { checkRateLimit } from "@/lib/rate-limit";
 import {
   formatAllowedHoursLabel,
   isChatAllowedByPreference,
@@ -32,64 +34,29 @@ async function touchUserPresence(userId: string) {
 }
 
 /**
- * Ensures even seeded catalog listings (which might have userId = null) have a valid owner User
- * so members can test & use chat seamlessly on every property.
+ * Resolves a real authenticated owner User for a property without fabricating synthetic accounts (SEC-MED-06).
  */
-async function resolveOrCreatePropertyOwner(prop: {
+async function resolvePropertyOwner(prop: {
   id: number;
   userId: string | null;
   agencyId: string | null;
-  agentName: string | null;
-  agentPhone: string | null;
-}): Promise<string> {
+}): Promise<string | null> {
   if (prop.userId) return prop.userId;
 
-  // 1. Try finding a user linked to the property's agency
+  // Fallback to a real agency manager or member explicitly linked to the property's agency
   if (prop.agencyId) {
     const agencyUsers = await prisma.$queryRaw<Array<{ id: string }>>`
-      SELECT id FROM User WHERE agencyId = ${prop.agencyId} LIMIT 1
+      SELECT id FROM User
+      WHERE agencyId = ${prop.agencyId}
+      ORDER BY CASE WHEN role = 'agency' THEN 0 ELSE 1 END, createdAt ASC
+      LIMIT 1
     `;
     if (agencyUsers[0]?.id) {
-      await prisma.$executeRaw`
-        UPDATE Property SET userId = ${agencyUsers[0].id} WHERE id = ${prop.id}
-      `;
       return agencyUsers[0].id;
     }
   }
 
-  // 2. Find or create a dedicated consultant account for seeded catalog properties
-  const cleanPhone = (prop.agentPhone || "").replace(/[^0-9۰-۹]/g, "").trim();
-  const consultantContact = cleanPhone
-    ? `agent_${prop.id}_${cleanPhone}@yekhoone.local`
-    : `agent_property_${prop.id}@yekhoone.local`;
-
-  const existing = await prisma.$queryRaw<Array<{ id: string }>>`
-    SELECT id FROM User WHERE contact = ${consultantContact} LIMIT 1
-  `;
-  if (existing[0]?.id) {
-    await prisma.$executeRaw`
-      UPDATE Property SET userId = ${existing[0].id} WHERE id = ${prop.id}
-    `;
-    return existing[0].id;
-  }
-
-  const fullName = (prop.agentName || "مشاور اختصاصی یه خونه").trim();
-  const nameParts = fullName.split(/\s+/);
-  const firstName = nameParts[0] || "مشاور";
-  const lastName = nameParts.slice(1).join(" ") || "یه خونه";
-  const newUserId = `usr_agent_${prop.id}_${Date.now().toString(36)}`;
-  const nowIso = new Date().toISOString();
-
-  await prisma.$executeRaw`
-    INSERT INTO User (id, firstName, lastName, fullName, contact, phone, passwordHash, role, isVerified, createdAt, updatedAt)
-    VALUES (${newUserId}, ${firstName}, ${lastName}, ${fullName}, ${consultantContact}, ${prop.agentPhone || null}, 'seeded_consultant', 'agent', 1, ${nowIso}, ${nowIso})
-  `;
-
-  await prisma.$executeRaw`
-    UPDATE Property SET userId = ${newUserId} WHERE id = ${prop.id}
-  `;
-
-  return newUserId;
+  return null;
 }
 
 export async function GET() {
@@ -288,6 +255,24 @@ export async function POST(request: Request) {
       );
     }
 
+    if (user.role !== "admin") {
+      const chatEnabled = await isCmsFeatureEnabled("enableLiveChat");
+      if (!chatEnabled) {
+        return NextResponse.json(
+          { error: "سرویس گفتگوی زنده (چت) به‌صورت موقت توسط مدیریت سامانه غیرفعال شده است." },
+          { status: 503 }
+        );
+      }
+    }
+
+    const convRate = checkRateLimit(`chat-conv:${user.id}`, 20, 15 * 60 * 1000);
+    if (!convRate.success) {
+      return NextResponse.json(
+        { error: "تعداد درخواست‌های شروع گفتگوی جدید به سقف مجاز رسیده است." },
+        { status: 429, headers: { "Retry-After": String(Math.ceil(convRate.resetMs / 1000)) } }
+      );
+    }
+
     await touchUserPresence(user.id);
 
     const body = await request.json().catch(() => ({}));
@@ -305,6 +290,7 @@ export async function POST(request: Request) {
         agencyId: string | null;
         agentName: string | null;
         agentPhone: string | null;
+        moderationStatus: string | null;
         contactPreference: string | null;
         chatHoursAllDay: number | boolean | null;
         chatStartHour: number | null;
@@ -312,7 +298,7 @@ export async function POST(request: Request) {
       }>
     >`
       SELECT
-        id, title, district, userId, agencyId, agentName, agentPhone,
+        id, title, district, userId, agencyId, agentName, agentPhone, moderationStatus,
         contactPreference, chatHoursAllDay, chatStartHour, chatEndHour
       FROM Property
       WHERE id = ${propertyId}
@@ -320,8 +306,8 @@ export async function POST(request: Request) {
     `;
 
     const property = propRows[0];
-    if (!property) {
-      return NextResponse.json({ error: "آگهی مورد نظر یافت نشد." }, { status: 404 });
+    if (!property || (property.moderationStatus !== "approved" && user.role !== "admin")) {
+      return NextResponse.json({ error: "آگهی مورد نظر یافت نشد یا در حالت انتشار عمومی نیست." }, { status: 404 });
     }
 
     if (!isChatAllowedByPreference(property.contactPreference)) {
@@ -331,7 +317,13 @@ export async function POST(request: Request) {
       );
     }
 
-    const ownerId = await resolveOrCreatePropertyOwner(property);
+    const ownerId = await resolvePropertyOwner(property);
+    if (!ownerId) {
+      return NextResponse.json(
+        { error: "برای این آگهی هنوز حساب کاربری پاسخگو در سامانه ثبت نشده است." },
+        { status: 400 }
+      );
+    }
 
     if (ownerId === user.id) {
       return NextResponse.json(

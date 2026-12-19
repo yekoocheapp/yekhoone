@@ -48,7 +48,7 @@ export default function GuestCityOnboardingModal({
   const [manualCity, setManualCity] = useState("");
 
   // Tier 4 Passive Server IP/VPN Signal
-  const [detectingIp, setDetectingIp] = useState(false);
+  const [ipLookupDone, setIpLookupDone] = useState(false);
   const [ipSignal, setIpSignal] = useState<PassiveDetectResult | null>(null);
 
   // Tier 3 Active Browser GPS + Haversine/Nominatim Fusion
@@ -61,11 +61,12 @@ export default function GuestCityOnboardingModal({
     !hasExplicitLocation &&
     (!baseUser || currentRole === "guest");
 
+  const detectingIp = shouldShow && !ipLookupDone;
+
   // Run passive server IP + VPN detection once when modal opens
   useEffect(() => {
-    if (!shouldShow || ipSignal || detectingIp) return;
+    if (!shouldShow || ipLookupDone) return;
     let active = true;
-    setDetectingIp(true);
     fetch("/api/location/detect")
       .then((res) => res.json())
       .then((data) => {
@@ -82,12 +83,12 @@ export default function GuestCityOnboardingModal({
       })
       .catch(() => {})
       .finally(() => {
-        if (active) setDetectingIp(false);
+        if (active) setIpLookupDone(true);
       });
     return () => {
       active = false;
     };
-  }, [shouldShow, ipSignal, detectingIp]);
+  }, [shouldShow, ipLookupDone]);
 
   const searchResults = useMemo(() => {
     if (!searchQuery.trim()) return [];

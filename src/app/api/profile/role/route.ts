@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/auth";
+import { COOKIE_NAME, getCurrentUser, signToken } from "@/lib/auth";
 
 export async function GET() {
   try {
@@ -155,7 +155,14 @@ export async function PUT(request: Request) {
       });
     }
 
-    return NextResponse.json({
+    const freshToken = signToken({
+      userId: updatedUser.id,
+      contact: updatedUser.contact,
+      role,
+      fullName: updatedUser.fullName
+    });
+
+    const response = NextResponse.json({
       success: true,
       pendingApproval: false,
       message: `نقش شما با موفقیت به «${
@@ -163,6 +170,16 @@ export async function PUT(request: Request) {
       }» تغییر یافت.`,
       role
     });
+
+    response.cookies.set(COOKIE_NAME, freshToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      maxAge: 30 * 24 * 60 * 60,
+      path: "/"
+    });
+
+    return response;
   } catch (error: unknown) {
     console.error("PUT /api/profile/role error:", error);
     return NextResponse.json({ error: "خطا در تغییر نقش کاربری" }, { status: 500 });

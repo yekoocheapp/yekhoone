@@ -9,28 +9,36 @@ export async function GET() {
       return NextResponse.json({ error: "لطفاً ابتدا وارد حساب کاربری خود شوید." }, { status: 401 });
     }
 
-    let agentProfile = await prisma.agentProfile.findUnique({
+    if (user.role !== "agent" && user.role !== "admin") {
+      return NextResponse.json(
+        { error: "این میز کار تنها برای مشاوران رسمی املاک قابل دسترس است." },
+        { status: 403 }
+      );
+    }
+
+    // Read-only lookup without mutating database on GET (SEC-MED-03)
+    const existingAgentProfile = await prisma.agentProfile.findUnique({
       where: { userId: user.id }
     });
 
-    if (!agentProfile) {
-      agentProfile = await prisma.agentProfile.create({
-        data: {
-          userId: user.id,
-          licenseCode: null,
-          agencyName: user.agency?.name || null,
-          agencyId: user.agencyId || null,
-          specialtyDistrict: "کل تهران",
-          specialtyDistricts: JSON.stringify(["سعادت‌آباد", "شهرک غرب"]),
-          dealTypesSpecialty: JSON.stringify(["sale", "barter", "partnership"]),
-          bio: null,
-          officePhone: null,
-          rating: 5.0,
-          dealsCount: 0,
-          isVerifiedByAgency: Boolean(user.agencyId)
-        }
-      });
-    }
+    const agentProfile = existingAgentProfile ?? {
+      id: "",
+      userId: user.id,
+      licenseCode: null,
+      nationalCode: null,
+      agencyName: user.agency?.name || null,
+      agencyId: user.agencyId || null,
+      affiliationType: user.agencyId ? "agency" : "independent",
+      requestedAgencyId: null,
+      specialtyDistrict: "کل تهران",
+      specialtyDistricts: JSON.stringify([]),
+      dealTypesSpecialty: JSON.stringify(["sale", "barter", "partnership"]),
+      bio: null,
+      officePhone: null,
+      rating: 5.0,
+      dealsCount: 0,
+      isVerifiedByAgency: Boolean(user.agencyId)
+    };
 
     // Load authentic agency affiliation if user is affiliated with an agency
     let agency = null;
@@ -107,13 +115,16 @@ export async function GET() {
     // Privacy Protection: Do not leak unrelated buyers' private phone numbers.
     const buyerLeads: Array<Record<string, unknown>> = [];
 
-    // Authentic Neshasst sessions: strictly where the agent is host agent or assigned to property
+    // Authentic Neshasst sessions: strictly where the agent owns or is explicitly assigned to the property.
+    // NEVER match by free-text hostAgentName (prevents name-collision IDOR).
     const neshasstOrConditions: Array<Record<string, unknown>> = [
-      { hostAgentName: user.fullName },
       { property: { userId: user.id } }
     ];
     if (phone) {
       neshasstOrConditions.push({ property: { agentPhone: phone } });
+    }
+    if (user.contact && user.contact !== phone) {
+      neshasstOrConditions.push({ property: { agentPhone: user.contact } });
     }
 
     const neshasstSessions = await prisma.neshasstSession.findMany({

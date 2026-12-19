@@ -21,7 +21,7 @@ import type {
 } from "./types";
 
 export interface NormalizedBotUpdate {
-  platform: "telegram" | "bale" | "whatsapp";
+  platform: "telegram" | "bale" | "rubika";
   chatId: string;
   username?: string | null;
   displayName?: string | null;
@@ -46,7 +46,7 @@ export function generateLinkCode(): string {
 
 export async function createMessengerLinkToken(
   userId: string,
-  platform: "telegram" | "bale" | "whatsapp"
+  platform: "telegram" | "bale" | "rubika"
 ) {
   const code = generateLinkCode();
   const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes
@@ -76,7 +76,7 @@ export async function createMessengerLinkToken(
     code: token.code,
     expiresAt: token.expiresAt,
     deepLink,
-    manualCommand: platform === "whatsapp" ? `link_${token.code}` : `/start link_${token.code}`
+    manualCommand: `/start link_${token.code}`
   };
 }
 
@@ -129,7 +129,8 @@ async function handleLinkCode(
     }
   });
 
-  if (!token || token.usedAt || token.expiresAt < new Date()) {
+  const now = new Date();
+  if (!token || token.usedAt || token.expiresAt <= now) {
     const msg =
       "⛔ کد اتصال نامعتبر یا منقضی شده است.\nلطفاً از بخش «پروفایل ← ربات‌های پیام‌رسان» در سایت یه خونه، کد اتصال جدید دریافت کنید.";
     await replyText(update.platform, update.chatId, msg, {
@@ -139,12 +140,22 @@ async function handleLinkCode(
     return { handled: true, action: "link_invalid", replyText: msg };
   }
 
-  await prisma.$transaction([
-    prisma.messengerLinkToken.update({
-      where: { id: token.id },
-      data: { usedAt: new Date() }
-    }),
-    prisma.messengerConnection.upsert({
+  // Atomic compare-and-swap prevents concurrent redemption of the same link code (SEC-MED-02)
+  const linked = await prisma.$transaction(async (tx) => {
+    const claimed = await tx.messengerLinkToken.updateMany({
+      where: {
+        id: token.id,
+        usedAt: null,
+        expiresAt: { gt: now }
+      },
+      data: { usedAt: now }
+    });
+
+    if (claimed.count !== 1) {
+      return false;
+    }
+
+    await tx.messengerConnection.upsert({
       where: {
         platform_externalChatId: {
           platform: update.platform,
@@ -167,8 +178,19 @@ async function handleLinkCode(
         isVerified: true,
         isActive: true
       }
-    })
-  ]);
+    });
+    return true;
+  });
+
+  if (!linked) {
+    const msg =
+      "⛔ این کد اتصال قبلاً استفاده شده یا منقضی شده است.\nلطفاً کد اتصال جدید دریافت کنید.";
+    await replyText(update.platform, update.chatId, msg, {
+      parseMode: "plain",
+      transportOverride
+    });
+    return { handled: true, action: "link_invalid", replyText: msg };
+  }
 
   const siteUrl = getPublicSiteUrl();
   const isHtml = update.platform === "telegram";
@@ -418,7 +440,7 @@ export async function handleIncomingBotUpdate(
         title: parsed.title,
         filtersJson: JSON.stringify(parsed.filters),
         isAlertEnabled: true,
-        notifyChannels: JSON.stringify(["in_app", "telegram", "bale", "whatsapp"])
+        notifyChannels: JSON.stringify(["in_app", "telegram", "bale", "rubika"])
       }
     });
 

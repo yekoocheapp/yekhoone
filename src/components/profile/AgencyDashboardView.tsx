@@ -139,10 +139,11 @@ export default function AgencyDashboardView({
   onOpenSettings?: () => void;
 } = {}) {
   const [activeTab, setActiveTab] = useState<"listings" | "agents" | "neshasst" | "barter_jv" | "chat" | "analytics" | "favorites" | "legal_settings">(initialTab);
-
-  useEffect(() => {
+  const [prevInitialTab, setPrevInitialTab] = useState(initialTab);
+  if (initialTab !== prevInitialTab) {
+    setPrevInitialTab(initialTab);
     if (initialTab) setActiveTab(initialTab);
-  }, [initialTab]);
+  }
   const [, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -344,9 +345,21 @@ export default function AgencyDashboardView({
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        setAddExistingError(data.error || "خطا در افزودن مشاور");
+        setAddExistingError(data.error || "خطا در صدور دعوت‌نامه مشاور");
       } else {
-        showSuccess(data.message || "مشاور با موفقیت به دپارتمان اضافه شد.");
+        if (data.invitation?.token) {
+          setIssuedTokenModal({
+            phone: data.invitation.inviteePhone || existingAgentContact.trim(),
+            token: data.invitation.token,
+            agencyName: agency?.name || "دپارتمان املاک"
+          });
+          const invRes = await fetch("/api/agency/invitations");
+          if (invRes.ok) {
+            const invData = await invRes.json();
+            if (Array.isArray(invData.invitations)) setInvitationsList(invData.invitations);
+          }
+        }
+        showSuccess(data.message || "دعوت‌نامه رسمی برای مشاور صادر شد.");
         setIsAddingExistingAgent(false);
         setExistingAgentContact("");
         await reloadAgencySummary();

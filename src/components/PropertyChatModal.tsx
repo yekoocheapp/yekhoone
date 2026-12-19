@@ -140,20 +140,26 @@ export default function PropertyChatModal({
     } catch {}
   }, []);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    setErrorMsg(null);
-    setMessages([]);
-    setConversationId(null);
-    setOtherIsTyping(false);
-    setEditingMessage(null);
-    setConfirmDeleteMsg(null);
+  const openSessionKey = isOpen ? `open:${propertyId}:${isAuthenticated}` : "closed";
+  const [prevOpenSessionKey, setPrevOpenSessionKey] = useState(openSessionKey);
+  if (openSessionKey !== prevOpenSessionKey) {
+    setPrevOpenSessionKey(openSessionKey);
+    if (isOpen) {
+      setErrorMsg(null);
+      setMessages([]);
+      setConversationId(null);
+      setOtherIsTyping(false);
+      setEditingMessage(null);
+      setConfirmDeleteMsg(null);
+      setLoading(isAuthenticated);
+    }
+  }
 
-    if (!isAuthenticated) return;
+  useEffect(() => {
+    if (!isOpen || !isAuthenticated) return;
 
     let cancelled = false;
     async function initChat() {
-      setLoading(true);
       try {
         const res = await fetch("/api/chat/conversations", {
           method: "POST",

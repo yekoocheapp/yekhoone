@@ -251,7 +251,7 @@ export default function ChatComposerBar({
   const recordSecondsRef = useRef<number>(0);
 
   // Typing throttle refs
-  const lastTypingSentRef = useRef<number>(0);
+  const typingThrottleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stopTypingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Single unified file input (accepts ANY image or document format)
@@ -259,17 +259,24 @@ export default function ChatComposerBar({
   const emojiScrollRef = useRef<HTMLDivElement>(null);
   const categorySectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
-  // Load recent emojis from localStorage
+  // Load recent emojis asynchronously from localStorage to avoid synchronous setState in effect
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem("yekhoone_recent_emojis");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setRecentEmojis(parsed.slice(0, 18));
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      try {
+        const saved = localStorage.getItem("yekhoone_recent_emojis");
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setRecentEmojis(parsed.slice(0, 18));
+          }
         }
-      }
-    } catch {}
+      } catch {}
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const stopMediaTracks = () => {
@@ -287,6 +294,7 @@ export default function ChatComposerBar({
   useEffect(() => {
     return () => {
       stopMediaTracks();
+      if (typingThrottleTimerRef.current) clearTimeout(typingThrottleTimerRef.current);
       if (stopTypingTimerRef.current) clearTimeout(stopTypingTimerRef.current);
     };
   }, []);
@@ -298,19 +306,26 @@ export default function ChatComposerBar({
     if (stopTypingTimerRef.current) clearTimeout(stopTypingTimerRef.current);
 
     if (!val.trim()) {
-      lastTypingSentRef.current = 0;
+      if (typingThrottleTimerRef.current) {
+        clearTimeout(typingThrottleTimerRef.current);
+        typingThrottleTimerRef.current = null;
+      }
       onTypingChange(false);
       return;
     }
 
-    const now = Date.now();
-    if (now - lastTypingSentRef.current >= 1800) {
-      lastTypingSentRef.current = now;
+    if (!typingThrottleTimerRef.current) {
       onTypingChange(true);
+      typingThrottleTimerRef.current = setTimeout(() => {
+        typingThrottleTimerRef.current = null;
+      }, 1800);
     }
 
     stopTypingTimerRef.current = setTimeout(() => {
-      lastTypingSentRef.current = 0;
+      if (typingThrottleTimerRef.current) {
+        clearTimeout(typingThrottleTimerRef.current);
+        typingThrottleTimerRef.current = null;
+      }
       onTypingChange(false);
     }, 3000);
   };
@@ -363,7 +378,10 @@ export default function ChatComposerBar({
     if (!trimmed || sending || disabled) return;
 
     if (stopTypingTimerRef.current) clearTimeout(stopTypingTimerRef.current);
-    lastTypingSentRef.current = 0;
+    if (typingThrottleTimerRef.current) {
+      clearTimeout(typingThrottleTimerRef.current);
+      typingThrottleTimerRef.current = null;
+    }
     onTypingChange?.(false);
     setEmojiOpen(false);
     setAttachOpen(false);
@@ -900,7 +918,10 @@ export default function ChatComposerBar({
             disabled={disabled || uploading}
             onChange={(e) => handleTextChange(e.target.value)}
             onBlur={() => {
-              lastTypingSentRef.current = 0;
+              if (typingThrottleTimerRef.current) {
+                clearTimeout(typingThrottleTimerRef.current);
+                typingThrottleTimerRef.current = null;
+              }
               onTypingChange?.(false);
             }}
             placeholder={uploading ? "در حال ارسال فایل..." : placeholder}

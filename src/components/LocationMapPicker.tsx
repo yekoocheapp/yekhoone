@@ -117,10 +117,13 @@ export default function LocationMapPicker({
   const lngRef = useRef(lng);
   const radiusRef = useRef(radiusMeters);
   const visibilityRef = useRef(visibility);
-  latRef.current = lat;
-  lngRef.current = lng;
-  radiusRef.current = radiusMeters;
-  visibilityRef.current = visibility;
+
+  useEffect(() => {
+    latRef.current = lat;
+    lngRef.current = lng;
+    radiusRef.current = radiusMeters;
+    visibilityRef.current = visibility;
+  }, [lat, lng, radiusMeters, visibility]);
 
   const [locatingGps, setLocatingGps] = useState(false);
   const [gpsFeedback, setGpsFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -130,19 +133,35 @@ export default function LocationMapPicker({
     if (mode === "approximate") {
       // Small center handle only (the true geodesic radius is drawn by MapLibre GeoJSON layer!)
       el.className = readOnly ? "pointer-events-none" : "cursor-grab active:cursor-grabbing";
-      el.innerHTML = readOnly
-        ? `<div style="width:12px;height:12px;border-radius:9999px;background:#f59e0b;border:2px solid #020617;box-shadow:0 0 12px rgba(245,158,11,0.7);"></div>`
-        : `<div title="مرکز محدوده را بکشید" style="width:20px;height:20px;border-radius:9999px;background:#f59e0b;border:3px solid #020617;box-shadow:0 0 16px rgba(245,158,11,0.8);display:flex;align-items:center;justify-content:center;"><div style="width:6px;height:6px;border-radius:9999px;background:#020617;"></div></div>`;
+      const dot = document.createElement("div");
+      if (readOnly) {
+        dot.style.cssText =
+          "width:12px;height:12px;border-radius:9999px;background:#f59e0b;border:2px solid #020617;box-shadow:0 0 12px rgba(245,158,11,0.7);";
+      } else {
+        dot.title = "مرکز محدوده را بکشید";
+        dot.style.cssText =
+          "width:20px;height:20px;border-radius:9999px;background:#f59e0b;border:3px solid #020617;box-shadow:0 0 16px rgba(245,158,11,0.8);display:flex;align-items:center;justify-content:center;";
+        const inner = document.createElement("div");
+        inner.style.cssText = "width:6px;height:6px;border-radius:9999px;background:#020617;";
+        dot.appendChild(inner);
+      }
+      el.appendChild(dot);
     } else {
       el.className = readOnly ? "cursor-default" : "cursor-grab active:cursor-grabbing";
-      el.innerHTML = `
-        <div style="display:flex;flex-direction:column;align-items:center;">
-          <div style="width:34px;height:34px;border-radius:9999px;background:#f59e0b;border:3px solid #020617;box-shadow:0 8px 20px rgba(245,158,11,0.45);display:flex;align-items:center;justify-content:center;">
-            <div style="width:10px;height:10px;border-radius:9999px;background:#020617;"></div>
-          </div>
-          <div style="width:3px;height:10px;background:#f59e0b;margin-top:-2px;border-radius:2px;"></div>
-        </div>
-      `;
+      const col = document.createElement("div");
+      col.style.cssText = "display:flex;flex-direction:column;align-items:center;";
+      const head = document.createElement("div");
+      head.style.cssText =
+        "width:34px;height:34px;border-radius:9999px;background:#f59e0b;border:3px solid #020617;box-shadow:0 8px 20px rgba(245,158,11,0.45);display:flex;align-items:center;justify-content:center;";
+      const core = document.createElement("div");
+      core.style.cssText = "width:10px;height:10px;border-radius:9999px;background:#020617;";
+      head.appendChild(core);
+      const stem = document.createElement("div");
+      stem.style.cssText =
+        "width:3px;height:10px;background:#f59e0b;margin-top:-2px;border-radius:2px;";
+      col.appendChild(head);
+      col.appendChild(stem);
+      el.appendChild(col);
     }
     return el;
   };

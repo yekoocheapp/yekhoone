@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { checkRateLimit } from "@/lib/rate-limit";
 import {
   formatAllowedHoursLabel,
   isChatAllowedByPreference,
@@ -242,6 +243,14 @@ export async function POST(
       );
     }
 
+    const msgRate = checkRateLimit(`chat-msg:${user.id}`, 60, 60 * 1000);
+    if (!msgRate.success) {
+      return NextResponse.json(
+        { error: "سرعت ارسال پیام بیش از حد مجاز است. لطفاً چند لحظه صبر کنید." },
+        { status: 429, headers: { "Retry-After": String(Math.ceil(msgRate.resetMs / 1000)) } }
+      );
+    }
+
     await touchUserPresence(user.id);
 
     const { id } = await params;
@@ -250,12 +259,14 @@ export async function POST(
     const messageType = ALLOWED_MESSAGE_TYPES.has(rawType) ? rawType : "text";
     const rawText = typeof reqBody?.body === "string" ? reqBody.body.trim() : "";
 
+    // Only accept internal verified chat attachments (blocks arbitrary external tracking/phishing URLs)
+    const rawAttachmentUrl = typeof reqBody?.attachmentUrl === "string" ? reqBody.attachmentUrl.trim() : "";
     const attachmentUrl =
-      typeof reqBody?.attachmentUrl === "string" &&
-      (reqBody.attachmentUrl.startsWith("/uploads/chat/") ||
-        reqBody.attachmentUrl.startsWith("https://") ||
-        reqBody.attachmentUrl.startsWith("http://"))
-        ? reqBody.attachmentUrl
+      rawAttachmentUrl &&
+      !rawAttachmentUrl.includes("..") &&
+      (rawAttachmentUrl.startsWith("/api/chat/files/") ||
+        rawAttachmentUrl.startsWith("/uploads/chat/"))
+        ? rawAttachmentUrl
         : null;
     const attachmentName =
       typeof reqBody?.attachmentName === "string" ? reqBody.attachmentName.trim().slice(0, 200) : null;

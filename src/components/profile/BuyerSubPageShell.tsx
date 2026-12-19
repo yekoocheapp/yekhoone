@@ -17,20 +17,15 @@ interface BuyerSubPageShellProps {
 
 export default function BuyerSubPageShell({ tab, title, subtitle }: BuyerSubPageShellProps) {
   const router = useRouter();
-  const { baseUser, currentRole } = useUser();
-  const [mounted, setMounted] = useState(false);
+  const { baseUser, currentRole, locationReady } = useUser();
 
   useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  useEffect(() => {
-    if (mounted && (!baseUser || currentRole === "guest")) {
+    if (locationReady && (!baseUser || currentRole === "guest")) {
       router.replace("/auth?mode=signin");
     }
-  }, [mounted, baseUser, currentRole, router]);
+  }, [locationReady, baseUser, currentRole, router]);
 
-  if (!mounted || !baseUser || currentRole === "guest") {
+  if (!locationReady || !baseUser || currentRole === "guest") {
     return (
       <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-6 text-slate-400" dir="rtl">
         <RefreshCw className="w-8 h-8 text-amber-400 animate-spin mb-3" />

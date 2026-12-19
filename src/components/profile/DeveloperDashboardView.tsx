@@ -116,12 +116,15 @@ export default function DeveloperDashboardView({
   const [newProjYear, setNewProjYear] = useState("۱۴۰۶");
   const [newProjStyle, setNewProjStyle] = useState("مدرن / برج‌باغ");
 
-  useEffect(() => {
+  const [prevInitialTab, setPrevInitialTab] = useState(initialTab);
+  const undoSeqRef = React.useRef(0);
+  if (initialTab !== prevInitialTab) {
+    setPrevInitialTab(initialTab);
     if (initialTab) setActiveTab(initialTab);
-  }, [initialTab]);
+  }
 
-  const loadDeveloperData = useCallback(async () => {
-    setLoading(true);
+  const loadDeveloperData = useCallback(async (showSpinner = true) => {
+    if (showSpinner) setLoading(true);
     try {
       const res = await fetch("/api/profile/developer");
       if (!res.ok) return;
@@ -155,7 +158,10 @@ export default function DeveloperDashboardView({
   }, []);
 
   useEffect(() => {
-    loadDeveloperData();
+    const timer = setTimeout(() => {
+      void loadDeveloperData(false);
+    }, 0);
+    return () => clearTimeout(timer);
   }, [loadDeveloperData]);
 
   const persistProfile = async (overridePortfolio?: PortfolioProject[]) => {
@@ -229,8 +235,9 @@ export default function DeveloperDashboardView({
     const nextList = portfolioProjects.filter((p) => p.id !== id);
     setPortfolioProjects(nextList);
 
+    undoSeqRef.current += 1;
     setPendingUndoDelete({
-      id: `dev-proj-${id}-${Date.now()}`,
+      id: `dev-proj-${id}-${undoSeqRef.current}`,
       label: `حذف پروژه «${target.title}»`,
       sublabel: "تا ۵ ثانیه فرصت بازگشت دارید...",
       durationMs: 5000,

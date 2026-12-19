@@ -19,7 +19,7 @@ import {
   Unlink
 } from "lucide-react";
 
-type MessengerPlatform = "telegram" | "bale" | "whatsapp" | "eitaa";
+type MessengerPlatform = "telegram" | "bale" | "rubika" | "eitaa";
 
 interface PlatformStatus {
   platform: MessengerPlatform;
@@ -92,12 +92,12 @@ const PLATFORM_META: Record<
     badge: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
     modeLabel: "دوطرفه • داخلی"
   },
-  whatsapp: {
-    name: "واتساپ هوشمند",
-    subtitle: "دریافت آگهی‌های جدید روی شماره واتساپ (پشتیبانی از Cloud و Self-Hosted)",
-    accent: "from-green-500/20 to-emerald-700/10 border-green-500/30",
-    badge: "bg-green-500/15 text-green-300 border-green-500/30",
-    modeLabel: "دوطرفه • شماره موبایل"
+  rubika: {
+    name: "ربات روبیکا",
+    subtitle: "بدون نیاز به فیلترشکن — ارسال فوری کارت آگهی و دستورهای هوشمند در روبیکا",
+    accent: "from-violet-500/20 to-fuchsia-600/10 border-violet-500/30",
+    badge: "bg-violet-500/15 text-violet-300 border-violet-500/30",
+    modeLabel: "دوطرفه • داخلی"
   },
   eitaa: {
     name: "کانال ایتا",
@@ -112,7 +112,7 @@ const CHANNEL_LABELS: Record<string, string> = {
   in_app: "سایت",
   telegram: "تلگرام",
   bale: "بله",
-  whatsapp: "واتساپ",
+  rubika: "روبیکا",
   eitaa: "ایتا"
 };
 
@@ -124,8 +124,7 @@ export default function MessengerAlertsPanel() {
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
-  // Direct bind inputs
-  const [whatsappInput, setWhatsappInput] = useState("");
+  // Direct bind input (Eitaa channel/group)
   const [eitaaInput, setEitaaInput] = useState("");
 
   // Quick natural-language alert creator
@@ -138,8 +137,8 @@ export default function MessengerAlertsPanel() {
   const [copiedCode, setCopiedCode] = useState(false);
   const [cardPreview, setCardPreview] = useState<CardPreviewState | null>(null);
 
-  const fetchData = useCallback(async () => {
-    setLoading(true);
+  const fetchData = useCallback(async (showSpinner = true) => {
+    if (showSpinner) setLoading(true);
     try {
       const res = await fetch("/api/messenger/connections", { cache: "no-store" });
       if (!res.ok) return;
@@ -157,8 +156,23 @@ export default function MessengerAlertsPanel() {
   }, []);
 
   useEffect(() => {
-    void fetchData();
-  }, [fetchData]);
+    let active = true;
+    fetch("/api/messenger/connections", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data?.success) return;
+        setPlatforms(data.platforms || []);
+        setConnections(data.connections || []);
+        setSavedSearches(data.savedSearches || []);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const showMsg = (type: "ok" | "err", text: string) => {
     setFeedback({ type, text });
@@ -167,7 +181,7 @@ export default function MessengerAlertsPanel() {
     }, 6000);
   };
 
-  const handleGenerateMagicLink = async (platform: "telegram" | "bale" | "whatsapp") => {
+  const handleGenerateMagicLink = async (platform: "telegram" | "bale" | "rubika") => {
     setBusyKey(`link_${platform}`);
     try {
       const res = await fetch("/api/messenger/connections", {
@@ -192,27 +206,22 @@ export default function MessengerAlertsPanel() {
     }
   };
 
-  const handleDirectConnect = async (platform: "whatsapp" | "eitaa") => {
-    const value = platform === "whatsapp" ? whatsappInput.trim() : eitaaInput.trim();
+  const handleDirectConnect = async () => {
+    const value = eitaaInput.trim();
     if (!value) {
-      showMsg(
-        "err",
-        platform === "whatsapp"
-          ? "شماره واتساپ را وارد کنید (مثال: 09123456789)"
-          : "شناسه کانال یا گروه ایتا را وارد کنید (مثال: @yekhoone_channel)"
-      );
+      showMsg("err", "شناسه کانال یا گروه ایتا را وارد کنید (مثال: @yekhoone_channel)");
       return;
     }
 
-    setBusyKey(`direct_${platform}`);
+    setBusyKey("direct_eitaa");
     try {
       const res = await fetch("/api/messenger/connections", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "connect_direct",
-          platform,
-          ...(platform === "whatsapp" ? { phone: value } : { channelId: value })
+          platform: "eitaa",
+          channelId: value
         })
       });
       const data = await res.json();
@@ -220,8 +229,7 @@ export default function MessengerAlertsPanel() {
         showMsg("err", data.error || "خطا در ثبت اتصال");
         return;
       }
-      if (platform === "whatsapp") setWhatsappInput("");
-      else setEitaaInput("");
+      setEitaaInput("");
       showMsg("ok", data.message || "با موفقیت متصل شد.");
       await fetchData();
     } finally {
@@ -313,7 +321,7 @@ export default function MessengerAlertsPanel() {
             propertyType: quickPropertyType
           },
           isAlertEnabled: true,
-          notifyChannels: ["in_app", "telegram", "bale", "whatsapp", "eitaa"]
+          notifyChannels: ["in_app", "telegram", "bale", "rubika", "eitaa"]
         })
       });
       const data = await res.json();
@@ -416,7 +424,7 @@ export default function MessengerAlertsPanel() {
                 ربات‌های پیام‌رسان و گوش‌به‌زنگ آنی آگهی‌ها
               </h2>
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                تلگرام • بله • واتساپ • ایتا
+                تلگرام • بله • روبیکا • ایتا
               </span>
             </div>
             <p className="text-xs text-slate-400 leading-relaxed max-w-2xl">
@@ -451,7 +459,7 @@ export default function MessengerAlertsPanel() {
 
       {/* 4 Platform Connection Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {(["telegram", "bale", "whatsapp", "eitaa"] as MessengerPlatform[]).map((platform) => {
+        {(["telegram", "bale", "rubika", "eitaa"] as MessengerPlatform[]).map((platform) => {
           const meta = PLATFORM_META[platform];
           const status = platforms.find((p) => p.platform === platform);
           const conn = getConnectionFor(platform);
@@ -514,28 +522,7 @@ export default function MessengerAlertsPanel() {
                   </div>
                 )}
 
-                {/* Direct input for WhatsApp / Eitaa */}
-                {!conn && platform === "whatsapp" && (
-                  <div className="flex items-center gap-2 pt-1">
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={whatsappInput}
-                      onChange={(e) => setWhatsappInput(e.target.value)}
-                      placeholder="09123456789"
-                      className="flex-1 px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-700/80 text-xs text-white focus:outline-none focus:border-green-400"
-                    />
-                    <button
-                      type="button"
-                      disabled={busyKey === "direct_whatsapp"}
-                      onClick={() => void handleDirectConnect("whatsapp")}
-                      className="px-3.5 py-2 rounded-xl bg-green-600 hover:bg-green-500 text-white text-xs font-bold transition-all cursor-pointer shrink-0"
-                    >
-                      ثبت شماره
-                    </button>
-                  </div>
-                )}
-
+                {/* Direct input for Eitaa channel/group */}
                 {!conn && platform === "eitaa" && (
                   <div className="flex items-center gap-2 pt-1">
                     <input
@@ -549,7 +536,7 @@ export default function MessengerAlertsPanel() {
                     <button
                       type="button"
                       disabled={busyKey === "direct_eitaa"}
-                      onClick={() => void handleDirectConnect("eitaa")}
+                      onClick={() => void handleDirectConnect()}
                       className="px-3.5 py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold transition-all cursor-pointer shrink-0"
                     >
                       اتصال کانال
@@ -560,7 +547,7 @@ export default function MessengerAlertsPanel() {
 
               {/* Action Row */}
               <div className="flex flex-wrap items-center gap-2 pt-1">
-                {(platform === "telegram" || platform === "bale") && (
+                {(platform === "telegram" || platform === "bale" || platform === "rubika") && (
                   <button
                     type="button"
                     disabled={busyKey === `link_${platform}`}
@@ -769,7 +756,7 @@ export default function MessengerAlertsPanel() {
 
                 {/* Channel Pills + Delete */}
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {(["in_app", "telegram", "bale", "whatsapp", "eitaa"] as const).map((ch) => {
+                  {(["in_app", "telegram", "bale", "rubika", "eitaa"] as const).map((ch) => {
                     const active = item.notifyChannels.includes(ch);
                     return (
                       <button

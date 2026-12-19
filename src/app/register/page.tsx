@@ -4,13 +4,14 @@ import React, { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import AuthPageContent from "@/components/AuthPageContent";
 import { UserRole } from "@/data/users";
+import { sanitizeNextUrl } from "@/lib/urlSafety";
 
 function RegisterPageWrapper() {
   const searchParams = useSearchParams();
-  const next = searchParams.get("next") || "/";
+  const next = sanitizeNextUrl(searchParams.get("next"));
   const notice = searchParams.get("notice") || undefined;
   const roleParam = searchParams.get("role") as UserRole | null;
-  const initialRole = (roleParam && ["buyer", "seller", "agent", "agency"].includes(roleParam)) ? roleParam : undefined;
+  const initialRole = (roleParam && ["buyer", "seller", "developer", "agent", "agency"].includes(roleParam)) ? roleParam : undefined;
 
   return <AuthPageContent defaultMode="signup" nextUrl={next} notice={notice} initialRole={initialRole} />;
 }

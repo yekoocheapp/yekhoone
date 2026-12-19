@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { requireAdmin, recordAuditLog } from "@/lib/admin";
+import { requireAdminPermission, recordAuditLog } from "@/lib/admin";
 
 export async function PUT(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const auth = await requireAdmin();
+    const auth = await requireAdminPermission("moderation:reports");
     if (auth.error || !auth.user) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }

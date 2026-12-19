@@ -17,15 +17,41 @@ import {
   isValidIranProvinceCity,
   normalizeIranMobile
 } from "@/data/iranLocations";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { verifyAndConsumeCaptcha } from "@/lib/captcha";
+import { isCmsFeatureEnabled } from "@/lib/cms/siteConfigService";
 
 export async function POST(request: Request) {
   try {
+    const classicAuthEnabled = await isCmsFeatureEnabled("enableClassicAuth");
+    if (!classicAuthEnabled) {
+      return NextResponse.json(
+        { error: "ثبت‌نام کلاسیک با کلمه عبور موقتاً غیرفعال است. لطفاً از ورود پیامکی (OTP) استفاده فرمایید." },
+        { status: 503 }
+      );
+    }
+
+    // Strict IP sliding-window rate limit: max 8 classic signups per 15 minutes per IP
+    const clientIp = getClientIp(request);
+    const ipRateCheck = checkRateLimit(`signup-ip:${clientIp}`, 8, 15 * 60 * 1000);
+    if (!ipRateCheck.success) {
+      return NextResponse.json(
+        { error: "تعداد درخواست‌های ثبت‌نام بیش از سقف مجاز است. لطفاً ۱۵ دقیقه دیگر تلاش فرمایید." },
+        {
+          status: 429,
+          headers: { "Retry-After": Math.ceil(ipRateCheck.resetMs / 1000).toString() }
+        }
+      );
+    }
+
     const body = await request.json();
     const {
       firstName,
       lastName,
       contact,
       password,
+      captchaToken,
+      captchaAnswer,
       role = "buyer",
       province: rawProvince,
       city: rawCity,
@@ -64,9 +90,19 @@ export async function POST(request: Request) {
       );
     }
 
-    if (password.length < 6) {
+    // Mandatory server-signed one-time HMAC CAPTCHA verification
+    const captchaCheck = verifyAndConsumeCaptcha(captchaToken, captchaAnswer);
+    if (!captchaCheck.valid) {
       return NextResponse.json(
-        { error: "کلمه عبور باید حداقل ۶ کاراکتر باشد." },
+        { error: captchaCheck.error || "کد امنیتی ضد ربات معتبر نیست." },
+        { status: 400 }
+      );
+    }
+
+    const rawPassword = typeof password === "string" ? password : "";
+    if (rawPassword.length < 6 || rawPassword.length > 72) {
+      return NextResponse.json(
+        { error: "کلمه عبور باید بین ۶ تا ۷۲ کاراکتر باشد." },
         { status: 400 }
       );
     }
@@ -135,6 +171,18 @@ export async function POST(request: Request) {
 
     const normalizedContact = normalizeIranMobile(String(contact));
     const isEmail = false;
+
+    // Per-phone sliding-window rate limit: max 3 registration attempts per hour per phone number
+    const phoneRateCheck = checkRateLimit(`signup-phone:${normalizedContact}`, 3, 60 * 60 * 1000);
+    if (!phoneRateCheck.success) {
+      return NextResponse.json(
+        { error: "تعداد تلاش‌های ثبت‌نام برای این شماره موبایل بیش از سقف مجاز است. لطفاً ساعتی دیگر تلاش کنید." },
+        {
+          status: 429,
+          headers: { "Retry-After": Math.ceil(phoneRateCheck.resetMs / 1000).toString() }
+        }
+      );
+    }
 
     const existing = await prisma.user.findUnique({
       where: { contact: normalizedContact }
@@ -241,8 +289,16 @@ export async function POST(request: Request) {
         const devPhone = developerOfficePhone ? String(developerOfficePhone).trim() : null;
         const devAddr = developerOfficeAddress ? String(developerOfficeAddress).trim() : null;
 
-        if ("developerProfile" in tx && typeof (tx as any).developerProfile?.create === "function") {
-          await (tx as any).developerProfile.create({
+        const devProfileDelegate = (
+          tx as unknown as {
+            developerProfile?: {
+              create: (args: { data: Record<string, unknown> }) => Promise<unknown>;
+            };
+          }
+        ).developerProfile;
+
+        if (devProfileDelegate && typeof devProfileDelegate.create === "function") {
+          await devProfileDelegate.create({
             data: {
               userId: createdUser.id,
               companyName: devCompany,

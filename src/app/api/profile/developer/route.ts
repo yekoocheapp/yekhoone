@@ -2,6 +2,23 @@ import { NextResponse } from "next/server";
 import crypto from "crypto";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { sanitizeSafeMediaOrWebUrl } from "@/lib/urlSafety";
+
+function sanitizeDeveloperWebsite(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const candidate =
+    !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) && !trimmed.startsWith("/")
+      ? `https://${trimmed}`
+      : trimmed;
+  // Require strict http(s):// URL (no relative paths, no javascript:/data:)
+  const safe = sanitizeSafeMediaOrWebUrl(candidate);
+  if (!safe || (!safe.startsWith("https://") && !safe.startsWith("http://"))) {
+    return null;
+  }
+  return safe;
+}
 
 interface RawDeveloperProfile {
   id: string;
@@ -25,8 +42,16 @@ interface RawDeveloperProfile {
 }
 
 async function fetchDeveloperProfile(userId: string): Promise<RawDeveloperProfile | null> {
-  if ("developerProfile" in prisma && typeof (prisma as any).developerProfile?.findUnique === "function") {
-    return (prisma as any).developerProfile.findUnique({ where: { userId } });
+  const devDelegate = (
+    prisma as unknown as {
+      developerProfile?: {
+        findUnique: (args: { where: { userId: string } }) => Promise<RawDeveloperProfile | null>;
+      };
+    }
+  ).developerProfile;
+
+  if (devDelegate && typeof devDelegate.findUnique === "function") {
+    return devDelegate.findUnique({ where: { userId } });
   }
   const rows = await prisma.$queryRaw<RawDeveloperProfile[]>`
     SELECT * FROM DeveloperProfile WHERE userId = ${userId} LIMIT 1
@@ -41,6 +66,13 @@ export async function GET() {
       return NextResponse.json(
         { error: "لطفاً ابتدا وارد حساب کاربری خود شوید." },
         { status: 401 }
+      );
+    }
+
+    if (user.role !== "developer" && user.role !== "admin") {
+      return NextResponse.json(
+        { error: "این پنل تنها برای سازندگان و انبوه‌سازان قابل دسترس است." },
+        { status: 403 }
       );
     }
 
@@ -144,6 +176,13 @@ export async function PUT(request: Request) {
       );
     }
 
+    if (user.role !== "developer" && user.role !== "admin") {
+      return NextResponse.json(
+        { error: "تنها حساب‌های سازنده و انبوه‌ساز مجاز به ویرایش این پروفایل هستند." },
+        { status: 403 }
+      );
+    }
+
     const body = await request.json().catch(() => ({}));
     const companyName =
       typeof body?.companyName === "string" && body.companyName.trim().length >= 2
@@ -180,15 +219,29 @@ export async function PUT(request: Request) {
     const officeAddress =
       body?.officeAddress !== undefined ? String(body.officeAddress).trim() || null : null;
     const website =
-      body?.website !== undefined ? String(body.website).trim() || null : null;
+      body?.website !== undefined ? sanitizeDeveloperWebsite(body.website) : null;
+    if (body?.website !== undefined && typeof body.website === "string" && body.website.trim() && !website) {
+      return NextResponse.json(
+        { error: "آدرس وب‌سایت شرکت معتبر نیست (فقط پروتکل https:// یا http:// مجاز است)." },
+        { status: 400 }
+      );
+    }
     const completedUnitsCount = Math.max(0, Math.round(Number(body?.completedUnitsCount) || 0));
     const yearsExperience = Math.max(0, Math.round(Number(body?.yearsExperience) || 0));
     const aboutCompany =
       body?.aboutCompany !== undefined ? String(body.aboutCompany).trim() || null : null;
 
     let updated: unknown;
-    if ("developerProfile" in prisma && typeof (prisma as any).developerProfile?.upsert === "function") {
-      updated = await (prisma as any).developerProfile.upsert({
+    const devUpsertDelegate = (
+      prisma as unknown as {
+        developerProfile?: {
+          upsert: (args: Record<string, unknown>) => Promise<unknown>;
+        };
+      }
+    ).developerProfile;
+
+    if (devUpsertDelegate && typeof devUpsertDelegate.upsert === "function") {
+      updated = await devUpsertDelegate.upsert({
         where: { userId: user.id },
         create: {
           userId: user.id,

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useSyncExternalStore } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -39,32 +39,35 @@ import AgencyDashboardView from "@/components/profile/AgencyDashboardView";
 import AdminDashboardView from "@/components/profile/AdminDashboardView";
 import NotificationBell from "@/components/NotificationBell";
 
+type SwitchableRole = "buyer" | "seller" | "developer" | "agent" | "agency";
+
+function toSwitchableRole(role: string): SwitchableRole {
+  if (role === "buyer" || role === "seller" || role === "developer" || role === "agent" || role === "agency") {
+    return role;
+  }
+  return "buyer";
+}
+
+const noopSubscribe = () => () => {};
+function getClientRequestedTab(): string | null {
+  if (typeof window === "undefined") return null;
+  return new URLSearchParams(window.location.search).get("tab");
+}
+
 export default function ProfilePage() {
   const router = useRouter();
-  const { currentRole, setCurrentRole, baseUser, activeProvince, activeCity, buyerProfile, logout } = useUser();
+  const { currentRole, setCurrentRole, baseUser, activeProvince, activeCity, locationReady, buyerProfile, logout } = useUser();
   const [cityModalOpen, setCityModalOpen] = useState(false);
-  const [requestedTab, setRequestedTab] = useState<string | null>(null);
+  const requestedTab = useSyncExternalStore<string | null>(noopSubscribe, getClientRequestedTab, () => null);
   const [roleSwitching, setRoleSwitching] = useState(false);
-  const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
-    setHydrated(true);
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      const t = params.get("tab");
-      if (t) setRequestedTab(t);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (hydrated && (!baseUser || currentRole === "guest")) {
+    if (locationReady && (!baseUser || currentRole === "guest")) {
       router.replace("/");
     }
-  }, [hydrated, baseUser, currentRole, router]);
+  }, [locationReady, baseUser, currentRole, router]);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
-  const [selectedNewRole, setSelectedNewRole] = useState<"buyer" | "seller" | "developer" | "agent" | "agency">(
-    currentRole === "admin" ? "buyer" : (currentRole as any)
-  );
+  const [selectedNewRole, setSelectedNewRole] = useState<SwitchableRole>(toSwitchableRole(currentRole));
   const [upgradeNationalCode, setUpgradeNationalCode] = useState("");
   const [upgradeLicenseCode, setUpgradeLicenseCode] = useState("");
   const [upgradeAgencyName, setUpgradeAgencyName] = useState("");
@@ -120,7 +123,12 @@ export default function ProfilePage() {
     setIsDeleting(true);
     try {
       const res = await fetch("/api/auth/delete-account", {
-        method: "DELETE"
+        method: "DELETE",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Confirm-Delete": "true"
+        },
+        body: JSON.stringify({ confirmDelete: "DELETE_MY_ACCOUNT" })
       });
       if (res.ok) {
         if (typeof window !== "undefined") {
@@ -224,7 +232,7 @@ export default function ProfilePage() {
             <a
               href="#messenger-bots-panel"
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-sky-500/40 text-xs font-semibold text-slate-300 hover:text-sky-300 transition-all shadow-sm"
-              title="اتصال ربات تلگرام، بله، واتساپ و ایتا"
+              title="اتصال ربات تلگرام، بله، روبیکا و ایتا"
             >
               <Radio className="w-3.5 h-3.5 text-sky-400" />
               <span className="hidden md:inline">ربات‌های پیام‌رسان</span>
@@ -246,7 +254,7 @@ export default function ProfilePage() {
               <button
                 type="button"
                 onClick={() => {
-                  setSelectedNewRole(currentRole === "admin" ? "buyer" : (currentRole as any));
+                  setSelectedNewRole(toSwitchableRole(currentRole));
                   setRoleErrorMsg(null);
                   setRoleSuccessMsg(null);
                   setConfirmDelete(false);
@@ -355,7 +363,7 @@ export default function ProfilePage() {
           <AgentDashboardView
             initialTab={requestedTab === "chat" ? "chat" : undefined}
             onOpenSettings={() => {
-              setSelectedNewRole(currentRole as any);
+              setSelectedNewRole(toSwitchableRole(currentRole));
               setRoleErrorMsg(null);
               setRoleSuccessMsg(null);
               setConfirmDelete(false);
@@ -366,7 +374,7 @@ export default function ProfilePage() {
           <SellerDashboardView
             initialTab={requestedTab === "chat" ? "chat" : undefined}
             onOpenSettings={() => {
-              setSelectedNewRole(currentRole as any);
+              setSelectedNewRole(toSwitchableRole(currentRole));
               setRoleErrorMsg(null);
               setRoleSuccessMsg(null);
               setConfirmDelete(false);
@@ -377,7 +385,7 @@ export default function ProfilePage() {
           <DeveloperDashboardView
             initialTab={requestedTab === "chat" ? "chat" : undefined}
             onOpenSettings={() => {
-              setSelectedNewRole(currentRole as any);
+              setSelectedNewRole(toSwitchableRole(currentRole));
               setRoleErrorMsg(null);
               setRoleSuccessMsg(null);
               setConfirmDelete(false);
@@ -388,7 +396,7 @@ export default function ProfilePage() {
           <AgencyDashboardView
             initialTab={requestedTab === "chat" ? "chat" : undefined}
             onOpenSettings={() => {
-              setSelectedNewRole(currentRole as any);
+              setSelectedNewRole(toSwitchableRole(currentRole));
               setRoleErrorMsg(null);
               setRoleSuccessMsg(null);
               setConfirmDelete(false);

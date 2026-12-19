@@ -2,6 +2,8 @@ import { ImageResponse } from "next/og";
 import fs from "fs/promises";
 import path from "path";
 import prisma from "@/lib/prisma";
+import { safeResolveInside } from "@/lib/fileSecurity";
+import { isAllowedRemoteOgImageUrl } from "@/lib/urlSafety";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -81,11 +83,15 @@ function formatPriceShort(raw?: string | null): string {
   return toFaDigits(cleaned);
 }
 
+const MAX_OG_LOCAL_IMAGE_BYTES = 8 * 1024 * 1024; // 8MB
+
 async function readLocalImageDataUri(relativePublicPath: string): Promise<string | null> {
   try {
     const normalized = relativePublicPath.replace(/^\/+/, "");
-    if (normalized.includes("..")) return null;
-    const fullPath = path.join(process.cwd(), "public", normalized);
+    if (!normalized || normalized.includes("\\") || normalized.includes("\0")) return null;
+    const publicDir = path.join(process.cwd(), "public");
+    const fullPath = safeResolveInside(publicDir, normalized);
+    if (!fullPath) return null;
     const ext = path.extname(fullPath).toLowerCase();
     const mimeMap: Record<string, string> = {
       ".jpg": "image/jpeg",
@@ -95,6 +101,8 @@ async function readLocalImageDataUri(relativePublicPath: string): Promise<string
     };
     const mime = mimeMap[ext];
     if (!mime) return null;
+    const stat = await fs.stat(fullPath);
+    if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_OG_LOCAL_IMAGE_BYTES) return null;
     const buf = await fs.readFile(fullPath);
     return `data:${mime};base64,${buf.toString("base64")}`;
   } catch {
@@ -159,11 +167,12 @@ export async function GET(
           images: true,
           agentRole: true,
           agencyName: true,
-          tags: true
+          tags: true,
+          moderationStatus: true
         }
       });
 
-      if (property) {
+      if (property && property.moderationStatus === "approved") {
         title = property.title;
         district = property.district || "تهران";
         metersText = `${toFaDigits(property.meters)} متر`;
@@ -217,8 +226,8 @@ export async function GET(
                     coverDataUri = uri;
                     break;
                   }
-                } else if (typeof img === "string" && /^https?:\/\//i.test(img)) {
-                  coverDataUri = img;
+                } else if (typeof img === "string" && isAllowedRemoteOgImageUrl(img)) {
+                  coverDataUri = img.trim();
                   break;
                 }
               }

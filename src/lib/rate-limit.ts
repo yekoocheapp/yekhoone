@@ -7,6 +7,7 @@ interface RateLimitRecord {
   timestamps: number[];
 }
 
+const MAX_STORE_KEYS = 25_000;
 const rateLimitStore = new Map<string, RateLimitRecord>();
 
 // Clean up stale records periodically (every 5 minutes)
@@ -52,6 +53,13 @@ export function checkRateLimit(
 
   let record = rateLimitStore.get(key);
   if (!record) {
+    // Bound store size against IP-spray memory exhaustion
+    if (rateLimitStore.size >= MAX_STORE_KEYS) {
+      const oldestKey = rateLimitStore.keys().next().value;
+      if (oldestKey !== undefined) {
+        rateLimitStore.delete(oldestKey);
+      }
+    }
     record = { timestamps: [] };
     rateLimitStore.set(key, record);
   }
@@ -81,18 +89,52 @@ export function checkRateLimit(
   };
 }
 
+function sanitizeIpToken(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim().replace(/^\[|\]$/g, "");
+  if (!trimmed || trimmed.length > 45) return null;
+  // Allow IPv4, IPv6, and IPv4-mapped IPv6 characters only
+  if (!/^[0-9a-fA-F:.]+$/.test(trimmed)) return null;
+  return trimmed;
+}
+
 /**
- * Helper to extract client IP from Next.js request headers.
+ * Helper to extract client IP from Next.js request headers safely.
+ * Mitigates X-Forwarded-For spoofing by trusting proxy headers only when configured
+ * (default: 1 trusted reverse-proxy hop taking the right-most appended hop).
  */
 export function getClientIp(request: Request): string {
   const headers = request.headers;
+  const trustProxy = (process.env.TRUST_PROXY || "").toLowerCase();
+
+  if (trustProxy === "false" || trustProxy === "0") {
+    return "127.0.0.1";
+  }
+
+  // Cloudflare single-source header (when explicitly behind CF or trusted proxy)
+  if (trustProxy === "cloudflare") {
+    const cfIp = sanitizeIpToken(headers.get("cf-connecting-ip"));
+    if (cfIp) return cfIp;
+  }
+
+  const realIp = sanitizeIpToken(headers.get("x-real-ip"));
+  if (realIp) return realIp;
+
   const forwardedFor = headers.get("x-forwarded-for");
   if (forwardedFor) {
-    const ips = forwardedFor.split(",").map((ip) => ip.trim());
-    if (ips[0]) return ips[0];
+    const ips = forwardedFor
+      .split(",")
+      .map((ip) => sanitizeIpToken(ip))
+      .filter((ip): ip is string => Boolean(ip));
+
+    if (ips.length > 0) {
+      // Behind N trusted reverse proxies, the real client IP sits at length - N
+      const parsedHops = Number.parseInt(process.env.TRUST_PROXY_HOPS || "1", 10);
+      const trustedHops = Number.isFinite(parsedHops) && parsedHops >= 1 ? parsedHops : 1;
+      const targetIndex = Math.max(0, ips.length - trustedHops);
+      return ips[targetIndex];
+    }
   }
-  const realIp = headers.get("x-real-ip");
-  if (realIp) return realIp.trim();
 
   return "127.0.0.1";
 }

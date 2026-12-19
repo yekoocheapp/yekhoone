@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import crypto from "crypto";
 import prisma from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/auth";
+import { requireAdminPermission } from "@/lib/admin";
 
 export async function GET() {
   try {
-    const admin = await getCurrentUser();
-    if (!admin || admin.role !== "admin") {
-      return NextResponse.json({ error: "دسترسی غیرمجاز" }, { status: 403 });
+    const auth = await requireAdminPermission("moderation:role_requests");
+    if (auth.error) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
 
     const requests = await prisma.roleUpgradeRequest.findMany({
@@ -35,10 +35,11 @@ export async function GET() {
 
 export async function PATCH(request: Request) {
   try {
-    const admin = await getCurrentUser();
-    if (!admin || admin.role !== "admin") {
-      return NextResponse.json({ error: "دسترسی غیرمجاز" }, { status: 403 });
+    const auth = await requireAdminPermission("moderation:role_requests");
+    if (auth.error || !auth.user) {
+      return NextResponse.json({ error: auth.error || "دسترسی غیرمجاز" }, { status: auth.status });
     }
+    const admin = auth.user;
 
     const body = await request.json();
     const { id, action, adminComment } = body;
@@ -49,21 +50,37 @@ export async function PATCH(request: Request) {
 
     const existing = await prisma.roleUpgradeRequest.findUnique({
       where: { id },
-      include: { user: { include: { agentProfile: true } } }
+      include: { user: { include: { agentProfile: true, agency: true } } }
     });
 
     if (!existing) {
       return NextResponse.json({ error: "درخواست موردنظر یافت نشد." }, { status: 404 });
     }
 
+    if (existing.status !== "pending") {
+      return NextResponse.json(
+        { error: "این درخواست قبلاً بررسی شده و دیگر در وضعیت انتظار نیست." },
+        { status: 409 }
+      );
+    }
+
     if (action === "reject") {
-      const updated = await prisma.roleUpgradeRequest.update({
-        where: { id },
+      const claim = await prisma.roleUpgradeRequest.updateMany({
+        where: { id, status: "pending" },
         data: {
           status: "rejected",
           adminComment: typeof adminComment === "string" ? adminComment.trim() || null : null
         }
       });
+
+      if (claim.count !== 1) {
+        return NextResponse.json(
+          { error: "این درخواست قبلاً توسط مدیر دیگری بررسی شده است." },
+          { status: 409 }
+        );
+      }
+
+      const updated = await prisma.roleUpgradeRequest.findUnique({ where: { id } });
 
       return NextResponse.json({
         success: true,
@@ -72,19 +89,47 @@ export async function PATCH(request: Request) {
       });
     }
 
-    // Approve & promote user
+    // Approve & promote user atomically
     const result = await prisma.$transaction(async (tx) => {
-      const updatedReq = await tx.roleUpgradeRequest.update({
-        where: { id },
+      const claim = await tx.roleUpgradeRequest.updateMany({
+        where: { id, status: "pending" },
         data: {
           status: "approved",
           adminComment: typeof adminComment === "string" ? adminComment.trim() || null : null
         }
       });
 
+      if (claim.count !== 1) {
+        throw new Error("ALREADY_PROCESSED");
+      }
+
+      const updatedReq = await tx.roleUpgradeRequest.findUnique({ where: { id } });
+
+      let linkedAgencyId = existing.user.agencyId || null;
+
+      if (existing.requestedRole === "agency" && !linkedAgencyId) {
+        const createdAgency = await tx.agency.create({
+          data: {
+            name: existing.agencyName?.trim() || `دپارتمان املاک ${existing.user.fullName}`,
+            legalEntityName: existing.agencyName?.trim() || null,
+            managerName: existing.user.fullName,
+            ownerNationalCode: existing.nationalCode || null,
+            licenseNumber: existing.licenseCode || null,
+            phone: existing.user.phone || existing.user.contact,
+            province: existing.user.province || "تهران",
+            city: existing.user.city || "تهران",
+            isVerified: true
+          }
+        });
+        linkedAgencyId = createdAgency.id;
+      }
+
       await tx.user.update({
         where: { id: existing.userId },
-        data: { role: existing.requestedRole }
+        data: {
+          role: existing.requestedRole,
+          ...(linkedAgencyId ? { agencyId: linkedAgencyId } : {})
+        }
       });
 
       if (existing.requestedRole === "agent") {
@@ -113,8 +158,16 @@ export async function PATCH(request: Request) {
       } else if (existing.requestedRole === "developer") {
         const devCompany = existing.agencyName || existing.user.fullName;
         const devLic = existing.licenseCode || null;
-        if ("developerProfile" in tx && typeof (tx as any).developerProfile?.upsert === "function") {
-          await (tx as any).developerProfile.upsert({
+        const devDelegate = (
+          tx as unknown as {
+            developerProfile?: {
+              upsert: (args: Record<string, unknown>) => Promise<unknown>;
+            };
+          }
+        ).developerProfile;
+
+        if (devDelegate && typeof devDelegate.upsert === "function") {
+          await devDelegate.upsert({
             where: { userId: existing.userId },
             create: {
               userId: existing.userId,
@@ -168,7 +221,8 @@ export async function PATCH(request: Request) {
           details: JSON.stringify({
             from: existing.currentRole,
             to: existing.requestedRole,
-            requestId: existing.id
+            requestId: existing.id,
+            ...(linkedAgencyId ? { agencyId: linkedAgencyId } : {})
           })
         }
       });
@@ -182,6 +236,12 @@ export async function PATCH(request: Request) {
       request: result
     });
   } catch (error: unknown) {
+    if (error instanceof Error && error.message === "ALREADY_PROCESSED") {
+      return NextResponse.json(
+        { error: "این درخواست قبلاً بررسی شده است." },
+        { status: 409 }
+      );
+    }
     console.error("PATCH /api/admin/role-requests error:", error);
     return NextResponse.json({ error: "خطا در بررسی درخواست ارتقای رسته" }, { status: 500 });
   }

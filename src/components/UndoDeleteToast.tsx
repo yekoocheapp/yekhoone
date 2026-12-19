@@ -21,16 +21,24 @@ export function UndoDeleteToast({
 }) {
   const durationMs = item?.durationMs ?? 5000;
   const [remainingMs, setRemainingMs] = useState(durationMs);
+  const [prevItemId, setPrevItemId] = useState<string | null>(item?.id ?? null);
   const committedRef = useRef(false);
   const itemRef = useRef<PendingUndoItem | null>(item);
-  itemRef.current = item;
+
+  if ((item?.id ?? null) !== prevItemId) {
+    setPrevItemId(item?.id ?? null);
+    setRemainingMs(durationMs);
+  }
+
+  useEffect(() => {
+    itemRef.current = item;
+  }, [item]);
 
   useEffect(() => {
     if (!item) return;
     committedRef.current = false;
     const total = item.durationMs ?? 5000;
     const startedAt = Date.now();
-    setRemainingMs(total);
 
     const interval = setInterval(() => {
       const left = Math.max(0, total - (Date.now() - startedAt));

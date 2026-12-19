@@ -1,13 +1,26 @@
-import { getCurrentUser } from "./auth";
+import { getCurrentUser, getSession } from "./auth";
 import prisma from "./prisma";
+import {
+  type AdminPermission,
+  type AdminRole,
+  getPermissionsForAdminRole,
+  hasAdminPermission,
+  hasAnyAdminPermission,
+  resolveAdminRole,
+} from "./cms/permissions";
 
 export interface AdminAuthResult {
   error: string | null;
   status: number;
+  requiresTotpSetup?: boolean;
   user: {
     id: string;
     fullName: string;
     role: string;
+    adminRole: AdminRole;
+    totpEnabled: boolean;
+    mfaVerified: boolean;
+    permissions: AdminPermission[];
     contact: string;
     email?: string | null;
     phone?: string | null;
@@ -15,24 +28,62 @@ export interface AdminAuthResult {
   } | null;
 }
 
+export interface RequireAdminOptions {
+  /**
+   * Only set to `true` for the TOTP 2FA initial enrollment routes (`/api/admin/security/totp/*`)
+   * so a freshly created admin can complete mandatory 2FA setup on their first login.
+   */
+  allowUnenrolledTotp?: boolean;
+}
+
 /**
- * Enforces administrator authorization server-side directly against the authenticated user record in the database.
+ * Enforces administrator authorization + mandatory TOTP 2FA verification server-side
+ * directly against the authenticated user record in the database.
  */
-export async function requireAdmin(): Promise<AdminAuthResult> {
-  const user = await getCurrentUser();
-  if (!user) {
+export async function requireAdmin(options?: RequireAdminOptions): Promise<AdminAuthResult> {
+  const [session, user] = await Promise.all([getSession(), getCurrentUser()]);
+  if (!session || !user) {
     return {
       error: "لطفاً ابتدا وارد حساب کاربری خود شوید.",
       status: 401,
-      user: null
+      user: null,
     };
   }
 
-  if (user.role !== "admin") {
+  const adminRole = resolveAdminRole(
+    user.role,
+    (user as { adminRole?: string | null }).adminRole
+  );
+
+  if (!adminRole) {
     return {
-      error: "دسترسی غیرمجاز. تنها مدیران ارشد سامانه یک‌خونه مجاز به انجام این عملیات هستند.",
+      error: "دسترسی غیرمجاز. تنها اعضای تیم مدیریت سامانه یه خونه مجاز به انجام این عملیات هستند.",
       status: 403,
-      user: null
+      user: null,
+    };
+  }
+
+  const totpEnabled = Boolean((user as { totpEnabled?: boolean }).totpEnabled);
+  const mfaVerified = Boolean(session.mfaVerified);
+
+  // If 2FA is enabled on this admin account, the active session MUST carry mfaVerified === true
+  if (totpEnabled && !mfaVerified) {
+    return {
+      error:
+        "تأیید احراز هویت دومرحله‌ای (Google Authenticator) برای این نشست الزامی است. لطفاً مجدداً وارد شوید.",
+      status: 403,
+      user: null,
+    };
+  }
+
+  // If 2FA is NOT yet enrolled on this admin account, block all admin APIs except enrollment endpoints
+  if (!totpEnabled && !options?.allowUnenrolledTotp) {
+    return {
+      error:
+        "برای دسترسی به عملیات مدیریتی، ابتدا باید احراز هویت دومرحله‌ای (Google Authenticator) را در صفحه /admin فعال کنید.",
+      status: 403,
+      requiresTotpSetup: true,
+      user: null,
     };
   }
 
@@ -43,12 +94,44 @@ export async function requireAdmin(): Promise<AdminAuthResult> {
       id: user.id,
       fullName: user.fullName,
       role: user.role,
+      adminRole,
+      totpEnabled,
+      mfaVerified,
+      permissions: getPermissionsForAdminRole(adminRole),
       contact: user.contact,
       email: user.email,
       phone: user.phone,
-      agencyId: user.agencyId
-    }
+      agencyId: user.agencyId,
+    },
   };
+}
+
+/**
+ * Enforces a specific fine-grained administrative permission (RBAC) + mandatory 2FA.
+ */
+export async function requireAdminPermission(
+  permission: AdminPermission | readonly AdminPermission[],
+  options?: RequireAdminOptions
+): Promise<AdminAuthResult> {
+  const base = await requireAdmin(options);
+  if (base.error || !base.user) {
+    return base;
+  }
+
+  const allowed = Array.isArray(permission)
+    ? hasAnyAdminPermission(base.user.adminRole, permission)
+    : hasAdminPermission(base.user.adminRole, permission as AdminPermission);
+
+  if (!allowed) {
+    return {
+      error:
+        "سطح دسترسی نقش مدیریتی شما برای انجام این عملیات کافی نیست. برای تغییر سطح دسترسی با مدیر ارشد کل هماهنگ کنید.",
+      status: 403,
+      user: null,
+    };
+  }
+
+  return base;
 }
 
 /**
@@ -64,11 +147,14 @@ function sanitizeAuditPayload(obj: unknown): unknown {
     "token",
     "tokenhash",
     "secret",
+    "totpsecret",
+    "totpsecretenc",
+    "backupcodes",
     "cookie",
     "yekhoone_session",
     "jwt",
     "credentials",
-    "authorization"
+    "authorization",
   ]);
 
   const sanitized: Record<string, unknown> = {};
@@ -111,8 +197,8 @@ export async function recordAuditLog(params: RecordAuditLogParams) {
         targetType: params.targetType,
         targetId: params.targetId,
         details: sanitizedDetails ? JSON.stringify(sanitizedDetails) : null,
-        ipAddress: params.ipAddress || null
-      }
+        ipAddress: params.ipAddress || null,
+      },
     });
   } catch (error) {
     console.error("Failed to write administrative audit log:", error);

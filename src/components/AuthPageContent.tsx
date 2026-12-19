@@ -5,10 +5,11 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useUser } from "@/context/UserContext";
-import SmartCaptcha from "./SmartCaptcha";
+import SmartCaptcha, { type CaptchaPayload } from "./SmartCaptcha";
 import ProvinceCitySelect from "./ProvinceCitySelect";
 import { UserRole } from "@/data/users";
 import { isValidIranMobile, normalizeIranMobile } from "@/data/iranLocations";
+import { sanitizeNextUrl } from "@/lib/urlSafety";
 import {
   User,
   Phone,
@@ -81,19 +82,18 @@ export default function AuthPageContent({
   initialRole
 }: AuthPageContentProps) {
   const router = useRouter();
-  const { signUpClassic, signInClassic, activeProvince, activeCity, hasExplicitLocation } = useUser();
+  const { signUpClassic, signInClassic, verifyAdminTwoFactor, activeProvince, activeCity, hasExplicitLocation } = useUser();
   const [mode, setMode] = useState<"signup" | "signin">(defaultMode);
+  const [twoFactorToken, setTwoFactorToken] = useState<string | null>(null);
+  const [twoFactorCode, setTwoFactorCode] = useState("");
 
   // Form Fields (auto pre-filled from guest's previously selected city for seamless handoff)
-  const [province, setProvince] = useState(hasExplicitLocation ? activeProvince : "");
-  const [city, setCity] = useState(hasExplicitLocation ? activeCity : "");
-
-  useEffect(() => {
-    if (hasExplicitLocation && !province && !city && activeProvince && activeCity) {
-      setProvince(activeProvince);
-      setCity(activeCity);
-    }
-  }, [hasExplicitLocation, activeProvince, activeCity, province, city]);
+  const [provinceOverride, setProvinceOverride] = useState<string | null>(null);
+  const [cityOverride, setCityOverride] = useState<string | null>(null);
+  const province = provinceOverride ?? (hasExplicitLocation ? activeProvince : "");
+  const city = cityOverride ?? (hasExplicitLocation ? activeCity : "");
+  const setProvince = (v: string) => setProvinceOverride(v);
+  const setCity = (v: string) => setCityOverride(v);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [contact, setContact] = useState("");
@@ -140,10 +140,13 @@ export default function AuthPageContent({
 
   // Captcha State
   const [isCaptchaValid, setIsCaptchaValid] = useState(false);
+  const [captchaPayload, setCaptchaPayload] = useState<CaptchaPayload | undefined>(undefined);
   const [captchaError, setCaptchaError] = useState(false);
+  const [captchaRefreshKey, setCaptchaRefreshKey] = useState(0);
 
-  const handleCaptchaVerify = useCallback((valid: boolean) => {
+  const handleCaptchaVerify = useCallback((valid: boolean, payload?: CaptchaPayload) => {
     setIsCaptchaValid(valid);
+    setCaptchaPayload(valid ? payload : undefined);
     if (valid) setCaptchaError(false);
   }, []);
 
@@ -154,9 +157,45 @@ export default function AuthPageContent({
 
   const switchMode = (newMode: "signup" | "signin") => {
     setMode(newMode);
+    setTwoFactorToken(null);
+    setTwoFactorCode("");
     setErrorMsg(null);
     setConfirmPassword("");
     setSuccessMsg(null);
+    setIsCaptchaValid(false);
+    setCaptchaPayload(undefined);
+    setCaptchaError(false);
+  };
+
+  const handleTwoFactorSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!twoFactorToken) return;
+    setErrorMsg(null);
+    if (!twoFactorCode.trim()) {
+      setErrorMsg("لطفاً کد ۶ رقمی Google Authenticator یا کد بازیابی را وارد کنید.");
+      return;
+    }
+    setLoading(true);
+    const res = await verifyAdminTwoFactor({
+      twoFactorToken,
+      code: twoFactorCode.trim(),
+    });
+    if (!res.success) {
+      setErrorMsg(res.error || "کد دومرحله‌ای معتبر نیست.");
+      setLoading(false);
+      return;
+    }
+    setSuccessMsg(
+      res.usedBackupCode
+        ? `تأیید با کد بازیابی انجام شد (${res.remainingBackupCodes ?? 0} کد باقی‌مانده). در حال ورود به پنل مدیریت...`
+        : `تأیید دومرحله‌ای انجام شد. خوش آمدید ${res.userName || "مدیر گرامی"}!`
+    );
+    const safeNext = sanitizeNextUrl(nextUrl);
+    const destination = safeNext === "/" || safeNext === "/admin" ? "/profile" : safeNext;
+    setTimeout(() => {
+      router.push(destination);
+      router.refresh();
+    }, 600);
   };
 
   const activeRoleData = useMemo(() => {
@@ -168,7 +207,7 @@ export default function AuthPageContent({
     setErrorMsg(null);
     setCaptchaError(false);
 
-    if (!isCaptchaValid) {
+    if (!isCaptchaValid || !captchaPayload) {
       setCaptchaError(true);
       setErrorMsg("لطفاً کد امنیتی ضد ربات را وارد فرمایید.");
       return;
@@ -256,30 +295,59 @@ export default function AuthPageContent({
         role: selectedRole,
         province,
         city,
-        extraFields
+        extraFields,
+        captchaToken: captchaPayload.token,
+        captchaAnswer: captchaPayload.answer
       });
 
       if (!res.success) {
         setErrorMsg(res.error || "ثبت‌نام ناموفق بود. لطفاً مجدداً تلاش فرمایید.");
+        setCaptchaError(true);
+        setCaptchaRefreshKey((k) => k + 1);
         setLoading(false);
         return;
       }
 
       setSuccessMsg(`حساب کاربری «${activeRoleData.label}» با موفقیت ایجاد شد! در حال انتقال...`);
     } else {
-      const res = await signInClassic({ contact: contact.trim(), password });
+      const res = await signInClassic({
+        contact: contact.trim(),
+        password,
+        captchaToken: captchaPayload.token,
+        captchaAnswer: captchaPayload.answer
+      });
 
       if (!res.success) {
         setErrorMsg(res.error || "ورود ناموفق بود. لطفاً اطلاعات حساب را بررسی فرمایید.");
+        setCaptchaError(true);
+        setCaptchaRefreshKey((k) => k + 1);
+        setLoading(false);
+        return;
+      }
+
+      if (res.requiresTwoFactor && res.twoFactorToken) {
+        setTwoFactorToken(res.twoFactorToken);
+        setTwoFactorCode("");
         setLoading(false);
         return;
       }
 
       setSuccessMsg(`خوش آمدید، ${res.userName || "کاربر گرامی"}! در حال انتقال...`);
+      const safeNextAdmin = sanitizeNextUrl(nextUrl);
+      const targetAfterSignin =
+        safeNextAdmin === "/admin"
+          ? "/profile"
+          : safeNextAdmin;
+      setTimeout(() => {
+        router.push(targetAfterSignin);
+        router.refresh();
+      }, 700);
+      return;
     }
 
+    const safeNext = sanitizeNextUrl(nextUrl);
     setTimeout(() => {
-      router.push(nextUrl);
+      router.push(safeNext);
       router.refresh();
     }, 700);
   };
@@ -388,6 +456,64 @@ export default function AuthPageContent({
           )}
 
           {/* Form Content */}
+          {twoFactorToken ? (
+            <form onSubmit={handleTwoFactorSubmit} className="space-y-4 py-2">
+              <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/35 text-xs text-amber-200 space-y-1.5">
+                <div className="flex items-center gap-2 font-black text-amber-300">
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  <span>احراز هویت دومرحله‌ای مدیر (Google Authenticator)</span>
+                </div>
+                <p className="text-amber-100/85 leading-relaxed">
+                  رمز عبور تأیید شد. لطفاً کد ۶ رقمی نمایش‌داده‌شده در اپلیکیشن Authenticator (یا یکی از کدهای بازیابی ۸ کاراکتری) را وارد نمایید.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs sm:text-sm font-black text-slate-200 mb-1.5">
+                  کد ۶ رقمی Authenticator یا کد بازیابی:
+                </label>
+                <input
+                  type="text"
+                  autoComplete="one-time-code"
+                  dir="ltr"
+                  autoFocus
+                  required
+                  placeholder="123456 یا XXXX-XXXX"
+                  value={twoFactorCode}
+                  onChange={(e) => setTwoFactorCode(e.target.value)}
+                  className="w-full bg-slate-950/80 border border-slate-700 rounded-2xl px-4 py-3.5 text-center text-lg font-mono font-black tracking-[0.25em] text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading || !twoFactorCode.trim()}
+                className="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-l from-amber-500 via-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-sm shadow-xl shadow-amber-500/25 transition-all flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+              >
+                {loading ? (
+                  <span className="w-5 h-5 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" />
+                ) : (
+                  <>
+                    <span>تأیید و ورود امن به پنل مدیریت</span>
+                    <ArrowLeft className="w-5 h-5" />
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setTwoFactorToken(null);
+                  setTwoFactorCode("");
+                  setErrorMsg(null);
+                  setCaptchaRefreshKey((k) => k + 1);
+                }}
+                className="w-full py-2 text-xs text-slate-400 hover:text-white transition-colors cursor-pointer"
+              >
+                بازگشت به فرم ورود
+              </button>
+            </form>
+          ) : (
           <form onSubmit={handleSubmit}>
             {mode === "signup" ? (
               /* SIGNUP: STEP 1 LOCATION FIRST + 2-COLUMN BALANCED WIDESCREEN GRID */
@@ -783,7 +909,7 @@ export default function AuthPageContent({
                     <label className="block text-xs sm:text-sm font-black text-slate-200">
                       ۶. اعتبارسنجی ضد ربات:
                     </label>
-                    <SmartCaptcha onVerify={handleCaptchaVerify} hasError={captchaError} hideLabel={true} />
+                    <SmartCaptcha onVerify={handleCaptchaVerify} hasError={captchaError} hideLabel={true} refreshTrigger={captchaRefreshKey} />
                   </div>
 
                   {/* Action Button */}
@@ -809,16 +935,16 @@ export default function AuthPageContent({
               <div className="space-y-4 py-1">
                 <div>
                   <label className="block text-xs sm:text-sm font-black text-slate-200 mb-1.5">
-                    شماره تلفن همراه:
+                    شماره تلفن همراه (یا ایمیل اختصاصی مدیریت):
                   </label>
                   <div className="relative">
                     <Phone className="w-4 h-4 text-slate-500 absolute right-3 top-3" />
                     <input
-                      type="tel"
-                      inputMode="numeric"
+                      type="text"
+                      inputMode="email"
                       required
                       dir="ltr"
-                      placeholder="۰۹۱۲۳۴۵۶۷۸۹"
+                      placeholder="۰۹۱۲۳۴۵۶۷۸۹ یا admin@yekhoone.ir"
                       value={contact}
                       onChange={(e) => setContact(e.target.value)}
                       className="w-full bg-slate-950/70 border border-slate-800 rounded-2xl pr-10 pl-3 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-500 text-left font-sans font-semibold"
@@ -858,7 +984,7 @@ export default function AuthPageContent({
                   <label className="block text-xs sm:text-sm font-black text-slate-200">
                     کد امنیتی ضد ربات:
                   </label>
-                  <SmartCaptcha onVerify={handleCaptchaVerify} hasError={captchaError} hideLabel={true} />
+                  <SmartCaptcha onVerify={handleCaptchaVerify} hasError={captchaError} hideLabel={true} refreshTrigger={captchaRefreshKey} />
                 </div>
 
                 <button
@@ -878,6 +1004,7 @@ export default function AuthPageContent({
               </div>
             )}
           </form>
+          )}
 
           {/* Quick Switch Prompt */}
           <div className="text-center pt-2 border-t border-slate-800/60">

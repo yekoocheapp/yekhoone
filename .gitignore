@@ -42,8 +42,10 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# runtime chat uploads
+# runtime chat uploads & internal dev builds
 /public/uploads/chat/
+/storage/chat-uploads/
+/storage/dev-builds/
 
 # local compiled mobile binaries (distribute via GitHub Releases / server storage)
 /public/downloads/*.apk

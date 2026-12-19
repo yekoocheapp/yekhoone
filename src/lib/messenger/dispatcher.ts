@@ -2,7 +2,7 @@ import prisma from "@/lib/prisma";
 import { resolveEitaaBroadcastChannels } from "./adapters/eitaa";
 import { formatPropertyPostCard } from "./formatter";
 import { doesPropertyMatchSearch, parseSavedSearchFilters } from "./matcher";
-import { getMessengerAdapter } from "./registry";
+import { getMessengerAdapter, isSupportedMessengerPlatform } from "./registry";
 import type {
   AlertChannel,
   MessengerPlatform,
@@ -31,7 +31,7 @@ export interface DispatchAlertsSummary {
 }
 
 function parseNotifyChannels(raw?: string | null): Set<AlertChannel> {
-  if (!raw) return new Set<AlertChannel>(["in_app", "telegram", "bale", "whatsapp"]);
+  if (!raw) return new Set<AlertChannel>(["in_app", "telegram", "bale", "rubika"]);
   try {
     const arr = JSON.parse(raw);
     if (Array.isArray(arr)) {
@@ -40,7 +40,7 @@ function parseNotifyChannels(raw?: string | null): Set<AlertChannel> {
   } catch {
     // fallback to default
   }
-  return new Set<AlertChannel>(["in_app", "telegram", "bale", "whatsapp"]);
+  return new Set<AlertChannel>(["in_app", "telegram", "bale", "rubika"]);
 }
 
 async function sendCardWithAdapter(
@@ -64,7 +64,7 @@ async function sendCardWithAdapter(
 
 /**
  * Matches a newly published property against all active SavedSearches across YeKhoone,
- * sends in-app notifications + rich property cards to linked Telegram/Bale/WhatsApp/Eitaa
+ * sends in-app notifications + rich property cards to linked Telegram/Bale/Rubika/Eitaa
  * accounts with strict deduplication via AlertDeliveryLog, and optionally publishes to
  * official broadcast channels.
  */
@@ -109,6 +109,13 @@ export async function dispatchPropertyAlerts(
 
   // Deduplicate per-user+platform if a user has multiple overlapping saved searches
   const notifiedUserPlatforms = new Set<string>();
+  const pendingMessengerDeliveries: Array<{
+    searchId: string;
+    searchTitle: string;
+    userId: string;
+    platform: MessengerPlatform;
+    externalChatId: string;
+  }> = [];
 
   for (const search of activeSearches) {
     const filters = parseSavedSearchFilters(search.filtersJson);
@@ -159,9 +166,10 @@ export async function dispatchPropertyAlerts(
       }
     }
 
-    // 1b. Connected Messengers (Telegram, Bale, WhatsApp, user/agency Eitaa channel)
+    // 1b. Queue connected messenger deliveries for bounded concurrent dispatch (BUG-10)
     for (const conn of search.user.messengerConnections) {
-      const platform = conn.platform as MessengerPlatform;
+      if (!isSupportedMessengerPlatform(conn.platform)) continue;
+      const platform = conn.platform;
       if (!enabledChannels.has(platform)) continue;
 
       const dedupeKey = `${search.userId}:${platform}:${conn.externalChatId}`;
@@ -178,41 +186,62 @@ export async function dispatchPropertyAlerts(
       });
       if (existingLog) continue;
 
-      const sendResult = await sendCardWithAdapter(
-        platform,
-        conn.externalChatId,
-        property,
-        {
-          matchedSearchTitle: search.title,
-          savedSearchId: search.id
-        },
-        options.transportOverride
-      );
-
-      const status = sendResult.ok
-        ? "sent"
-        : sendResult.skipped
-          ? "skipped"
-          : "failed";
-
-      await prisma.alertDeliveryLog.create({
-        data: {
-          savedSearchId: search.id,
-          userId: search.userId,
-          propertyId: property.id,
-          platform,
-          recipientId: conn.externalChatId,
-          status,
-          externalMessageId: sendResult.externalMessageId || null,
-          errorMessage: sendResult.error || sendResult.reason || null
-        }
-      });
-
       notifiedUserPlatforms.add(dedupeKey);
-      if (status === "sent") summary.messengerSent += 1;
-      else if (status === "skipped") summary.messengerSkipped += 1;
-      else summary.messengerFailed += 1;
+      pendingMessengerDeliveries.push({
+        searchId: search.id,
+        searchTitle: search.title,
+        userId: search.userId,
+        platform,
+        externalChatId: conn.externalChatId
+      });
     }
+  }
+
+  // Execute outbound messenger dispatches in bounded parallel batches (max 5 concurrent)
+  const DISPATCH_CONCURRENCY = 5;
+  for (let i = 0; i < pendingMessengerDeliveries.length; i += DISPATCH_CONCURRENCY) {
+    const batch = pendingMessengerDeliveries.slice(i, i + DISPATCH_CONCURRENCY);
+    await Promise.all(
+      batch.map(async (job) => {
+        const sendResult = await sendCardWithAdapter(
+          job.platform,
+          job.externalChatId,
+          property,
+          {
+            matchedSearchTitle: job.searchTitle,
+            savedSearchId: job.searchId
+          },
+          options.transportOverride
+        );
+
+        const status = sendResult.ok
+          ? "sent"
+          : sendResult.skipped
+            ? "skipped"
+            : "failed";
+
+        try {
+          await prisma.alertDeliveryLog.create({
+            data: {
+              savedSearchId: job.searchId,
+              userId: job.userId,
+              propertyId: property.id,
+              platform: job.platform,
+              recipientId: job.externalChatId,
+              status,
+              externalMessageId: sendResult.externalMessageId || null,
+              errorMessage: sendResult.error || sendResult.reason || null
+            }
+          });
+        } catch {
+          // Ignore duplicate delivery log race
+        }
+
+        if (status === "sent") summary.messengerSent += 1;
+        else if (status === "skipped") summary.messengerSkipped += 1;
+        else summary.messengerFailed += 1;
+      })
+    );
   }
 
   // 2. Official Broadcast Channels (Telegram Channel, Bale Channel, Eitaa Province/Default Channels)
@@ -224,6 +253,9 @@ export async function dispatchPropertyAlerts(
 
     const baleChannel = process.env.BALE_CHANNEL_ID?.trim();
     if (baleChannel) channelTargets.push({ platform: "bale", chatId: baleChannel });
+
+    const rubikaChannel = process.env.RUBIKA_CHANNEL_ID?.trim();
+    if (rubikaChannel) channelTargets.push({ platform: "rubika", chatId: rubikaChannel });
 
     for (const eitaaChat of resolveEitaaBroadcastChannels(property.province, property.city)) {
       channelTargets.push({ platform: "eitaa", chatId: eitaaChat });

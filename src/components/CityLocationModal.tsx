@@ -38,7 +38,9 @@ export default function CityLocationModal({
   const [gpsLoading, setGpsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  useEffect(() => {
+  const [prevOpen, setPrevOpen] = useState(isOpen);
+  if (isOpen !== prevOpen) {
+    setPrevOpen(isOpen);
     if (isOpen) {
       setDraftProvince(activeProvince);
       setDraftCity(activeCity);
@@ -46,7 +48,7 @@ export default function CityLocationModal({
       setStep("select");
       setErrorMsg(null);
     }
-  }, [isOpen, activeProvince, activeCity]);
+  }
 
   const searchResults = useMemo(() => {
     if (!searchQuery.trim()) return [];

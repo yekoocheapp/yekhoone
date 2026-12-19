@@ -7,10 +7,11 @@ import {
   formatPropertyPostCard,
   handleIncomingBotUpdate,
   parseNaturalPersianAlertQuery,
+  parseRubikaWebhookUpdate,
   type FormattedPropertyMessage,
   type MessengerPlatform
 } from "../src/lib/messenger";
-import { normalizeWhatsAppPhone } from "../src/lib/messenger/adapters/whatsapp";
+import { rubikaAdapter } from "../src/lib/messenger/adapters/rubika";
 
 async function main() {
   console.log("🧪 Starting YeKhoone Omni-Channel Messenger & Alert Engine Tests...\n");
@@ -28,11 +29,53 @@ async function main() {
   assert.equal(parsed.filters.maxPrice, 15_000_000_000);
   console.log("✅ 1. Natural Persian query parser passed:", parsed.filters);
 
-  // 2. Test WhatsApp Phone Normalization
-  assert.equal(normalizeWhatsAppPhone("09123456789"), "989123456789");
-  assert.equal(normalizeWhatsAppPhone("۰۹۱۲۳۴۵۶۷۸۹"), "989123456789");
-  assert.equal(normalizeWhatsAppPhone("+98 912 345 6789"), "989123456789");
-  console.log("✅ 2. WhatsApp E.164 normalization passed");
+  // 2. Test Rubika Adapter & Webhook Update Parser (plain text, start_id, button_id)
+  const rubikaStatus = rubikaAdapter.getStatus();
+  assert.equal(rubikaStatus.platform, "rubika");
+  assert.equal(rubikaStatus.driver, "rubika-bot-api-v3");
+  assert.equal(rubikaStatus.supportsTwoWay, true);
+
+  const prevRubikaUser = process.env.RUBIKA_BOT_USERNAME;
+  process.env.RUBIKA_BOT_USERNAME = "@YeKhooneRubikaBot";
+  try {
+    assert.equal(
+      rubikaAdapter.buildDeepLink("YKTEST1234"),
+      "https://rubika.ir/YeKhooneRubikaBot?start=link_YKTEST1234"
+    );
+  } finally {
+    if (prevRubikaUser === undefined) delete process.env.RUBIKA_BOT_USERNAME;
+    else process.env.RUBIKA_BOT_USERNAME = prevRubikaUser;
+  }
+
+  const parsedText = parseRubikaWebhookUpdate({
+    update: {
+      type: "NewMessage",
+      chat_id: "rub_chat_1",
+      new_message: { text: "/alerts", sender_id: "u_1" }
+    }
+  });
+  assert.equal(parsedText?.platform, "rubika");
+  assert.equal(parsedText?.chatId, "rub_chat_1");
+  assert.equal(parsedText?.text, "/alerts");
+
+  const parsedStart = parseRubikaWebhookUpdate({
+    type: "NewMessage",
+    chat_id: "rub_chat_2",
+    new_message: { text: "", sender_id: "u_2", aux_data: { start_id: "link_YKABCD1234" } }
+  });
+  assert.equal(parsedStart?.platform, "rubika");
+  assert.equal(parsedStart?.text, "/start link_YKABCD1234");
+
+  const parsedCallback = parseRubikaWebhookUpdate({
+    inline_message: {
+      chat_id: "rub_chat_3",
+      sender_id: "u_3",
+      aux_data: { button_id: "pause_alert:srch_123" }
+    }
+  });
+  assert.equal(parsedCallback?.platform, "rubika");
+  assert.equal(parsedCallback?.callbackData, "pause_alert:srch_123");
+  console.log("✅ 2. Rubika adapter status, deep link, and v3 update parser passed");
 
   // 3. Test Fuzzy Matching (Positive + Negative + پارس/فارس equivalence)
   const matchingProp = {
@@ -187,18 +230,19 @@ async function main() {
     );
     assert.equal(baleLinkRes.action, "linked");
 
-    // 4c. Directly connect WhatsApp for the same user
-    await prisma.messengerConnection.create({
-      data: {
-        userId: testUser.id,
-        platform: "whatsapp",
-        externalChatId: `98912${String(testStamp).slice(-7)}`,
-        displayLabel: "+98912...",
-        isActive: true,
-        isVerified: true
-      }
-    });
-    console.log("✅ 4. Telegram, Bale & WhatsApp linking + one-time token guard passed");
+    // 4c. Generate & redeem Rubika 1-click magic link
+    const rubikaToken = await createMessengerLinkToken(testUser.id, "rubika");
+    const rubikaLinkRes = await handleIncomingBotUpdate(
+      {
+        platform: "rubika",
+        chatId: `rubika_${testStamp}`,
+        displayName: "کاربر تست روبیکا",
+        text: `/start link_${rubikaToken.code}`
+      },
+      mockTransport
+    );
+    assert.equal(rubikaLinkRes.action, "linked");
+    console.log("✅ 4. Telegram, Bale & Rubika linking + one-time token guard passed");
 
     // 4d. Create a SavedSearch directly from Telegram via "/new ..."
     const newAlertRes = await handleIncomingBotUpdate(
@@ -222,7 +266,7 @@ async function main() {
     });
     assert.ok(dispatch1.matchedSavedSearches >= 1);
     assert.ok(dispatch1.inAppSent >= 1);
-    assert.equal(dispatch1.messengerSent, 3); // Telegram + Bale + WhatsApp
+    assert.equal(dispatch1.messengerSent, 3); // Telegram + Bale + Rubika
 
     // Verify rich card payload
     const tgCard = sentCards.find((c) => c.platform === "telegram");

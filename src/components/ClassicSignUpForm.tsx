@@ -2,7 +2,7 @@
 
 import React, { useState, useCallback, useMemo, useEffect } from "react";
 import { useUser } from "@/context/UserContext";
-import SmartCaptcha from "./SmartCaptcha";
+import SmartCaptcha, { type CaptchaPayload } from "./SmartCaptcha";
 import ProvinceCitySelect from "./ProvinceCitySelect";
 import { UserRole } from "@/data/users";
 import { isValidIranMobile, normalizeIranMobile } from "@/data/iranLocations";
@@ -77,15 +77,12 @@ export default function ClassicSignUpForm({
   const [mode, setMode] = useState<"signup" | "signin">(defaultMode);
 
   // Form Fields (auto pre-filled from guest's previously selected city)
-  const [province, setProvince] = useState(hasExplicitLocation ? activeProvince : "");
-  const [city, setCity] = useState(hasExplicitLocation ? activeCity : "");
-
-  useEffect(() => {
-    if (hasExplicitLocation && !province && !city && activeProvince && activeCity) {
-      setProvince(activeProvince);
-      setCity(activeCity);
-    }
-  }, [hasExplicitLocation, activeProvince, activeCity, province, city]);
+  const [provinceOverride, setProvinceOverride] = useState<string | null>(null);
+  const [cityOverride, setCityOverride] = useState<string | null>(null);
+  const province = provinceOverride ?? (hasExplicitLocation ? activeProvince : "");
+  const city = cityOverride ?? (hasExplicitLocation ? activeCity : "");
+  const setProvince = (v: string) => setProvinceOverride(v);
+  const setCity = (v: string) => setCityOverride(v);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [contact, setContact] = useState("");
@@ -128,10 +125,13 @@ export default function ClassicSignUpForm({
 
   // Captcha State
   const [isCaptchaValid, setIsCaptchaValid] = useState(false);
+  const [captchaPayload, setCaptchaPayload] = useState<CaptchaPayload | undefined>(undefined);
   const [captchaError, setCaptchaError] = useState(false);
+  const [captchaRefreshKey, setCaptchaRefreshKey] = useState(0);
 
-  const handleCaptchaVerify = useCallback((valid: boolean) => {
+  const handleCaptchaVerify = useCallback((valid: boolean, payload?: CaptchaPayload) => {
     setIsCaptchaValid(valid);
+    setCaptchaPayload(valid ? payload : undefined);
     if (valid) setCaptchaError(false);
   }, []);
 
@@ -238,21 +238,32 @@ export default function ClassicSignUpForm({
         role: selectedRole,
         province,
         city,
+        captchaToken: captchaPayload?.token,
+        captchaAnswer: captchaPayload?.answer,
         extraFields
       });
 
       if (!res.success) {
         setErrorMsg(res.error || "ثبت‌نام ناموفق بود. لطفاً مجدداً تلاش فرمایید.");
+        setCaptchaError(true);
+        setCaptchaRefreshKey((k) => k + 1);
         setLoading(false);
         return;
       }
 
       setSuccessMsg(`حساب کاربری «${activeRoleData.label}» با موفقیت ایجاد شد!`);
     } else {
-      const res = await signInClassic({ contact: contact.trim(), password });
+      const res = await signInClassic({
+        contact: contact.trim(),
+        password,
+        captchaToken: captchaPayload?.token,
+        captchaAnswer: captchaPayload?.answer
+      });
 
       if (!res.success) {
         setErrorMsg(res.error || "ورود ناموفق بود. لطفاً اطلاعات خود را بررسی فرمایید.");
+        setCaptchaError(true);
+        setCaptchaRefreshKey((k) => k + 1);
         setLoading(false);
         return;
       }
@@ -650,7 +661,11 @@ export default function ClassicSignUpForm({
 
         {/* Captcha */}
         <div className="pt-0.5">
-          <SmartCaptcha onVerify={handleCaptchaVerify} hasError={captchaError} />
+          <SmartCaptcha
+            onVerify={handleCaptchaVerify}
+            hasError={captchaError}
+            refreshTrigger={captchaRefreshKey}
+          />
         </div>
 
         {/* Submit */}

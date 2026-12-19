@@ -1,194 +1,96 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { RotateCw, Volume2, ShieldCheck, Check, AlertCircle } from "lucide-react";
+import { RotateCw, ShieldCheck, Check, AlertCircle } from "lucide-react";
+
+export interface CaptchaPayload {
+  token: string;
+  answer: string;
+}
 
 interface SmartCaptchaProps {
-  onVerify: (isValid: boolean) => void;
+  onVerify: (isValid: boolean, payload?: CaptchaPayload) => void;
   className?: string;
   hasError?: boolean;
   hideLabel?: boolean;
+  /** Increment this counter from parent form after a failed submit to load a fresh one-time challenge */
+  refreshTrigger?: number;
 }
 
-// Pool of unambiguous characters (excluding O, 0, I, 1, l to avoid confusion)
-const CHAR_POOL = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-
-// Convert Persian numbers to English for effortless typing
 function normalizePersianInput(str: string): string {
-  const persianDigits = ["۰", "۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹"];
-  let res = str;
-  for (let i = 0; i < persianDigits.length; i++) {
-    res = res.replace(new RegExp(persianDigits[i], "g"), i.toString());
-  }
-  return res.trim().toUpperCase();
+  const persianDigits = "۰۱۲۳۴۵۶۷۸۹";
+  const arabicDigits = "٠١٢٣٤٥٦٧٨٩";
+  return str
+    .replace(/[۰-۹]/g, (d) => String(persianDigits.indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String(arabicDigits.indexOf(d)))
+    .replace(/\s+/g, "")
+    .toUpperCase();
 }
 
 export default function SmartCaptcha({
   onVerify,
   className = "",
   hasError = false,
-  hideLabel = false
+  hideLabel = false,
+  refreshTrigger = 0
 }: SmartCaptchaProps) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [captchaText, setCaptchaText] = useState<string>("");
+  const [token, setToken] = useState<string>("");
+  const [imageDataUri, setImageDataUri] = useState<string>("");
   const [userInput, setUserInput] = useState<string>("");
-  const [isVerified, setIsVerified] = useState<boolean>(false);
-  const [isRotating, setIsRotating] = useState<boolean>(false);
+  const [isReady, setIsReady] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [loadError, setLoadError] = useState<boolean>(false);
   const onVerifyRef = useRef(onVerify);
+
   useEffect(() => {
     onVerifyRef.current = onVerify;
   }, [onVerify]);
 
-  // Generate a random 5-character string
-  const generateRandomCode = useCallback((): string => {
-    let code = "";
-    for (let i = 0; i < 5; i++) {
-      const idx = Math.floor(Math.random() * CHAR_POOL.length);
-      code += CHAR_POOL[idx];
-    }
-    return code;
-  }, []);
-
-  // Draw the security challenge onto the HTML5 canvas
-  const drawCaptcha = useCallback((code: string) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    const width = canvas.width;
-    const height = canvas.height;
-
-    // 1. Background gradient (sleek dark aesthetic)
-    const bgGradient = ctx.createLinearGradient(0, 0, width, height);
-    bgGradient.addColorStop(0, "#090d16");
-    bgGradient.addColorStop(0.5, "#0f172a");
-    bgGradient.addColorStop(1, "#090d16");
-    ctx.fillStyle = bgGradient;
-    ctx.fillRect(0, 0, width, height);
-
-    // 2. Subtle grid lines
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.08)";
-    ctx.lineWidth = 1;
-    for (let x = 0; x < width; x += 15) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, height);
-      ctx.stroke();
-    }
-    for (let y = 0; y < height; y += 12) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(width, y);
-      ctx.stroke();
-    }
-
-    // 3. Random noise interference curves (wavy lines)
-    const curveColors = ["rgba(245, 158, 11, 0.4)", "rgba(56, 189, 248, 0.4)", "rgba(168, 85, 247, 0.4)"];
-    for (let i = 0; i < 3; i++) {
-      ctx.strokeStyle = curveColors[i % curveColors.length];
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(0, Math.random() * height);
-      ctx.bezierCurveTo(
-        width * 0.3,
-        Math.random() * height,
-        width * 0.7,
-        Math.random() * height,
-        width,
-        Math.random() * height
-      );
-      ctx.stroke();
-    }
-
-    // 4. Random noise scatter dots
-    for (let i = 0; i < 35; i++) {
-      ctx.fillStyle = `rgba(${Math.floor(Math.random() * 200 + 55)}, ${Math.floor(
-        Math.random() * 200 + 55
-      )}, 255, 0.25)`;
-      ctx.beginPath();
-      ctx.arc(Math.random() * width, Math.random() * height, Math.random() * 1.5 + 0.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // 5. Render individual characters with random rotation, color, and baseline
-    const slotWidth = width / code.length;
-    const fonts = ["bold 23px monospace", "900 24px sans-serif", "bold 23px 'Courier New', monospace"];
-    const colors = ["#38bdf8", "#34d399", "#fbbf24", "#f472b6", "#a78bfa", "#38bdf8"];
-
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-
-    for (let i = 0; i < code.length; i++) {
-      const char = code[i];
-      const font = fonts[i % fonts.length];
-      const color = colors[i % colors.length];
-
-      ctx.save();
-      ctx.font = font;
-      ctx.fillStyle = color;
-      ctx.shadowColor = "rgba(0, 0, 0, 0.9)";
-      ctx.shadowBlur = 4;
-
-      const x = i * slotWidth + slotWidth / 2 + (Math.random() * 4 - 2);
-      const y = height / 2 + (Math.random() * 4 - 2);
-
-      ctx.translate(x, y);
-      const angle = (Math.random() * 26 - 13) * (Math.PI / 180);
-      ctx.rotate(angle);
-      ctx.fillText(char, 0, 0);
-      ctx.restore();
-    }
-  }, []);
-
-  // Initialize Captcha
-  const refreshCaptcha = useCallback(() => {
-    setIsRotating(true);
-    const newCode = generateRandomCode();
-    setCaptchaText(newCode);
+  const fetchChallenge = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError(false);
     setUserInput("");
-    setIsVerified(false);
-    onVerifyRef.current(false);
-    setTimeout(() => {
-      drawCaptcha(newCode);
-      setIsRotating(false);
-    }, 100);
-  }, [drawCaptcha, generateRandomCode]);
-
-  // Initial code generation on mount only
-  useEffect(() => {
-    refreshCaptcha();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    setIsReady(false);
+    onVerifyRef.current(false, undefined);
+    try {
+      const res = await fetch("/api/captcha", { cache: "no-store" });
+      if (!res.ok) throw new Error("captcha_fetch_failed");
+      const data = await res.json();
+      if (data?.success && typeof data.token === "string" && typeof data.imageDataUri === "string") {
+        setToken(data.token);
+        setImageDataUri(data.imageDataUri);
+      } else {
+        setLoadError(true);
+      }
+    } catch {
+      setLoadError(true);
+    } finally {
+      setIsLoading(false);
+    }
   }, []);
 
-  // Audio pronunciation of the code for accessibility
-  const playAudio = () => {
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      // Split characters and speak them clearly with pauses
-      const speechText = captchaText.split("").join(" . ");
-      const utterance = new SpeechSynthesisUtterance(speechText);
-      utterance.rate = 0.75;
-      utterance.pitch = 1.0;
-      utterance.lang = "en-US";
-      window.speechSynthesis.cancel();
-      window.speechSynthesis.speak(utterance);
-    }
-  };
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      if (!active) return;
+      await fetchChallenge();
+    })();
+    return () => {
+      active = false;
+    };
+  }, [fetchChallenge, refreshTrigger]);
 
-  // Validate user typing against the generated code
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const rawVal = e.target.value;
     setUserInput(rawVal);
 
     const normalized = normalizePersianInput(rawVal);
-    const isCodeMatch = normalized.length === 5 && normalized === captchaText.toUpperCase();
-
-    if (isCodeMatch) {
-      setIsVerified(true);
-      onVerifyRef.current(true);
+    if (token && normalized.length === 5) {
+      setIsReady(true);
+      onVerifyRef.current(true, { token, answer: normalized });
     } else {
-      setIsVerified(false);
-      onVerifyRef.current(false);
+      setIsReady(false);
+      onVerifyRef.current(false, undefined);
     }
   };
 
@@ -198,7 +100,7 @@ export default function SmartCaptcha({
         <div className="flex items-center justify-between text-xs sm:text-sm">
           <label className="font-bold text-slate-300 flex items-center gap-1.5">
             <ShieldCheck className="w-4 h-4 text-amber-400" />
-            <span>کد امنیتی هوشمند (ضد ربات)</span>
+            <span>کد امنیتی امضاشده (ضد ربات)</span>
             <span className="text-red-400">*</span>
           </label>
           <span className="text-xs text-slate-400 font-medium">حساس به بزرگ/کوچک نیست</span>
@@ -206,33 +108,36 @@ export default function SmartCaptcha({
       )}
 
       <div className="flex flex-row items-center gap-2.5">
-        {/* Dynamic Canvas Box with Control Buttons beside it */}
+        {/* Server-Signed SVG Challenge Box */}
         <div className="flex items-center gap-2 p-1.5 rounded-2xl border border-slate-700/80 bg-slate-950 shrink-0 shadow-inner">
-          <canvas
-            ref={canvasRef}
-            width={150}
-            height={40}
-            className="rounded-xl select-none block bg-slate-950"
-            title="کد امنیتی ضد ربات"
-          />
+          <div className="w-[156px] h-[44px] rounded-xl overflow-hidden bg-slate-950 flex items-center justify-center">
+            {imageDataUri && !loadError ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={imageDataUri}
+                alt="کد امنیتی ضد ربات"
+                width={156}
+                height={44}
+                draggable={false}
+                className="select-none block w-[156px] h-[44px]"
+              />
+            ) : (
+              <span className="text-[11px] text-slate-400">
+                {loadError ? "خطا؛ بازنشانی کنید" : "در حال بارگذاری..."}
+              </span>
+            )}
+          </div>
 
-          {/* Action buttons (Cleanly adjacent, NEVER overlaying the canvas) */}
           <div className="flex flex-col gap-1 pr-1.5 border-r border-slate-800">
             <button
               type="button"
-              onClick={refreshCaptcha}
-              className="p-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-amber-400 transition-colors"
-              title="تغییر کد امنیتی"
+              onClick={() => void fetchChallenge()}
+              disabled={isLoading}
+              className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-amber-400 transition-colors cursor-pointer disabled:opacity-50"
+              title="دریافت کد امنیتی جدید"
+              aria-label="دریافت کد امنیتی جدید"
             >
-              <RotateCw className={`w-3.5 h-3.5 ${isRotating ? "animate-spin" : ""}`} />
-            </button>
-            <button
-              type="button"
-              onClick={playAudio}
-              className="p-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-sky-400 transition-colors"
-              title="پخش صوتی کد"
-            >
-              <Volume2 className="w-3.5 h-3.5" />
+              <RotateCw className={`w-4 h-4 ${isLoading ? "animate-spin" : ""}`} />
             </button>
           </div>
         </div>
@@ -244,12 +149,12 @@ export default function SmartCaptcha({
             required
             autoComplete="off"
             dir="ltr"
-            maxLength={6}
+            maxLength={5}
             value={userInput}
             onChange={handleInputChange}
-            placeholder="کد ۵ رقمی..."
+            placeholder="کد ۵ کاراکتری..."
             className={`w-full bg-slate-950/70 border rounded-2xl px-3.5 py-2.5 text-base font-mono font-bold tracking-widest text-center text-white placeholder-slate-500 placeholder:text-xs placeholder:font-sans placeholder:font-normal focus:outline-none transition-all ${
-              isVerified
+              isReady && !hasError
                 ? "border-emerald-500/80 bg-emerald-950/20 text-emerald-300"
                 : hasError
                 ? "border-red-500 bg-red-950/20"
@@ -257,24 +162,20 @@ export default function SmartCaptcha({
             }`}
           />
 
-          {/* Status Icon */}
           <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
-            {isVerified ? (
-              <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-400 animate-in zoom-in-50">
-                <Check className="w-4 h-4 text-emerald-400" />
-              </span>
-            ) : hasError ? (
+            {hasError ? (
               <AlertCircle className="w-4 h-4 text-red-400 animate-pulse" />
+            ) : isReady ? (
+              <Check className="w-4 h-4 text-emerald-400" />
             ) : null}
           </div>
         </div>
       </div>
 
-      {/* Verified Pill */}
-      {isVerified && (
-        <div className="flex items-center gap-1 text-[11px] text-emerald-400 font-semibold px-2 animate-in fade-in">
-          <Check className="w-3.5 h-3.5" />
-          <span>هویت انسانی شما با موفقیت تایید شد.</span>
+      {isReady && !hasError && (
+        <div className="flex items-center gap-1 text-[11px] text-emerald-400 font-semibold px-2">
+          <ShieldCheck className="w-3.5 h-3.5" />
+          <span>کد امنیتی آماده بررسی در سرور است.</span>
         </div>
       )}
     </div>

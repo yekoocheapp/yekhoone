@@ -3,18 +3,38 @@ import {
   handleIncomingBotUpdate,
   parseTelegramLikeWebhook
 } from "@/lib/messenger";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { timingSafeEqualStrings } from "@/lib/webhookSecurity";
 
 export async function POST(request: Request) {
   try {
+    const clientIp = getClientIp(request);
+    const rateCheck = checkRateLimit(`webhook-bale:${clientIp}`, 120, 60000);
+    if (!rateCheck.success) {
+      return NextResponse.json(
+        { ok: false, error: "Rate limit exceeded" },
+        {
+          status: 429,
+          headers: { "Retry-After": Math.ceil(rateCheck.resetMs / 1000).toString() }
+        }
+      );
+    }
+
+    // Fail-closed: reject webhook traffic if BALE_WEBHOOK_SECRET is not configured
     const expectedSecret = process.env.BALE_WEBHOOK_SECRET?.trim();
-    if (expectedSecret) {
-      const { searchParams } = new URL(request.url);
-      const provided =
-        request.headers.get("x-bale-bot-api-secret-token")?.trim() ||
-        searchParams.get("secret")?.trim();
-      if (provided !== expectedSecret) {
-        return NextResponse.json({ ok: false, error: "Unauthorized webhook" }, { status: 401 });
-      }
+    if (!expectedSecret) {
+      return NextResponse.json(
+        { ok: false, error: "Webhook secret is not configured" },
+        { status: 503 }
+      );
+    }
+
+    // Header-only secret authentication (never accept secrets in URL query params)
+    const provided =
+      request.headers.get("x-bale-bot-api-secret-token")?.trim() ||
+      request.headers.get("x-webhook-secret")?.trim();
+    if (!timingSafeEqualStrings(provided, expectedSecret)) {
+      return NextResponse.json({ ok: false, error: "Unauthorized webhook" }, { status: 401 });
     }
 
     const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;

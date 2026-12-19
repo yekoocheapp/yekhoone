@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import crypto from "crypto";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { checkRateLimit } from "@/lib/rate-limit";
+import { isValidIranMobile, normalizeIranMobile } from "@/data/iranLocations";
 
 function roleLabelFa(role: string): string {
   switch (role) {
@@ -48,34 +50,81 @@ export async function GET(request: Request) {
       );
     }
 
+    // Rate limit member directory lookups: max 30 per minute per user (prevents harvesting)
+    const rateCheck = checkRateLimit(`share-search:${user.id}`, 30, 60000);
+    if (!rateCheck.success) {
+      return NextResponse.json(
+        { error: "تعداد درخواست‌های جستجو بیش از حد مجاز است. لطفاً کمی صبر کنید." },
+        {
+          status: 429,
+          headers: { "Retry-After": Math.ceil(rateCheck.resetMs / 1000).toString() }
+        }
+      );
+    }
+
     const { searchParams } = new URL(request.url);
     const q = (searchParams.get("q") || "").trim();
 
-    const whereClause: Record<string, unknown> = {
-      id: { not: user.id }
+    // Never expose admin accounts in public share directory
+    const baseFilter: Record<string, unknown> = {
+      id: { not: user.id },
+      role: { not: "admin" }
     };
 
-    if (q) {
-      whereClause.OR = [
-        { fullName: { contains: q } },
-        { phone: { contains: q } },
-        { email: { contains: q } },
-        { contact: { contains: q } }
-      ];
-    }
+    let users: Array<{
+      id: string;
+      fullName: string;
+      role: string;
+      isVerified: boolean;
+      contact: string;
+    }> = [];
 
-    const users = await prisma.user.findMany({
-      where: whereClause,
-      select: {
-        id: true,
-        fullName: true,
-        role: true,
-        isVerified: true,
-        contact: true
-      },
-      orderBy: { createdAt: "desc" },
-      take: 15
-    });
+    if (!q) {
+      // When query is empty, show only members this user has already chatted with (zero random directory scraping)
+      const recentConvs = await prisma.chatConversation.findMany({
+        where: { OR: [{ buyerId: user.id }, { ownerId: user.id }] },
+        select: { buyerId: true, ownerId: true },
+        orderBy: { updatedAt: "desc" },
+        take: 15
+      });
+      const counterpartyIds = Array.from(
+        new Set(
+          recentConvs
+            .map((c) => (c.buyerId === user.id ? c.ownerId : c.buyerId))
+            .filter((cid) => cid && cid !== user.id)
+        )
+      );
+      if (counterpartyIds.length > 0) {
+        users = await prisma.user.findMany({
+          where: { ...baseFilter, id: { in: counterpartyIds } },
+          select: { id: true, fullName: true, role: true, isVerified: true, contact: true },
+          take: 10
+        });
+      }
+    } else if (q.length >= 2) {
+      // Security: NEVER perform substring `contains` matching on phone/contact/email (prevents digit-by-digit phone reconstruction).
+      // Exact match on a full valid Iranian mobile is allowed; otherwise match by display name only.
+      const whereClause: Record<string, unknown> = { ...baseFilter };
+      if (isValidIranMobile(q)) {
+        const canonicalPhone = normalizeIranMobile(q);
+        whereClause.OR = [{ contact: canonicalPhone }, { phone: canonicalPhone }];
+      } else {
+        whereClause.fullName = { contains: q };
+      }
+
+      users = await prisma.user.findMany({
+        where: whereClause,
+        select: {
+          id: true,
+          fullName: true,
+          role: true,
+          isVerified: true,
+          contact: true
+        },
+        orderBy: { createdAt: "desc" },
+        take: 10
+      });
+    }
 
     return NextResponse.json({
       success: true,
@@ -111,6 +160,18 @@ export async function POST(request: Request) {
       );
     }
 
+    // Rate limit direct property shares: max 20 per 15 minutes per user
+    const rateCheck = checkRateLimit(`share-send:${user.id}`, 20, 15 * 60 * 1000);
+    if (!rateCheck.success) {
+      return NextResponse.json(
+        { error: "تعداد ارسال آگهی بیش از سقف مجاز است. لطفاً کمی بعد دوباره تلاش کنید." },
+        {
+          status: 429,
+          headers: { "Retry-After": Math.ceil(rateCheck.resetMs / 1000).toString() }
+        }
+      );
+    }
+
     const body = await request.json().catch(() => ({}));
     const propertyId = Number(body?.propertyId);
     const recipientUserId =
@@ -143,7 +204,9 @@ export async function POST(request: Request) {
           images: true,
           agentRole: true,
           agencyName: true,
-          tags: true
+          tags: true,
+          userId: true,
+          moderationStatus: true
         }
       }),
       prisma.user.findUnique({
@@ -154,6 +217,14 @@ export async function POST(request: Request) {
 
     if (!property) {
       return NextResponse.json({ error: "آگهی مورد نظر یافت نشد." }, { status: 404 });
+    }
+    const canShareUnapproved =
+      user.role === "admin" || (Boolean(property.userId) && property.userId === user.id);
+    if (property.moderationStatus && property.moderationStatus !== "approved" && !canShareUnapproved) {
+      return NextResponse.json(
+        { error: "این آگهی در حال حاضر در حالت انتشار عمومی قرار ندارد." },
+        { status: 404 }
+      );
     }
     if (!recipient) {
       return NextResponse.json({ error: "کاربر مقصد یافت نشد." }, { status: 404 });

@@ -59,15 +59,25 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
 
   // Initial fetch & periodic lightweight poll (every 45s)
   useEffect(() => {
-    if (!baseUser) {
-      setNotifications([]);
-      setUnreadCount(0);
-      return;
-    }
-    fetchNotifications();
-    const interval = setInterval(fetchNotifications, 45000);
-    return () => clearInterval(interval);
-  }, [baseUser, fetchNotifications]);
+    if (!baseUser) return;
+    let active = true;
+    const poll = () => {
+      fetch("/api/notifications")
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!active || !data?.success) return;
+          setNotifications(Array.isArray(data.notifications) ? data.notifications : []);
+          setUnreadCount(typeof data.unreadCount === "number" ? data.unreadCount : 0);
+        })
+        .catch(() => {});
+    };
+    poll();
+    const interval = setInterval(poll, 45000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, [baseUser]);
 
   // Close dropdown on outside click
   useEffect(() => {

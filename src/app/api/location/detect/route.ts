@@ -1,21 +1,53 @@
+import net from "node:net";
 import { NextResponse } from "next/server";
 import {
   findNearestIranCity,
   isInsideIranBounds,
   matchGeoIpToIranCity
 } from "@/data/iranLocations";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
-function isPrivateIp(ip: string): boolean {
+function safeDecodeURIComponent(val: string): string {
+  try {
+    return decodeURIComponent(val);
+  } catch {
+    return val;
+  }
+}
+
+function isPrivateOrInvalidIp(ip: string): boolean {
   if (!ip) return true;
-  const clean = ip.replace(/^::ffff:/, "").trim();
-  return (
-    clean === "127.0.0.1" ||
+  const clean = ip.replace(/^::ffff:/i, "").trim().toLowerCase();
+  const ipVersion = net.isIP(clean);
+  if (ipVersion === 0) return true;
+
+  if (ipVersion === 4) {
+    const parts = clean.split(".").map(Number);
+    if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+      return true;
+    }
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true; // link-local / cloud metadata
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+    if (a >= 224) return true; // multicast / reserved
+    return false;
+  }
+
+  // IPv6 loopback, unspecified, ULA (fc00::/7), link-local (fe80::/10), multicast (ff00::/8)
+  if (
     clean === "::1" ||
-    clean === "localhost" ||
-    clean.startsWith("10.") ||
-    clean.startsWith("192.168.") ||
-    /^172\.(1[6-9]|2\d|3[0-1])\./.test(clean)
-  );
+    clean === "::" ||
+    clean.startsWith("fc") ||
+    clean.startsWith("fd") ||
+    /^fe[89ab]/i.test(clean) ||
+    clean.startsWith("ff")
+  ) {
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -28,6 +60,15 @@ function isPrivateIp(ip: string): boolean {
  */
 export async function GET(request: Request) {
   try {
+    const clientIp = getClientIp(request);
+    const rate = checkRateLimit(`loc-detect-get:${clientIp}`, 20, 60 * 1000);
+    if (!rate.success) {
+      return NextResponse.json(
+        { success: false, error: "تعداد درخواست‌های تشخیص موقعیت بیش از حد مجاز است." },
+        { status: 429, headers: { "Retry-After": String(Math.ceil(rate.resetMs / 1000)) } }
+      );
+    }
+
     const headers = request.headers;
     const edgeCountry = (
       headers.get("x-vercel-ip-country") ||
@@ -36,8 +77,8 @@ export async function GET(request: Request) {
     )
       .trim()
       .toUpperCase();
-    const edgeCity = decodeURIComponent(headers.get("x-vercel-ip-city") || "").trim();
-    const edgeRegion = decodeURIComponent(
+    const edgeCity = safeDecodeURIComponent(headers.get("x-vercel-ip-city") || "").trim();
+    const edgeRegion = safeDecodeURIComponent(
       headers.get("x-vercel-ip-country-region") || ""
     ).trim();
 
@@ -68,10 +109,8 @@ export async function GET(request: Request) {
       }
     }
 
-    // Extract client IP
-    const xff = headers.get("x-forwarded-for") || "";
-    const clientIp = (xff.split(",")[0] || headers.get("x-real-ip") || "").trim();
-    const lookupUrl = isPrivateIp(clientIp)
+    // Use hardened client IP & validate strict public IPv4/IPv6 before external GeoIP lookup
+    const lookupUrl = isPrivateOrInvalidIp(clientIp)
       ? "https://ipwho.is/"
       : `https://ipwho.is/${encodeURIComponent(clientIp)}`;
 
@@ -166,6 +205,15 @@ export async function GET(request: Request) {
  */
 export async function POST(request: Request) {
   try {
+    const clientIp = getClientIp(request);
+    const rate = checkRateLimit(`loc-detect-post:${clientIp}`, 20, 60 * 1000);
+    if (!rate.success) {
+      return NextResponse.json(
+        { error: "تعداد درخواست‌های تحلیل GPS بیش از حد مجاز است." },
+        { status: 429, headers: { "Retry-After": String(Math.ceil(rate.resetMs / 1000)) } }
+      );
+    }
+
     const body = await request.json().catch(() => ({}));
     const lat = Number(body?.lat);
     const lng = Number(body?.lng);

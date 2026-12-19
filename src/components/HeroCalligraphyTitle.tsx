@@ -1,6 +1,18 @@
 "use client";
 
-import React, { useEffect, useRef, useState, useCallback } from "react";
+import React, { useEffect, useRef, useCallback, useSyncExternalStore } from "react";
+
+function subscribeReducedMotion(onChange: () => void) {
+  if (typeof window === "undefined") return () => {};
+  const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+  mq.addEventListener("change", onChange);
+  return () => mq.removeEventListener("change", onChange);
+}
+
+function getReducedMotionSnapshot(): boolean {
+  if (typeof window === "undefined") return false;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
 
 interface DustParticle {
   ox: number;
@@ -45,10 +57,21 @@ const PAD_RIGHT = 60;
 const PAD_TOP = 64;
 const PAD_BOTTOM = 64;
 
-const LINE_1 = "فراتر از یک جست‌وجو،";
-const LINE_2 = "یک نقشه از فرصت‌ها";
+const DEFAULT_LINE_1 = "فراتر از یک جست‌وجو،";
+const DEFAULT_LINE_2 = "یک نقشه از فرصت‌ها";
 
-export default function HeroCalligraphyTitle() {
+interface HeroCalligraphyTitleProps {
+  line1?: string;
+  line2?: string;
+}
+
+export default function HeroCalligraphyTitle({
+  line1,
+  line2,
+}: HeroCalligraphyTitleProps = {}) {
+  const displayLine1 = (line1 ?? "").trim() || DEFAULT_LINE_1;
+  const displayLine2 = (line2 ?? "").trim();
+  const effectiveLine2 = line2 === undefined ? DEFAULT_LINE_2 : displayLine2;
   const containerRef = useRef<HTMLDivElement>(null);
   const h1Ref = useRef<HTMLHeadingElement>(null);
   const line1Ref = useRef<HTMLSpanElement>(null);
@@ -64,15 +87,11 @@ export default function HeroCalligraphyTitle() {
     startedAt: number;
   }>({ mode: "idle", startedAt: 0 });
 
-  const [reducedMotion, setReducedMotion] = useState(false);
-
-  useEffect(() => {
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    setReducedMotion(mq.matches);
-    const handler = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
-    mq.addEventListener("change", handler);
-    return () => mq.removeEventListener("change", handler);
-  }, []);
+  const reducedMotion = useSyncExternalStore(
+    subscribeReducedMotion,
+    getReducedMotionSnapshot,
+    () => false
+  );
 
   const sampleTextParticles = useCallback(() => {
     const container = containerRef.current;
@@ -121,8 +140,10 @@ export default function HeroCalligraphyTitle() {
     const x2 = r2.right - cRect.left;
     const y2 = r2.top - cRect.top + r2.height * 0.52;
 
-    octx.fillText(LINE_1, x1, y1);
-    octx.fillText(LINE_2, x2, y2);
+    octx.fillText(displayLine1, x1, y1);
+    if (effectiveLine2) {
+      octx.fillText(effectiveLine2, x2, y2);
+    }
 
     const imgData = octx.getImageData(0, 0, w, h).data;
     const rawPoints: Array<{ x: number; y: number }> = [];
@@ -166,7 +187,7 @@ export default function HeroCalligraphyTitle() {
     }
 
     particlesRef.current = particles;
-  }, []);
+  }, [displayLine1, effectiveLine2]);
 
   const triggerThanosSnap = useCallback(() => {
     if (reducedMotion || particlesRef.current.length === 0) return;
@@ -422,7 +443,7 @@ export default function HeroCalligraphyTitle() {
       window.removeEventListener("resize", onResize);
       if (resizeTimer) clearTimeout(resizeTimer);
     };
-  }, [reducedMotion, sampleTextParticles]);
+  }, [reducedMotion, sampleTextParticles, displayLine1, effectiveLine2]);
 
   return (
     <div
@@ -459,7 +480,7 @@ export default function HeroCalligraphyTitle() {
               ref={line1Ref}
               className="yk-hero-nastaliq-span yk-gold-shimmer-light sm:whitespace-nowrap"
             >
-              {LINE_1}
+              {displayLine1}
             </span>
           </span>
           <span
@@ -470,7 +491,7 @@ export default function HeroCalligraphyTitle() {
               ref={line2Ref}
               className="yk-hero-nastaliq-span yk-gold-shimmer-rich sm:whitespace-nowrap"
             >
-              {LINE_2}
+              {effectiveLine2}
             </span>
           </span>
         </h1>

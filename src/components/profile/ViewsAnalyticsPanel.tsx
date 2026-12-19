@@ -53,33 +53,38 @@ export default function ViewsAnalyticsPanel() {
   const [range, setRange] = useState<AnalyticsRange>("7d");
   const [selectedPropertyId, setSelectedPropertyId] = useState<string>("all");
   const [data, setData] = useState<AnalyticsResponse | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [refreshNonce, setRefreshNonce] = useState<number>(0);
+  const queryKey = `${range}:${selectedPropertyId}:${refreshNonce}`;
+  const [loadedQueryKey, setLoadedQueryKey] = useState<string>("");
+  const loading = loadedQueryKey !== queryKey;
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
-  const fetchAnalytics = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams({
-        range,
-        propertyId: selectedPropertyId
-      });
-      const res = await fetch(`/api/analytics/views?${params.toString()}`);
-      if (res.ok) {
-        const json = await res.json();
-        if (json.success) {
-          setData(json);
-        }
-      }
-    } catch {
-      // ignore transient error
-    } finally {
-      setLoading(false);
-    }
-  }, [range, selectedPropertyId]);
+  const fetchAnalytics = () => {
+    setRefreshNonce((n) => n + 1);
+  };
 
   useEffect(() => {
-    fetchAnalytics();
-  }, [fetchAnalytics]);
+    let active = true;
+    const reqKey = `${range}:${selectedPropertyId}:${refreshNonce}`;
+    const params = new URLSearchParams({
+      range,
+      propertyId: selectedPropertyId
+    });
+    fetch(`/api/analytics/views?${params.toString()}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (active && json?.success) {
+          setData(json);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadedQueryKey(reqKey);
+      });
+    return () => {
+      active = false;
+    };
+  }, [range, selectedPropertyId, refreshNonce]);
 
   const series = data?.series || [];
   const summary = data?.summary || {

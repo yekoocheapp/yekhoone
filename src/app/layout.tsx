@@ -1,6 +1,19 @@
 import type { Metadata } from "next";
 import { Vazirmatn } from "next/font/google";
 import localFont from "next/font/local";
+import { draftMode, headers } from "next/headers";
+import { getSiteUrl } from "@/lib/env";
+import { getCurrentUser } from "@/lib/auth";
+import { hasAdminPermission, resolveAdminRole } from "@/lib/cms/permissions";
+import { getAdminSecretPath, isSecretAdminPathname } from "@/lib/adminGate";
+import { getEffectiveSiteConfig } from "@/lib/cms/siteConfigService";
+import { CmsConfigProvider } from "@/context/CmsConfigContext";
+import { UserProvider } from "@/context/UserContext";
+import PersianFormValidation from "@/components/PersianFormValidation";
+import IosPwaInstallBanner from "@/components/IosPwaInstallBanner";
+import DraftPreviewBanner from "@/components/cms/DraftPreviewBanner";
+import MaintenanceGate from "@/components/cms/MaintenanceGate";
+import GlobalAnnouncementBar from "@/components/cms/GlobalAnnouncementBar";
 import "./globals.css";
 
 const vazirmatn = Vazirmatn({
@@ -17,57 +30,105 @@ const iranNastaliq = localFont({
   display: "swap",
 });
 
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://yekhoone.ir";
+const SITE_URL = getSiteUrl("https://yekhoone.ir");
 
-export const metadata: Metadata = {
-  metadataBase: new URL(SITE_URL),
-  title: "یه خونه | سامانه هوشمند املاک و نقشه سراسر ایران (YeKhoone)",
-  description: "سامانه هوشمند و یکپارچه معاملات مسکن در ۳۱ استان و تمامی شهرها و شهرستان‌های ایران با نقشه هوشمند ۲ بعدی، تور مجازی املاک و اتاق نشست آنلاین قرارداد.",
-  icons: {
-    icon: "/logo.jpg",
-    apple: "/logo.jpg",
-  },
-  appleWebApp: {
-    capable: true,
-    statusBarStyle: "black-translucent",
-    title: "یه خونه",
-  },
-  openGraph: {
-    type: "website",
-    locale: "fa_IR",
-    siteName: "یه خونه",
-    title: "یه خونه | سامانه هوشمند املاک سراسر ایران",
-    description: "سامانه هوشمند معاملات مسکن در سراسر ایران با نقشه ۲ بعدی، تور مجازی ۳۶۰ درجه و عدالت شایسته‌محور.",
-    images: [
-      {
-        url: "/tehran-night-hero.jpg",
-        width: 1200,
-        height: 630,
-        alt: "یه خونه - سامانه هوشمند املاک سراسر ایران",
-      },
-    ],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "یه خونه | سامانه هوشمند املاک سراسر ایران",
-    description: "سامانه هوشمند معاملات مسکن در سراسر ایران با نقشه ۲ بعدی، تور مجازی ۳۶۰ درجه و عدالت شایسته‌محور.",
-    images: ["/tehran-night-hero.jpg"],
-  },
-};
+async function resolveLayoutCmsContext() {
+  let isDraftRequested = false;
+  try {
+    const dm = await draftMode();
+    isDraftRequested = dm.isEnabled;
+  } catch {
+    isDraftRequested = false;
+  }
 
-import { UserProvider } from "@/context/UserContext";
-import PersianFormValidation from "@/components/PersianFormValidation";
-import IosPwaInstallBanner from "@/components/IosPwaInstallBanner";
+  const user = await getCurrentUser().catch(() => null);
+  const adminRole = user
+    ? resolveAdminRole(user.role, (user as { adminRole?: string | null }).adminRole)
+    : null;
+  const isAdmin = Boolean(adminRole);
+  const allowDraft = isDraftRequested && hasAdminPermission(adminRole, "cms:preview");
 
-export default function RootLayout({
+  const effective = await getEffectiveSiteConfig({ includeDraft: allowDraft });
+  return {
+    effective,
+    isAdmin,
+    isDraftPreview: allowDraft && effective.source === "draft",
+  };
+}
+
+export async function generateMetadata(): Promise<Metadata> {
+  const { effective } = await resolveLayoutCmsContext();
+  const { seo, header } = effective.config;
+  const ogImage = seo.ogImageUrl || "/tehran-night-hero.jpg";
+
+  return {
+    metadataBase: new URL(SITE_URL),
+    title: seo.siteTitle,
+    description: seo.metaDescription,
+    robots: seo.allowIndexing
+      ? { index: true, follow: true }
+      : { index: false, follow: false },
+    icons: {
+      icon: header.logoUrl || "/logo.jpg",
+      apple: header.logoUrl || "/logo.jpg",
+    },
+    appleWebApp: {
+      capable: true,
+      statusBarStyle: "black-translucent",
+      title: header.brandName || "یه خونه",
+    },
+    openGraph: {
+      type: "website",
+      locale: "fa_IR",
+      siteName: header.brandName || "یه خونه",
+      title: seo.ogTitle || seo.siteTitle,
+      description: seo.ogDescription || seo.metaDescription,
+      images: [
+        {
+          url: ogImage,
+          width: 1200,
+          height: 630,
+          alt: seo.ogTitle || seo.siteTitle,
+        },
+      ],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: seo.ogTitle || seo.siteTitle,
+      description: seo.ogDescription || seo.metaDescription,
+      images: [ogImage],
+    },
+  };
+}
+
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const [{ effective, isAdmin, isDraftPreview }, headerStore] = await Promise.all([
+    resolveLayoutCmsContext(),
+    headers(),
+  ]);
+
+  const initialPathname = headerStore.get("x-yekhoone-pathname") || "/";
+  const isStealthAdminRoute = isSecretAdminPathname(initialPathname);
+  const adminPanelPath = isAdmin ? getAdminSecretPath() : null;
+  const showLayoutAnnouncement =
+    initialPathname !== "/" &&
+    initialPathname !== "/admin" &&
+    !initialPathname.startsWith("/admin/") &&
+    !isStealthAdminRoute;
+
   return (
-    <html lang="fa" dir="ltr" className={`${vazirmatn.variable} ${iranNastaliq.variable} h-full antialiased`} suppressHydrationWarning>
+    <html
+      lang="fa"
+      dir="rtl"
+      className={`${vazirmatn.variable} ${iranNastaliq.variable} h-full antialiased`}
+      suppressHydrationWarning
+    >
       <head>
-        <link rel="icon" href="/logo.jpg" />
+        <link rel="icon" href={effective.config.header.logoUrl || "/logo.jpg"} />
         <meta name="theme-color" content="#1e1b4b" />
       </head>
       <body
@@ -76,7 +137,29 @@ export default function RootLayout({
         className="min-h-full flex flex-col font-sans bg-slate-950 text-slate-100 selection:bg-amber-500 selection:text-slate-950"
       >
         <PersianFormValidation />
-        <UserProvider>{children}</UserProvider>
+        <CmsConfigProvider
+          initialConfig={effective.config}
+          isDraftPreview={isDraftPreview}
+          versionNumber={effective.versionNumber}
+          source={effective.source}
+          adminPanelPath={adminPanelPath}
+        >
+          <UserProvider>
+            <MaintenanceGate
+              maintenance={effective.config.maintenance}
+              brandName={effective.config.header.brandName}
+              logoUrl={effective.config.header.logoUrl}
+              isAdmin={isAdmin}
+              isStealthAdminRoute={isStealthAdminRoute}
+              adminPanelPath={adminPanelPath}
+              initialPathname={initialPathname}
+            >
+              {showLayoutAnnouncement && <GlobalAnnouncementBar />}
+              {children}
+              <DraftPreviewBanner />
+            </MaintenanceGate>
+          </UserProvider>
+        </CmsConfigProvider>
         <IosPwaInstallBanner />
       </body>
     </html>

@@ -23,6 +23,29 @@ export interface PersianPriceInputProps {
   error?: string | null; // error message to display next to the price field
 }
 
+function derivePriceDisplays(value: string): { numeric: string; words: string } {
+  if (!value || value.trim() === "") return { numeric: "", words: "" };
+  const trimmed = value.trim();
+  if (trimmed === "توافقی") {
+    return { numeric: "توافقی", words: "توافقی (مذاکره حضوری)" };
+  }
+  const cleanDigits = normalizeDigits(trimmed).replace(/[^0-9]/g, "");
+  if (cleanDigits) {
+    return {
+      numeric: formatPriceCommas(cleanDigits),
+      words: numberToPersianWords(cleanDigits)
+    };
+  }
+  const parsedNum = persianWordsToNumber(trimmed);
+  if (parsedNum) {
+    return {
+      numeric: formatPriceCommas(parsedNum),
+      words: numberToPersianWords(parsedNum)
+    };
+  }
+  return { numeric: trimmed, words: trimmed };
+}
+
 export default function PersianPriceInput({
   label,
   value,
@@ -36,61 +59,29 @@ export default function PersianPriceInput({
   subLabel,
   error
 }: PersianPriceInputProps) {
-  // Track internal text values
-  const [numericDisplay, setNumericDisplay] = useState<string>("");
-  const [wordsDisplay, setWordsDisplay] = useState<string>("");
+  const initialDisplays = derivePriceDisplays(value);
+  const [numericDisplay, setNumericDisplay] = useState<string>(initialDisplays.numeric);
+  const [wordsDisplay, setWordsDisplay] = useState<string>(initialDisplays.words);
   const [internalError, setInternalError] = useState<string | null>(null);
+  const [activeField, setActiveField] = useState<"numeric" | "words" | null>(null);
+  const [prevValue, setPrevValue] = useState<string>(value);
+
+  if (value !== prevValue) {
+    setPrevValue(value);
+    if (activeField === null) {
+      const next = derivePriceDisplays(value);
+      setNumericDisplay(next.numeric);
+      setWordsDisplay(next.words);
+      if (next.numeric) setInternalError(null);
+    }
+  }
 
   // Active error is either passed from parent or triggered internally by form submission
   const displayError = error || internalError;
-  
-  // Track active focus to prevent circular feedback loops during typing
-  const activeFieldRef = useRef<"numeric" | "words" | null>(null);
-
-  // Sync from incoming `value` prop
-  useEffect(() => {
-    // If the active field is currently being typed into, don't clobber it
-    if (activeFieldRef.current !== null) return;
-
-    if (!value || value.trim() === "") {
-      setNumericDisplay("");
-      setWordsDisplay("");
-      return;
-    }
-
-    const trimmed = value.trim();
-
-    if (trimmed === "توافقی") {
-      setNumericDisplay("توافقی");
-      setWordsDisplay("توافقی (مذاکره حضوری)");
-      setInternalError(null);
-      return;
-    }
-
-    // Check if value is numeric or words
-    const cleanDigits = normalizeDigits(trimmed).replace(/[^0-9]/g, "");
-    if (cleanDigits) {
-      const formatted = formatPriceCommas(cleanDigits);
-      setNumericDisplay(formatted);
-      setWordsDisplay(numberToPersianWords(cleanDigits));
-      setInternalError(null);
-    } else {
-      // It might be words stored in value
-      const parsedNum = persianWordsToNumber(trimmed);
-      if (parsedNum) {
-        setNumericDisplay(formatPriceCommas(parsedNum));
-        setWordsDisplay(numberToPersianWords(parsedNum));
-        setInternalError(null);
-      } else {
-        setNumericDisplay(trimmed);
-        setWordsDisplay(trimmed);
-      }
-    }
-  }, [value]);
 
   // Handle typing in Numeric Input
   const handleNumericChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    activeFieldRef.current = "numeric";
+    setActiveField("numeric");
     if (internalError) setInternalError(null);
     const rawVal = e.target.value;
 
@@ -129,7 +120,7 @@ export default function PersianPriceInput({
 
   // Handle typing in Words Input
   const handleWordsChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    activeFieldRef.current = "words";
+    setActiveField("words");
     if (internalError) setInternalError(null);
     const inputWords = e.target.value;
     setWordsDisplay(inputWords);
@@ -157,7 +148,7 @@ export default function PersianPriceInput({
 
   // Quick action: toggle "توافقی"
   const handleToggleAgreement = () => {
-    activeFieldRef.current = null;
+    setActiveField(null);
     setInternalError(null);
     if (isAgreement) {
       setNumericDisplay("");
@@ -172,7 +163,7 @@ export default function PersianPriceInput({
 
   // Clear focus lock on blur
   const handleBlur = () => {
-    activeFieldRef.current = null;
+    setActiveField(null);
     // On blur from words, if valid number, normalize words text to standard Persian form
     if (numericDisplay && numericDisplay !== "توافقی") {
       const digitsOnly = normalizeDigits(numericDisplay).replace(/[^0-9]/g, "");
@@ -255,7 +246,7 @@ export default function PersianPriceInput({
                 setInternalError(null);
                 e.currentTarget.setCustomValidity("");
               }}
-              onFocus={() => { activeFieldRef.current = "numeric"; }}
+              onFocus={() => { setActiveField("numeric"); }}
               onBlur={handleBlur}
               className={`w-full pl-12 pr-3 py-2 rounded-xl bg-slate-900 border text-xs sm:text-sm text-amber-400 font-bold font-mono tracking-wide focus:outline-none transition-all text-left placeholder:text-slate-600 placeholder:font-sans placeholder:tracking-normal ${
                 displayError
@@ -284,7 +275,7 @@ export default function PersianPriceInput({
               placeholder={wordsPlaceholder}
               value={wordsDisplay}
               onChange={handleWordsChange}
-              onFocus={() => { activeFieldRef.current = "words"; }}
+              onFocus={() => { setActiveField("words"); }}
               onBlur={handleBlur}
               className={`w-full px-3 py-2 rounded-xl bg-slate-900 border text-xs sm:text-sm text-slate-200 font-medium focus:outline-none transition-all placeholder:text-slate-600 ${
                 displayError

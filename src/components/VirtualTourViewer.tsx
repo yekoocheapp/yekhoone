@@ -39,7 +39,9 @@ export default function VirtualTourViewer({
   const [activeHotspot, setActiveHotspot] = useState<TourHotspot | null>(null);
   const [autoRotate, setAutoRotate] = useState<boolean>(true);
   const autoRotateRef = useRef<boolean>(true);
-  autoRotateRef.current = autoRotate;
+  useEffect(() => {
+    autoRotateRef.current = autoRotate;
+  }, [autoRotate]);
 
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(false);

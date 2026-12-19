@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { isCmsFeatureEnabled } from "@/lib/cms/siteConfigService";
 import { applyRoundRobinRanking, ALGORITHMIC_BUMP_INTERVAL_MS } from "@/lib/roundRobinBump";
 import {
   isPhoneAllowedByPreference,
@@ -14,6 +15,9 @@ import {
   isValidIranProvinceCity
 } from "@/data/iranLocations";
 import { dispatchPropertyAlerts } from "@/lib/messenger";
+import { applyLocationPrivacy } from "@/lib/propertyPrivacy";
+import { sanitizeSafeMediaOrWebUrl } from "@/lib/urlSafety";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 const ALLOWED_CREATOR_ROLES = ["buyer", "seller", "developer", "agent", "agency", "admin"];
 const ALLOWED_DEAL_TYPES = ["sale", "rent", "barter", "partnership"];
@@ -219,7 +223,10 @@ export async function GET(request: Request) {
       const { _count, ...restProp } = p;
       const pref = normalizeContactPreference(p.contactPreference);
       const isOwnerOrAdmin = Boolean(
-        currentUser && (currentUser.role === "admin" || (p.userId && p.userId === currentUser.id))
+        currentUser &&
+          (currentUser.role === "admin" ||
+            (p.userId && p.userId === currentUser.id) ||
+            (currentUser.role === "agency" && currentUser.agencyId && p.agencyId === currentUser.agencyId))
       );
       const canSeePhone =
         isOwnerOrAdmin ||
@@ -227,10 +234,27 @@ export async function GET(request: Request) {
           isPhoneAllowedByPreference(pref) &&
           isWithinAllowedHours(p.callHoursAllDay, p.callStartHour, p.callEndHour));
 
+      const safeLocation = applyLocationPrivacy(
+        {
+          id: p.id,
+          lat: p.lat,
+          lng: p.lng,
+          address: p.address,
+          district: p.district,
+          city: loc.city,
+          locationVisibility: p.locationVisibility,
+          locationRadiusMeters: p.locationRadiusMeters
+        },
+        isOwnerOrAdmin
+      );
+
       return {
         ...restProp,
         province: loc.province,
         city: loc.city,
+        address: safeLocation.address,
+        lat: safeLocation.lat,
+        lng: safeLocation.lng,
         agentPhone: canSeePhone ? p.agentPhone : "",
         agencyPhone: canSeePhone ? p.agencyPhone : "",
         agency: p.agency
@@ -250,7 +274,7 @@ export async function GET(request: Request) {
         tags,
         virtualTour,
         videoUrl: p.videoTourUrl,
-        coordinates: { lat: p.lat, lng: p.lng },
+        coordinates: safeLocation.coordinates,
         viewsCount: p.viewsCount || 0,
         favoritesCount: _count?.favorites || 0,
         reportsCount: reportCountMap.get(String(p.id)) || 0
@@ -284,10 +308,28 @@ export async function POST(request: Request) {
       );
     }
 
+    if (user.role !== "admin") {
+      const submissionEnabled = await isCmsFeatureEnabled("enablePropertySubmission");
+      if (!submissionEnabled) {
+        return NextResponse.json(
+          { error: "ثبت فایل ملکی جدید به‌صورت موقت توسط مدیریت سامانه متوقف شده است. لطفاً کمی بعد مجدداً تلاش کنید." },
+          { status: 503 }
+        );
+      }
+    }
+
     if (!ALLOWED_CREATOR_ROLES.includes(user.role)) {
       return NextResponse.json(
         { error: "حساب‌های کاربری متقاضی مسکن مجاز به ثبت مستقیم فایل نیستند. لطفاً نقش کاربری خود را به مالک یا مشاور تغییر دهید." },
         { status: 403 }
+      );
+    }
+
+    const createRate = checkRateLimit(`prop-create:${user.id}`, 20, 15 * 60 * 1000);
+    if (!createRate.success) {
+      return NextResponse.json(
+        { error: "تعداد ثبت آگهی شما در ۱۵ دقیقه گذشته به سقف مجاز رسیده است." },
+        { status: 429, headers: { "Retry-After": String(Math.ceil(createRate.resetMs / 1000)) } }
       );
     }
 
@@ -425,8 +467,18 @@ export async function POST(request: Request) {
     let developerCompanyName: string | null = null;
     if (user.role === "developer") {
       try {
-        if ("developerProfile" in prisma && typeof (prisma as any).developerProfile?.findUnique === "function") {
-          const devProf = await (prisma as any).developerProfile.findUnique({
+        const devDelegate = (
+          prisma as unknown as {
+            developerProfile?: {
+              findUnique: (args: {
+                where: { userId: string };
+                select: { companyName: true };
+              }) => Promise<{ companyName: string | null } | null>;
+            };
+          }
+        ).developerProfile;
+        if (devDelegate && typeof devDelegate.findUnique === "function") {
+          const devProf = await devDelegate.findUnique({
             where: { userId: user.id },
             select: { companyName: true }
           });
@@ -518,7 +570,7 @@ export async function POST(request: Request) {
               ? sanitizedImages
               : ["/property-default-cover.svg"]
           ),
-          videoTourUrl: (videoTourUrl || videoUrl) ? String(videoTourUrl || videoUrl).trim() : null,
+          videoTourUrl: sanitizeSafeMediaOrWebUrl(videoTourUrl || videoUrl),
           hasVirtualTour: Boolean(hasVirtualTour || virtualTour || virtualTourData),
           virtualTourData: virtualTourData
             ? (typeof virtualTourData === "string" ? virtualTourData : JSON.stringify(virtualTourData))
@@ -593,7 +645,7 @@ export async function POST(request: Request) {
       return { ...createdProperty, province: resolvedProvince, city: resolvedCity };
     });
 
-    // Fire-and-forget omni-channel real-time alert dispatch (in-app, Telegram, Bale, WhatsApp, Eitaa)
+    // Fire-and-forget omni-channel real-time alert dispatch (in-app, Telegram, Bale, Rubika, Eitaa)
     void dispatchPropertyAlerts({
       ...property,
       barterTerms: isBarter && barterTerms

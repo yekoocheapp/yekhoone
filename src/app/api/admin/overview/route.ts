@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { requireAdmin } from "@/lib/admin";
+import { requireAdminPermission } from "@/lib/admin";
 
 export async function GET() {
   try {
-    const auth = await requireAdmin();
+    const auth = await requireAdminPermission("admin:overview");
     if (auth.error) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
@@ -14,6 +14,7 @@ export async function GET() {
     const verifiedUsers = await prisma.user.count({ where: { isVerified: true } });
     const buyerCount = await prisma.user.count({ where: { role: "buyer" } });
     const sellerCount = await prisma.user.count({ where: { role: "seller" } });
+    const developerCount = await prisma.user.count({ where: { role: "developer" } });
     const agentCount = await prisma.user.count({ where: { role: "agent" } });
     const agencyUserCount = await prisma.user.count({ where: { role: "agency" } });
     const adminCount = await prisma.user.count({ where: { role: "admin" } });
@@ -64,6 +65,7 @@ export async function GET() {
           byRole: {
             buyer: buyerCount,
             seller: sellerCount,
+            developer: developerCount,
             agent: agentCount,
             agency: agencyUserCount,
             admin: adminCount

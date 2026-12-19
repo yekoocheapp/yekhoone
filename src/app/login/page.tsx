@@ -3,10 +3,11 @@
 import React, { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import AuthPageContent from "@/components/AuthPageContent";
+import { sanitizeNextUrl } from "@/lib/urlSafety";
 
 function LoginPageWrapper() {
   const searchParams = useSearchParams();
-  const next = searchParams.get("next") || "/";
+  const next = sanitizeNextUrl(searchParams.get("next"));
   const notice = searchParams.get("notice") || undefined;
 
   return <AuthPageContent defaultMode="signin" nextUrl={next} notice={notice} />;

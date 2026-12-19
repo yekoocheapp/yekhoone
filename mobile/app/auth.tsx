@@ -172,7 +172,7 @@ export default function AuthModalScreen() {
       setDevCode(res.devCode || null);
       setExpiryLeft(res.expiresInSeconds || 120);
       setResendLeft(res.resendCooldownSeconds || 60);
-      setIsExistingUserHint(res.isExistingUser);
+      setIsExistingUserHint(typeof res.isExistingUser === "boolean" ? res.isExistingUser : null);
       setStep("otp");
       Haptics.selectionAsync().catch(() => undefined);
       setTimeout(() => otpInputRef.current?.focus(), 180);
@@ -433,7 +433,11 @@ export default function AuthModalScreen() {
               <Text style={styles.stepHeading}>کد ۵ رقمی را وارد کنید</Text>
               <View style={styles.sentToRow}>
                 <Text style={styles.sentToLabel}>
-                  {isExistingUserHint ? "ورود به حساب" : "ثبت‌نام با شماره"}:
+                  {isExistingUserHint === true
+                    ? "ورود به حساب"
+                    : isExistingUserHint === false
+                    ? "ثبت‌نام با شماره"
+                    : "کد تأیید برای شماره"}:
                 </Text>
                 <Text style={styles.sentToNumber}>{ltrPhoneDisplay}</Text>
                 <Pressable

@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import prisma from "@/lib/prisma";
+import { getCurrentUser } from "@/lib/auth";
 
 function toFaDigits(value: number | string): string {
   return String(value).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
@@ -70,11 +72,12 @@ export async function generateMetadata({
         agentRole: true,
         agencyName: true,
         tags: true,
-        description: true
+        description: true,
+        moderationStatus: true
       }
     });
 
-    if (!property) {
+    if (!property || property.moderationStatus !== "approved") {
       return {
         title: "آگهی یافت نشد | یه خونه",
         description: "این آگهی ممکن است حذف شده یا منقضی شده باشد."
@@ -152,10 +155,54 @@ export async function generateMetadata({
   }
 }
 
-export default function PropertyDetailLayout({
-  children
+export default async function PropertyDetailLayout({
+  children,
+  params
 }: {
   children: React.ReactNode;
+  params: Promise<{ id: string }>;
 }) {
+  const { id } = await params;
+  const propId = Number(id);
+  if (!Number.isInteger(propId) || propId <= 0) {
+    notFound();
+  }
+
+  const property = await prisma.property.findUnique({
+    where: { id: propId },
+    select: {
+      id: true,
+      moderationStatus: true,
+      userId: true,
+      agencyId: true,
+      agentPhone: true
+    }
+  });
+
+  if (!property) {
+    notFound();
+  }
+
+  if (property.moderationStatus !== "approved") {
+    const currentUser = await getCurrentUser();
+    const isOwner = Boolean(currentUser && property.userId && property.userId === currentUser.id);
+    const isAgencyManager = Boolean(
+      currentUser &&
+        currentUser.role === "agency" &&
+        currentUser.agencyId &&
+        property.agencyId === currentUser.agencyId
+    );
+    const isAssignedAgent = Boolean(
+      currentUser &&
+        property.agentPhone &&
+        ((currentUser.phone && property.agentPhone === currentUser.phone) ||
+          (currentUser.contact && property.agentPhone === currentUser.contact))
+    );
+    const isAdmin = currentUser?.role === "admin";
+    if (!isOwner && !isAgencyManager && !isAssignedAgent && !isAdmin) {
+      notFound();
+    }
+  }
+
   return children;
 }
