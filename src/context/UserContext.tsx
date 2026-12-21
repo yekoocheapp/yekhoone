@@ -60,7 +60,7 @@ interface UserContextType {
   isFavorite: (propertyId: number) => boolean;
 
   // Classic sign-up & sign-in for everyone
-  signUpClassic: (data: { firstName: string; lastName: string; contact: string; password?: string; role?: UserRole; province?: string; city?: string; captchaToken?: string; captchaAnswer?: string; extraFields?: Record<string, unknown> }) => Promise<{ success: boolean; error?: string; userName?: string }>;
+  signUpClassic: (data: { firstName: string; lastName: string; contact: string; password?: string; role?: UserRole; province?: string; city?: string; captchaToken?: string; captchaAnswer?: string; extraFields?: Record<string, unknown> }) => Promise<{ success: boolean; error?: string; fieldErrors?: Record<string, string>; userName?: string }>;
   signInClassic: (data: { contact: string; password?: string; captchaToken?: string; captchaAnswer?: string }) => Promise<{
     success: boolean;
     error?: string;
@@ -428,7 +428,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   };
 
   // Step 1: Real Database Sign-Up via Backend API
-  const signUpClassic = async (data: { firstName: string; lastName: string; contact: string; password?: string; role?: UserRole; province?: string; city?: string; captchaToken?: string; captchaAnswer?: string; extraFields?: Record<string, unknown> }): Promise<{ success: boolean; error?: string; userName?: string }> => {
+  const signUpClassic = async (data: { firstName: string; lastName: string; contact: string; password?: string; role?: UserRole; province?: string; city?: string; captchaToken?: string; captchaAnswer?: string; extraFields?: Record<string, unknown> }): Promise<{ success: boolean; error?: string; fieldErrors?: Record<string, string>; userName?: string }> => {
     const chosenRole: UserRole = data.role && data.role !== "guest" ? data.role : "buyer";
     const chosenProvince = data.province || activeProvince || DEFAULT_PROVINCE;
     const chosenCity = data.city || activeCity || DEFAULT_CITY;
@@ -452,7 +452,11 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
 
       const json = await res.json();
       if (!res.ok) {
-        return { success: false, error: json.error || "خطا در ثبت‌نام در پایگاه داده." };
+        return {
+          success: false,
+          error: json.error || "خطا در ثبت‌نام در پایگاه داده.",
+          fieldErrors: json.fieldErrors && typeof json.fieldErrors === "object" ? json.fieldErrors : undefined
+        };
       }
 
       const u = json.user;

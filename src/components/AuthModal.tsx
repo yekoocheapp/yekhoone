@@ -38,7 +38,7 @@ export default function AuthModal({
       <div className="fixed inset-0" onClick={onClose} />
 
       {/* Modal Card */}
-      <div className="relative w-full max-w-xl bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] z-10 animate-in zoom-in-95 duration-200">
+      <div className="relative w-full max-w-2xl bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] z-10 animate-in zoom-in-95 duration-200">
         {/* Header */}
         <div className="px-5 sm:px-8 py-4 sm:py-5 border-b border-slate-800/80 flex items-center justify-between gap-4 bg-slate-950/40">
           <div className="flex items-center gap-3">

@@ -31,6 +31,8 @@ import {
 import { useUser } from "@/context/UserContext";
 import CityLocationModal from "@/components/CityLocationModal";
 import MessengerAlertsPanel from "@/components/MessengerAlertsPanel";
+import BrandLogoUploader from "@/components/BrandLogoUploader";
+import VerifiedBadge from "@/components/VerifiedBadge";
 import BuyerDashboardView from "@/components/profile/BuyerDashboardView";
 import AgentDashboardView from "@/components/profile/AgentDashboardView";
 import SellerDashboardView from "@/components/profile/SellerDashboardView";
@@ -76,6 +78,79 @@ export default function ProfilePage() {
   const [roleErrorMsg, setRoleErrorMsg] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [settingsBrandLogo, setSettingsBrandLogo] = useState<string | null>(null);
+  const [settingsBrandName, setSettingsBrandName] = useState<string>("");
+  const [brandVerified, setBrandVerified] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (currentRole !== "agency" && currentRole !== "developer") return;
+    let active = true;
+    const endpoint =
+      currentRole === "agency" ? "/api/profile/agency" : "/api/profile/developer";
+    fetch(endpoint, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data?.success) return;
+        if (currentRole === "agency") {
+          setSettingsBrandLogo(data.agency?.logo || null);
+          setSettingsBrandName(data.agency?.name || "");
+          setBrandVerified(Boolean(data.agency?.isVerified));
+        } else {
+          setSettingsBrandLogo(data.developerProfile?.logo || null);
+          setSettingsBrandName(data.developerProfile?.companyName || "");
+          setBrandVerified(Boolean(data.developerProfile?.isVerifiedDeveloper));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [settingsModalOpen, currentRole]);
+
+  useEffect(() => {
+    const onLogoUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<{ role?: string; logo?: string | null }>).detail;
+      if (detail?.role === currentRole) {
+        setSettingsBrandLogo(detail.logo ?? null);
+      }
+    };
+    window.addEventListener("yekhoone:brand-logo-updated", onLogoUpdated);
+    return () => window.removeEventListener("yekhoone:brand-logo-updated", onLogoUpdated);
+  }, [currentRole]);
+
+  const hasCustomHeaderLogo = Boolean(
+    (currentRole === "agency" || currentRole === "developer") &&
+      settingsBrandLogo &&
+      settingsBrandLogo.trim() &&
+      !(currentRole === "agency" && settingsBrandLogo === "/logo.jpg")
+  );
+  const isOfficiallyVerified = Boolean(baseUser?.isVerified || brandVerified);
+
+  const handleSettingsLogoChange = async (nextLogo: string | null) => {
+    setSettingsBrandLogo(nextLogo);
+    const endpoint =
+      currentRole === "agency" ? "/api/profile/agency" : "/api/profile/developer";
+    const payload =
+      currentRole === "agency"
+        ? { logo: nextLogo }
+        : { companyName: settingsBrandName || undefined, logo: nextLogo };
+    const res = await fetch(endpoint, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.error || "خطا در ذخیره لوگو");
+    }
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("yekhoone:brand-logo-updated", {
+          detail: { role: currentRole, logo: nextLogo }
+        })
+      );
+    }
+  };
 
   const handleSwitchRole = async (newRole: "buyer" | "seller" | "developer" | "agent" | "agency") => {
     if (newRole === currentRole) return;
@@ -287,27 +362,64 @@ export default function ProfilePage() {
           <div className="absolute top-0 left-0 w-80 h-80 bg-amber-500/5 rounded-full blur-3xl pointer-events-none" />
 
           <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-            {/* User Info */}
+            {/* User / Brand Info */}
             <div className="flex items-start sm:items-center gap-4">
-              <div className="relative w-16 h-16 sm:w-18 sm:h-18 rounded-2xl bg-gradient-to-br from-amber-500 to-amber-600 text-slate-950 font-black text-2xl flex items-center justify-center shrink-0 shadow-lg shadow-amber-500/20 border-2 border-amber-400/30">
-                {baseUser?.fullName ? baseUser.fullName.charAt(0) : "م"}
+              <div
+                className={`relative w-16 h-16 sm:w-18 sm:h-18 rounded-2xl overflow-hidden flex items-center justify-center shrink-0 shadow-lg border-2 ${
+                  hasCustomHeaderLogo
+                    ? "bg-slate-950 border-sky-400/35 shadow-sky-500/10"
+                    : "bg-gradient-to-br from-amber-500 to-amber-600 text-slate-950 font-black text-2xl shadow-amber-500/20 border-amber-400/30"
+                }`}
+              >
+                {hasCustomHeaderLogo ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={settingsBrandLogo!}
+                    alt={settingsBrandName || baseUser?.fullName || "لوگو"}
+                    className="w-full h-full object-cover"
+                  />
+                ) : baseUser?.fullName ? (
+                  baseUser.fullName.charAt(0)
+                ) : (
+                  "م"
+                )}
               </div>
 
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <h1 className="text-lg sm:text-2xl font-black text-white">
-                    {baseUser?.fullName || "کاربر گرامی"}
-                  </h1>
+                  <div className="inline-flex items-center gap-1.5">
+                    <h1 className="text-lg sm:text-2xl font-black text-white">
+                      {baseUser?.fullName || "کاربر گرامی"}
+                    </h1>
+                    {isOfficiallyVerified && (
+                      <VerifiedBadge
+                        size="lg"
+                        title={
+                          currentRole === "agency"
+                            ? "این دپارتمان املاک توسط سوپر ادمین سامانه یه خونه تأیید رسمی شده است"
+                            : currentRole === "developer"
+                            ? "این شرکت سازنده توسط سوپر ادمین سامانه یه خونه تأیید رسمی شده است"
+                            : "حساب کاربری تأییدشده توسط سامانه یه خونه"
+                        }
+                      />
+                    )}
+                  </div>
                   <span className={`inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-xs font-black border ${currentRoleInfo.badgeColor}`}>
                     <RoleIcon className="w-3.5 h-3.5" />
                     {currentRoleInfo.title}
                   </span>
 
                   {/* True Database Verification Status */}
-                  {baseUser?.isVerified ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                      <ShieldCheck className="w-3 h-3" />
-                      احراز هویت شده
+                  {isOfficiallyVerified ? (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#1D9BF0]/15 text-sky-300 border border-[#1D9BF0]/35">
+                      <VerifiedBadge size="xs" />
+                      <span>
+                        {currentRole === "agency"
+                          ? "دپارتمان تأییدشده"
+                          : currentRole === "developer"
+                          ? "سازنده تأییدشده"
+                          : "تأییدشده رسمی"}
+                      </span>
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-amber-500/10 text-amber-400 border border-amber-500/20">
@@ -455,6 +567,27 @@ export default function ProfilePage() {
                   <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
                   <span>{roleErrorMsg}</span>
                 </div>
+              )}
+
+              {/* SECTION 0: BRAND LOGO MANAGEMENT FOR AGENCIES & DEVELOPERS */}
+              {(currentRole === "agency" || currentRole === "developer") && (
+                <BrandLogoUploader
+                  value={settingsBrandLogo}
+                  onChange={handleSettingsLogoChange}
+                  label={
+                    currentRole === "agency"
+                      ? "لوگوی رسمی دپارتمان / آژانس املاک"
+                      : "لوگوی رسمی شرکت سازنده / انبوه‌ساز"
+                  }
+                  helperText={
+                    currentRole === "agency"
+                      ? "می‌توانید لوگوی دپارتمان املاک را انتخاب، برش، جایگزین یا حذف کنید؛ فشرده‌سازی هوشمند به‌صورت خودکار انجام می‌شود."
+                      : "می‌توانید لوگوی شرکت ساختمانی را انتخاب، برش، جایگزین یا حذف کنید؛ فشرده‌سازی هوشمند به‌صورت خودکار انجام می‌شود."
+                  }
+                  accent={currentRole === "agency" ? "purple" : "teal"}
+                  fallbackIcon={currentRole === "agency" ? "agency" : "developer"}
+                  defaultPlaceholderUrl={currentRole === "agency" ? "/logo.jpg" : undefined}
+                />
               )}
 
               {/* SECTION 1: CHANGE USER CATEGORY (تغییر رسته کاربری) */}

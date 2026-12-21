@@ -5,19 +5,14 @@ import Image from "next/image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import Tehran3DMap from "@/components/Tehran3DMap";
-import BuildingInspectorDrawer from "@/components/BuildingInspectorDrawer";
-import BuildingManagementModal from "@/components/BuildingManagementModal";
+import BuildingInspectorDrawer, { type MapListingDetail } from "@/components/BuildingInspectorDrawer";
 import CityLocationModal from "@/components/CityLocationModal";
 import { useUser } from "@/context/UserContext";
 import { getCityCenter } from "@/data/iranLocations";
+import { formatPersianNumber, parsePositiveNumber } from "@/data/properties";
 import {
   TehranBuilding,
-  BuildingFloor,
-  BuildingUnit,
-  TEHRAN_BUILDINGS,
-  TEHRAN_DISTRICTS,
-  getBuildingById,
-  getBuildingByPropertyId
+  TEHRAN_DISTRICTS
 } from "@/data/buildings";
 import {
   Search,
@@ -47,19 +42,15 @@ function MapPageContent() {
   const { activeProvince, activeCity } = useUser();
   const [cityModalOpen, setCityModalOpen] = useState<boolean>(false);
   const [buildingsList, setBuildingsList] = useState<TehranBuilding[]>([]);
+  const [listingsByBuildingId, setListingsByBuildingId] = useState<Record<string, MapListingDetail>>({});
   const [selectedBuilding, setSelectedBuilding] = useState<TehranBuilding | null>(null);
   const [activeDistrictId, setActiveDistrictId] = useState<string>("saadat-abad");
   const [districtDropdownOpen, setDistrictDropdownOpen] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [filterOnlyActive, setFilterOnlyActive] = useState<boolean>(false);
 
-  // Strict Role-Based Permissions: 'home_seeker' (view-only) vs 'seller_agent' (management)
+  // Role toggle state kept strictly for map view preference
   const [userRole, setUserRole] = useState<"home_seeker" | "seller_agent">("home_seeker");
-
-  // Building Management & Unit Pricing Modal State (for Sellers/Agents)
-  const [manageModalOpen, setManageModalOpen] = useState<boolean>(false);
-  const [editingUnit, setEditingUnit] = useState<BuildingUnit | null>(null);
-  const [editingFloor, setEditingFloor] = useState<BuildingFloor | null>(null);
 
   // Load real database properties onto the 2D map scoped to activeProvince & activeCity
   useEffect(() => {
@@ -71,54 +62,91 @@ function MapPageContent() {
       .then((res) => res.json())
       .then((data) => {
         if (!mounted || !data?.success || !Array.isArray(data.properties)) return;
-        interface ApiMapProperty {
-          id: number | string;
-          title: string;
-          district?: string | null;
-          address?: string | null;
-          type?: string | null;
-          propertyType?: string | null;
-          meters?: number | string | null;
-          bedrooms?: number | string | null;
-          floor?: number | string | null;
-          totalFloors?: number | string | null;
-          unitsPerFloor?: number | string | null;
-          age?: number | string | null;
-          deposit?: number | string | null;
-          rent?: number | string | null;
-          totalPrice?: number | string | null;
-          hasElevator?: boolean;
-          hasParking?: boolean;
-          hasStorage?: boolean;
-          hasRoofGarden?: boolean;
-          hasPoolSaunaJacuzzi?: boolean;
-          hasVirtualTour?: boolean;
-          locationVisibility?: string | null;
-          coordinates?: { lat: number; lng: number } | null;
-        }
-        const rawProperties = data.properties as ApiMapProperty[];
+        const rawProperties = data.properties as Array<Partial<MapListingDetail> & { id: number | string; title: string }>;
+        const nextListingsMap: Record<string, MapListingDetail> = {};
         const mapped: TehranBuilding[] = rawProperties
           .filter(
-            (p): p is ApiMapProperty & { coordinates: { lat: number; lng: number } } =>
+            (p): p is Partial<MapListingDetail> & { id: number | string; title: string; coordinates: { lat: number; lng: number } } =>
               p.locationVisibility !== "hidden" &&
               Boolean(p.coordinates) &&
               typeof p.coordinates?.lat === "number" &&
               typeof p.coordinates?.lng === "number"
           )
           .map((p) => {
+            const buildingId = `prop-bldg-${p.id}`;
+            const realListing: MapListingDetail = {
+              id: p.id,
+              title: p.title,
+              type: p.type ?? null,
+              propertyType: p.propertyType ?? null,
+              province: p.province ?? null,
+              city: p.city ?? null,
+              district: p.district ?? null,
+              address: p.address ?? null,
+              meters: p.meters ?? null,
+              bedrooms: p.bedrooms ?? null,
+              floor: p.floor ?? null,
+              totalFloors: p.totalFloors ?? null,
+              unitsPerFloor: p.unitsPerFloor ?? null,
+              age: p.age ?? null,
+              frontageMeters: p.frontageMeters ?? null,
+              totalPrice: p.totalPrice ?? null,
+              pricePerMeter: p.pricePerMeter ?? null,
+              deposit: p.deposit ?? null,
+              rent: p.rent ?? null,
+              orientation: p.orientation ?? null,
+              deedStatus: p.deedStatus ?? null,
+              coolingSystem: p.coolingSystem ?? null,
+              heatingSystem: p.heatingSystem ?? null,
+              flooring: p.flooring ?? null,
+              hasParking: Boolean(p.hasParking),
+              hasElevator: Boolean(p.hasElevator),
+              hasStorage: Boolean(p.hasStorage),
+              hasBalcony: Boolean(p.hasBalcony),
+              hasRoofGarden: Boolean(p.hasRoofGarden),
+              hasPoolSaunaJacuzzi: Boolean(p.hasPoolSaunaJacuzzi),
+              hasFiberInternet: Boolean(p.hasFiberInternet),
+              hasCentralAntenna: Boolean(p.hasCentralAntenna),
+              hasWaterPumpTank: Boolean(p.hasWaterPumpTank),
+              hasVirtualTour: Boolean(p.hasVirtualTour),
+              isBarter: Boolean(p.isBarter),
+              isPartnership: Boolean(p.isPartnership),
+              isVerified: Boolean(p.isVerified),
+              images: Array.isArray(p.images) ? p.images : null,
+              description: p.description ?? null,
+              agencyName: p.agencyName ?? null,
+              agentName: p.agentName ?? null,
+              agency: p.agency ?? null,
+              barterTerms: p.barterTerms ?? null,
+              partnershipTerms: p.partnershipTerms ?? null,
+              locationVisibility: p.locationVisibility ?? "exact",
+              locationRadiusMeters: p.locationRadiusMeters ?? null,
+              coordinates: {
+                lat: p.coordinates.lat,
+                lng: p.coordinates.lng
+              }
+            };
+            nextListingsMap[buildingId] = realListing;
+
             const unitStatus = p.type === "rent" ? "rent" : "sale";
-            const totalFloors = Math.max(1, Number(p.totalFloors) || 1);
-            const floorNum = Math.max(1, Number(p.floor) || 1);
+            const totalFloors = parsePositiveNumber(p.totalFloors);
+            const floorNum = parsePositiveNumber(p.floor);
+            const frontageNum = parsePositiveNumber(p.frontageMeters);
+            const metersNum = parsePositiveNumber(p.meters);
+            const bedroomsNum = parsePositiveNumber(p.bedrooms);
+
             return {
-              id: `prop-bldg-${p.id}`,
+              id: buildingId,
               name: p.title,
               district: p.district || activeCity || "تهران",
               street: p.address || p.district || activeCity || "تهران",
               plaque: `کد YK-${Number(p.id) + 1040}`,
               fullAddress: p.address || p.district || activeCity || "تهران",
               totalFloors,
-              unitsCount: Math.max(1, totalFloors * (Number(p.unitsPerFloor) || 1)),
-              age: Number(p.age) || 0,
+              unitsCount: totalFloors > 0 && parsePositiveNumber(p.unitsPerFloor) > 0
+                ? totalFloors * parsePositiveNumber(p.unitsPerFloor)
+                : 0,
+              age: p.age !== undefined && p.age !== null && Number.isFinite(Number(p.age)) ? Number(p.age) : 0,
               architecturalStyle: "modern-glass" as const,
               amenities: {
                 hasElevator: Boolean(p.hasElevator),
@@ -135,23 +163,23 @@ function MapPageContent() {
                 lng: p.coordinates.lng
               },
               worldPosition: { x: 0, z: 0 },
-              dimensions: { width: 14, depth: 14, height: totalFloors * 3.5 },
+              dimensions: { width: frontageNum, depth: 0, height: totalFloors * 3.5 },
               floors: [
                 {
-                  floorNumber: floorNum,
-                  floorLabel: `طبقه ${floorNum}`,
+                  floorNumber: floorNum || 0,
+                  floorLabel: floorNum > 0 ? `طبقه ${floorNum}` : "",
                   units: [
                     {
                       id: `unit-prop-${p.id}`,
                       unitNumber: p.propertyType || "واحد آگهی‌شده",
-                      floor: floorNum,
-                      meters: Number(p.meters) || 0,
-                      bedrooms: Number(p.bedrooms) || 0,
+                      floor: floorNum || 0,
+                      meters: metersNum,
+                      bedrooms: bedroomsNum,
                       status: unitStatus,
                       propertyId: Number(p.id),
-                      deposit: Number(String(p.deposit || 0).replace(/[,_\s]/g, "")) || 0,
-                      rent: Number(String(p.rent || 0).replace(/[,_\s]/g, "")) || 0,
-                      totalPrice: Number(String(p.totalPrice || 0).replace(/[,_\s]/g, "")) || 0,
+                      deposit: parsePositiveNumber(p.deposit),
+                      rent: parsePositiveNumber(p.rent),
+                      totalPrice: parsePositiveNumber(p.totalPrice),
                       hasVirtualTour: Boolean(p.hasVirtualTour)
                     }
                   ]
@@ -159,6 +187,7 @@ function MapPageContent() {
               ]
             };
           });
+        setListingsByBuildingId(nextListingsMap);
         setBuildingsList(mapped);
 
         const propertyIdParam = searchParams.get("propertyId");
@@ -199,26 +228,6 @@ function MapPageContent() {
 
   const handleSelectBuildingFromMap = (bldg: TehranBuilding | null) => {
     setSelectedBuilding(bldg);
-  };
-
-  // Agent/Seller edits building or unit
-  const handleSaveBuildingUpdates = (updatedBuilding: TehranBuilding) => {
-    setBuildingsList((prev) =>
-      prev.map((b) => (b.id === updatedBuilding.id ? updatedBuilding : b))
-    );
-    setSelectedBuilding(updatedBuilding);
-  };
-
-  const handleOpenEditBuilding = () => {
-    setEditingUnit(null);
-    setEditingFloor(null);
-    setManageModalOpen(true);
-  };
-
-  const handleOpenEditUnit = (unit: BuildingUnit, floor: BuildingFloor) => {
-    setEditingUnit(unit);
-    setEditingFloor(floor);
-    setManageModalOpen(true);
   };
 
   const currentDistrict = TEHRAN_DISTRICTS.find((d) => d.id === activeDistrictId) || TEHRAN_DISTRICTS[0];
@@ -358,7 +367,10 @@ function MapPageContent() {
                           </span>
                         </div>
                         <p className="text-[11px] text-slate-400 truncate mt-0.5">
-                          {b.street} • {b.plaque} • بر: {b.dimensions?.width || 18}م
+                          {b.street} • {b.plaque}
+                          {b.floors[0]?.units[0]?.meters
+                            ? ` • ${formatPersianNumber(b.floors[0].units[0].meters)} متر`
+                            : ""}
                         </p>
                       </div>
                       <ChevronLeft className="w-4 h-4 text-slate-600 group-hover:text-amber-400 shrink-0" />
@@ -433,34 +445,12 @@ function MapPageContent() {
         />
       </main>
 
-      {/* ==================== 2D BUILDING FACADE & UNIT INSPECTOR DRAWER ==================== */}
+      {/* ==================== REAL LISTING INSPECTOR DRAWER ==================== */}
       <BuildingInspectorDrawer
-        building={selectedBuilding}
+        listing={selectedBuilding ? listingsByBuildingId[selectedBuilding.id] || null : null}
         onClose={() => setSelectedBuilding(null)}
-        userRole={userRole}
-        onEditBuilding={handleOpenEditBuilding}
-        onEditUnit={handleOpenEditUnit}
-        onRequestAgentMode={() => {
-          setUserRole("seller_agent");
-          setManageModalOpen(true);
-        }}
       />
 
-      {/* ==================== SELLER & AGENT MANAGEMENT MODAL ==================== */}
-      {selectedBuilding && (
-        <BuildingManagementModal
-          isOpen={manageModalOpen}
-          onClose={() => {
-            setManageModalOpen(false);
-            setEditingUnit(null);
-            setEditingFloor(null);
-          }}
-          building={selectedBuilding}
-          initialUnit={editingUnit}
-          initialFloor={editingFloor}
-          onSaveBuilding={handleSaveBuildingUpdates}
-        />
-      )}
       <CityLocationModal
         isOpen={cityModalOpen}
         onClose={() => setCityModalOpen(false)}

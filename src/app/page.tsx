@@ -44,7 +44,8 @@ import {
   initialProperties,
   Property,
   formatPersianNumber,
-  formatMillionsToPersian
+  formatMillionsToPersian,
+  getEffectivePricePerMeter
 } from "@/data/properties";
 import {
   Search,
@@ -1435,14 +1436,25 @@ export default function HomePage() {
                     </div>
                   ) : prop.type === "barter" ? (
                     <div className="space-y-1 mb-4">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-slate-400">
+                      <div className="flex items-center justify-between text-xs gap-2">
+                        <span className="text-slate-400 shrink-0">
                           {isBuyerDemand ? "بودجه / ارزش تهاتر:" : "ارزش کارشناسی تهاتر:"}
                         </span>
                         <span className={`font-extrabold text-base ${isBuyerDemand ? "text-violet-300" : "text-sky-400"}`}>
                           {formatPersianNumber(prop.totalPrice || 0)} تومان
                         </span>
                       </div>
+                      {!isBuyerDemand && (() => {
+                        const ppm = getEffectivePricePerMeter(prop.totalPrice, prop.meters, prop.pricePerMeter);
+                        return ppm > 0 ? (
+                          <div className="flex items-center justify-between text-xs gap-2">
+                            <span className="text-slate-500 shrink-0">قیمت هر متر:</span>
+                            <span className="font-bold text-slate-300">
+                              {formatPersianNumber(ppm)} تومان
+                            </span>
+                          </div>
+                        ) : null;
+                      })()}
                       {prop.barterTerms?.cashDeltaTomans ? (
                         <div className="flex items-center justify-between text-[11px] text-slate-400">
                           <span>سقف سرک نقدی:</span>
@@ -1467,16 +1479,31 @@ export default function HomePage() {
                         </span>
                       </div>
                     </div>
-                  ) : (
-                    <div className="flex items-center justify-between mb-4">
-                      <span className="text-xs text-slate-400">
-                        {isBuyerDemand ? "بودجه:" : "قیمت کل:"}
-                      </span>
-                      <span className={`font-extrabold text-base ${isBuyerDemand ? "text-violet-300" : "text-amber-400"}`}>
-                        {formatPersianNumber(prop.totalPrice || 0)} تومان
-                      </span>
-                    </div>
-                  )}
+                  ) : (() => {
+                    const ppm = !isBuyerDemand
+                      ? getEffectivePricePerMeter(prop.totalPrice, prop.meters, prop.pricePerMeter)
+                      : 0;
+                    return (
+                      <div className="space-y-1.5 mb-4">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs text-slate-400 shrink-0">
+                            {isBuyerDemand ? "بودجه:" : "قیمت کل:"}
+                          </span>
+                          <span className={`font-extrabold text-base ${isBuyerDemand ? "text-violet-300" : "text-amber-400"}`}>
+                            {formatPersianNumber(prop.totalPrice || 0)} تومان
+                          </span>
+                        </div>
+                        {ppm > 0 && (
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="text-slate-500 shrink-0">قیمت هر متر:</span>
+                            <span className="font-bold text-slate-300">
+                              {formatPersianNumber(ppm)} تومان
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {/* Map Shortcut (Only if location is set & visible on map, not hidden or buyer request) */}
                   {!isBuyerDemand && prop.locationVisibility !== "hidden" && (

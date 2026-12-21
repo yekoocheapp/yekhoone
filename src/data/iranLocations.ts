@@ -1249,8 +1249,53 @@ export function normalizeIranMobile(raw: string): string {
 }
 
 export function isValidIranMobile(raw: string): boolean {
-  const normalized = normalizeIranMobile(raw);
-  return /^09\d{9}$/.test(normalized);
+  const input = String(raw || "").trim();
+  if (!input || input.includes("@")) return false;
+  const normalized = normalizeIranMobile(input);
+  if (!/^09\d{9}$/.test(normalized)) return false;
+
+  // Enforce real Iranian mobile operator prefixes
+  const p = Number(normalized.slice(1, 4));
+  const validOperator =
+    (p >= 910 && p <= 919) ||
+    (p >= 990 && p <= 996) ||
+    (p >= 900 && p <= 905) ||
+    p === 930 ||
+    p === 933 ||
+    (p >= 935 && p <= 939) ||
+    p === 941 ||
+    (p >= 920 && p <= 923) ||
+    p === 998 ||
+    p === 999 ||
+    p === 932 ||
+    p === 934;
+  if (!validOperator) return false;
+
+  // Reject obvious dummy/fake patterns
+  const subscriber = normalized.slice(1);
+  const tail = subscriber.slice(3);
+  if (
+    /^9(\d)\1{8}$/.test(subscriber) ||
+    /^9\d(\d)\1{7}$/.test(subscriber) ||
+    /(\d)\1{5,}/.test(tail) ||
+    subscriber.slice(1) === "123456789" ||
+    subscriber.slice(1) === "987654321" ||
+    [
+      "1234567",
+      "2345678",
+      "3456789",
+      "0123456",
+      "7654321",
+      "9876543",
+      "8765432",
+      "6543210"
+    ].includes(tail) ||
+    /^(\d)(\d)\1\2\1\2\1$/.test(tail)
+  ) {
+    return false;
+  }
+
+  return true;
 }
 
 export const POPULAR_IRAN_CITIES: Array<{ province: string; city: string }> = [

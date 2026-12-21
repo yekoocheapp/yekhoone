@@ -9,6 +9,7 @@ import {
   TEHRAN_DISTRICTS,
   getActiveUnitsInBuilding
 } from "@/data/buildings";
+import { formatPersianNumber } from "@/data/properties";
 import {
   Compass,
   Maximize2,
@@ -314,7 +315,9 @@ export default function Tehran3DMap({
       const hasRent = rentUnits.length > 0;
       const hasSale = saleUnits.length > 0;
       const isSelected = selectedBuildingId === bldg.id;
-      const frontageWidth = bldg.dimensions?.width || 18;
+      const frontageWidth = bldg.dimensions?.width && bldg.dimensions.width > 0 ? bldg.dimensions.width : 0;
+      const primaryUnit = rentUnits[0] || saleUnits[0];
+      const unitMeters = primaryUnit?.meters && primaryUnit.meters > 0 ? primaryUnit.meters : 0;
 
       const el = document.createElement("div");
       el.className = "group cursor-pointer select-none";
@@ -330,9 +333,9 @@ export default function Tehran3DMap({
 
       let priceLabel = "";
       if (hasRent && rentUnits[0].deposit) {
-        priceLabel = `${rentUnits[0].deposit / 1000000}م ودیعه`;
+        priceLabel = `${formatPersianNumber(Math.round(rentUnits[0].deposit / 1000000))}م ودیعه`;
       } else if (hasSale && saleUnits[0].totalPrice) {
-        priceLabel = `${(saleUnits[0].totalPrice / 1000000000).toFixed(0)}میلیارد`;
+        priceLabel = `${formatPersianNumber(Number((saleUnits[0].totalPrice / 1000000000).toFixed(1)))} میلیارد`;
       } else {
         priceLabel = bldg.name;
       }
@@ -352,13 +355,20 @@ export default function Tehran3DMap({
       const labelSpan = document.createElement("span");
       labelSpan.textContent = String(priceLabel || "");
 
-      const frontageSpan = document.createElement("span");
-      frontageSpan.className = "text-[9px] opacity-80 border-r border-black/20 pr-1 mr-0.5";
-      frontageSpan.textContent = `${frontageWidth}م بر`;
-
       pill.appendChild(pulseDot);
       pill.appendChild(labelSpan);
-      pill.appendChild(frontageSpan);
+
+      if (frontageWidth > 0) {
+        const frontageSpan = document.createElement("span");
+        frontageSpan.className = "text-[9px] opacity-80 border-r border-black/20 pr-1 mr-0.5";
+        frontageSpan.textContent = `${formatPersianNumber(frontageWidth)}م بر`;
+        pill.appendChild(frontageSpan);
+      } else if (unitMeters > 0) {
+        const metersSpan = document.createElement("span");
+        metersSpan.className = "text-[9px] opacity-80 border-r border-black/20 pr-1 mr-0.5";
+        metersSpan.textContent = `${formatPersianNumber(unitMeters)}م`;
+        pill.appendChild(metersSpan);
+      }
 
       const pinStem = document.createElement("div");
       pinStem.className = `w-2.5 h-2.5 rotate-45 -mt-1 shadow-md ${badgeColor}`;

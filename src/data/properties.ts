@@ -162,6 +162,36 @@ export function formatPersianNumber(num: number | string): string {
   return new Intl.NumberFormat("fa-IR").format(parsed);
 }
 
+/**
+ * Parses a numeric value safely across Persian/Arabic digits, commas, underscores, and spaces.
+ */
+export function parsePositiveNumber(value: unknown): number {
+  if (value === undefined || value === null || value === "") return 0;
+  const normalized = String(value)
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776))
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632))
+    .replace(/[,،_\s]/g, "")
+    .trim();
+  const num = Number(normalized);
+  return Number.isFinite(num) && num > 0 ? num : 0;
+}
+
+/**
+ * Returns the explicit pricePerMeter if valid (> 0), otherwise computes Math.round(totalPrice / meters).
+ */
+export function getEffectivePricePerMeter(
+  totalPrice: unknown,
+  meters: unknown,
+  explicitPricePerMeter?: unknown
+): number {
+  const explicit = parsePositiveNumber(explicitPricePerMeter);
+  if (explicit > 0) return Math.round(explicit);
+  const total = parsePositiveNumber(totalPrice);
+  const area = parsePositiveNumber(meters);
+  if (total > 0 && area > 0) return Math.round(total / area);
+  return 0;
+}
+
 export function formatMillionsToPersian(millions: number): string {
   if (!Number.isFinite(millions) || millions <= 0) return "۰ تومان";
   if (millions < 1) {

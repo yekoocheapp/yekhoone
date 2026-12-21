@@ -141,15 +141,36 @@ export function validateIranMobileSubscriber(raw: string): IranMobileValidationR
     };
   }
 
-  // Reject obvious fake repeated numbers like 9000000000 or 9111111111
-  if (/^9(\d)\1{8}$/.test(digits) || /^9\d(\d)\1{7}$/.test(digits)) {
+  // Reject obvious fake repeated, sequential, or alternating numbers
+  const tail = digits.slice(3);
+  const DUMMY_SEQUENTIAL_TAILS = new Set([
+    "1234567",
+    "2345678",
+    "3456789",
+    "0123456",
+    "7654321",
+    "9876543",
+    "8765432",
+    "6543210",
+  ]);
+  const isAllOrMostlyRepeated =
+    /^9(\d)\1{8}$/.test(digits) ||
+    /^9\d(\d)\1{7}$/.test(digits) ||
+    /(\d)\1{5,}/.test(tail);
+  const isSequentialRun =
+    digits.slice(1) === "123456789" ||
+    digits.slice(1) === "987654321" ||
+    DUMMY_SEQUENTIAL_TAILS.has(tail);
+  const isAlternatingDummy = /^(\d)(\d)\1\2\1\2\1$/.test(tail);
+
+  if (isAllOrMostlyRepeated || isSequentialRun || isAlternatingDummy) {
     return {
       valid: false,
       digits,
       canonical09,
       e164,
       operator,
-      error: "شماره واردشده معتبر نیست",
+      error: "شماره واردشده واقعی به نظر نمی‌رسد؛ لطفاً شماره موبایل حقیقی خود را وارد کنید.",
       strippedLeadingZero,
       strippedCountryPrefix,
     };

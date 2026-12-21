@@ -17,7 +17,7 @@ import {
   ArrowRightLeft
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
-import { formatPersianNumber, initialProperties } from "@/data/properties";
+import { formatPersianNumber, getEffectivePricePerMeter, initialProperties } from "@/data/properties";
 
 interface BookmarkedProperty {
   id: number;
@@ -30,6 +30,7 @@ interface BookmarkedProperty {
   deposit: number;
   rent: number;
   totalPrice?: number | null;
+  pricePerMeter?: number | null;
   isBarter?: boolean;
   isPartnership?: boolean;
   images?: string[] | string | null;
@@ -262,14 +263,27 @@ export default function BookmarkedPropertiesPanel() {
                           </span>
                         </div>
                       </div>
-                    ) : (
-                      <div className="flex justify-between items-center text-xs">
-                        <span className="text-slate-400">قیمت کل:</span>
-                        <span className="font-extrabold text-amber-400 text-sm">
-                          {prop.totalPrice ? `${formatPersianNumber(prop.totalPrice)} تومان` : "توافقی"}
-                        </span>
-                      </div>
-                    )}
+                    ) : (() => {
+                      const ppm = getEffectivePricePerMeter(prop.totalPrice, prop.meters, prop.pricePerMeter);
+                      return (
+                        <div className="space-y-1 text-xs">
+                          <div className="flex justify-between items-center gap-2">
+                            <span className="text-slate-400">قیمت کل:</span>
+                            <span className="font-extrabold text-amber-400 text-sm">
+                              {prop.totalPrice ? `${formatPersianNumber(prop.totalPrice)} تومان` : "توافقی"}
+                            </span>
+                          </div>
+                          {ppm > 0 && (
+                            <div className="flex justify-between items-center gap-2">
+                              <span className="text-slate-500">قیمت هر متر:</span>
+                              <span className="font-bold text-slate-300">
+                                {formatPersianNumber(ppm)} تومان
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     <div className="grid grid-cols-5 gap-2">
                       <Link

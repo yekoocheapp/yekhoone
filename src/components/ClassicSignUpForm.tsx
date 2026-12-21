@@ -4,8 +4,19 @@ import React, { useState, useCallback, useMemo, useEffect } from "react";
 import { useUser } from "@/context/UserContext";
 import SmartCaptcha, { type CaptchaPayload } from "./SmartCaptcha";
 import ProvinceCitySelect from "./ProvinceCitySelect";
+import AgencyLocationPicker from "./AgencyLocationPicker";
 import { UserRole } from "@/data/users";
-import { isValidIranMobile, normalizeIranMobile } from "@/data/iranLocations";
+import { isValidIranProvinceCity } from "@/data/iranLocations";
+import {
+  formatIranMobileDisplay,
+  toLatinDigits,
+  validateIranLandlinePhone,
+  validateIranMobilePhone,
+  validateIranNationalCode,
+  validatePersonName,
+  validateSignupFormClient,
+  type AgencyOfficeType
+} from "@/lib/authValidation";
 import {
   User,
   Phone,
@@ -39,7 +50,7 @@ const ROLES_CONFIG: {
   {
     role: "buyer",
     label: "متقاضی مسکن",
-    shortDesc: "جستجو، رهن، خرید و معاوضه تهاتری در ۲۲ منطقه تهران",
+    shortDesc: "جستجو، رهن، خرید و معاوضه تهاتری در سراسر ایران",
     icon: Home
   },
   {
@@ -97,6 +108,11 @@ export default function ClassicSignUpForm({
   const [agencyRegistrationNumber, setAgencyRegistrationNumber] = useState("");
   const [agencyOwnerNationalCode, setAgencyOwnerNationalCode] = useState("");
   const [agencyLicenseNumber, setAgencyLicenseNumber] = useState("");
+  const [agencyOfficePhone, setAgencyOfficePhone] = useState("");
+  const [agencyOfficeType, setAgencyOfficeType] = useState<AgencyOfficeType>("street_shop");
+  const [agencyCoords, setAgencyCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [agencyAddress, setAgencyAddress] = useState("");
+  const [agencyBuildingUnit, setAgencyBuildingUnit] = useState("");
 
   // Developer / Mass Builder fields
   const [developerCompanyName, setDeveloperCompanyName] = useState("");
@@ -104,11 +120,14 @@ export default function ClassicSignUpForm({
   const [developerRegistrationNumber, setDeveloperRegistrationNumber] = useState("");
   const [developerConstructionLicense, setDeveloperConstructionLicense] = useState("");
   const [developerGrade, setDeveloperGrade] = useState("پایه ۱ انبوه‌سازی");
+  const [developerOfficePhone, setDeveloperOfficePhone] = useState("");
 
   // Agent-specific fields
   const [agentAffiliationType, setAgentAffiliationType] = useState<"independent" | "agency">("independent");
   const [selectedAgencyId, setSelectedAgencyId] = useState("");
-  const [publicAgencies, setPublicAgencies] = useState<Array<{ id: string; name: string; legalEntityName?: string | null; city: string; isVerified: boolean }>>([]);
+  const [publicAgencies, setPublicAgencies] = useState<
+    Array<{ id: string; name: string; legalEntityName?: string | null; city: string; isVerified: boolean }>
+  >([]);
 
   useEffect(() => {
     if (selectedRole === "agent" && publicAgencies.length === 0) {
@@ -129,88 +148,233 @@ export default function ClassicSignUpForm({
   const [captchaError, setCaptchaError] = useState(false);
   const [captchaRefreshKey, setCaptchaRefreshKey] = useState(0);
 
-  const handleCaptchaVerify = useCallback((valid: boolean, payload?: CaptchaPayload) => {
-    setIsCaptchaValid(valid);
-    setCaptchaPayload(valid ? payload : undefined);
-    if (valid) setCaptchaError(false);
-  }, []);
-
-  // Feedback State
+  // Field-level & feedback state
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  const clearFieldError = useCallback((field: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  }, []);
+
+  const setSingleFieldError = useCallback((field: string, msg: string | null) => {
+    setFieldErrors((prev) => {
+      if (!msg) {
+        if (!prev[field]) return prev;
+        const next = { ...prev };
+        delete next[field];
+        return next;
+      }
+      if (prev[field] === msg) return prev;
+      return { ...prev, [field]: msg };
+    });
+  }, []);
+
+  const scrollToFirstError = useCallback(() => {
+    if (typeof document === "undefined") return;
+    requestAnimationFrame(() => {
+      const el = document.querySelector('[data-field-error="true"]');
+      if (el && typeof el.scrollIntoView === "function") {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    });
+  }, []);
+
+  const handleCaptchaVerify = useCallback(
+    (valid: boolean, payload?: CaptchaPayload) => {
+      setIsCaptchaValid(valid);
+      setCaptchaPayload(valid ? payload : undefined);
+      if (valid) {
+        setCaptchaError(false);
+        clearFieldError("captcha");
+      }
+    },
+    [clearFieldError]
+  );
+
   const activeRoleData = useMemo(() => {
     return ROLES_CONFIG.find((r) => r.role === selectedRole) || ROLES_CONFIG[0];
   }, [selectedRole]);
+
+  const mobileLiveCheck = useMemo(() => {
+    if (!contact.trim()) return null;
+    return validateIranMobilePhone(contact);
+  }, [contact]);
+
+  const handleFieldBlur = useCallback(
+    (field: string) => {
+      if (field === "contact") {
+        const check = validateIranMobilePhone(contact);
+        setSingleFieldError("contact", check.valid ? null : check.error || null);
+        return;
+      }
+      if (mode !== "signup") return;
+      switch (field) {
+        case "location":
+          setSingleFieldError(
+            "location",
+            !province || !city || !isValidIranProvinceCity(province, city)
+              ? "لطفاً ابتدا استان و شهر خود را انتخاب نمایید."
+              : null
+          );
+          break;
+        case "firstName":
+          setSingleFieldError("firstName", validatePersonName(firstName, "نام"));
+          break;
+        case "lastName":
+          setSingleFieldError("lastName", validatePersonName(lastName, "نام خانوادگی"));
+          break;
+        case "password":
+          setSingleFieldError(
+            "password",
+            !password
+              ? "وارد کردن کلمه عبور الزامی است."
+              : password.length < 6
+              ? "کلمه عبور باید حداقل ۶ کاراکتر باشد."
+              : password.length > 72
+              ? "کلمه عبور نباید بیش از ۷۲ کاراکتر باشد."
+              : null
+          );
+          break;
+        case "confirmPassword":
+          setSingleFieldError(
+            "confirmPassword",
+            !confirmPassword
+              ? "لطفاً تکرار کلمه عبور را وارد کنید."
+              : confirmPassword !== password
+              ? "کلمه عبور و تکرار آن یکسان نیستند."
+              : null
+          );
+          break;
+        case "developerCompanyName":
+          setSingleFieldError(
+            "developerCompanyName",
+            developerCompanyName.trim().length < 2
+              ? "نام شرکت یا گروه ساختمانی باید حداقل ۲ حرف باشد."
+              : null
+          );
+          break;
+        case "developerOfficePhone": {
+          const check = validateIranLandlinePhone(developerOfficePhone, false);
+          setSingleFieldError("developerOfficePhone", check.valid ? null : check.error || null);
+          break;
+        }
+        case "agencyLegalName":
+          setSingleFieldError(
+            "agencyLegalName",
+            agencyLegalName.trim().length < 2
+              ? "نام حقوقی و رسمی آژانس املاک باید حداقل ۲ حرف باشد."
+              : null
+          );
+          break;
+        case "agencyOwnerNationalCode": {
+          const check = validateIranNationalCode(agencyOwnerNationalCode, true);
+          setSingleFieldError("agencyOwnerNationalCode", check.valid ? null : check.error || null);
+          break;
+        }
+        case "agencyOfficePhone": {
+          const check = validateIranLandlinePhone(agencyOfficePhone, false);
+          setSingleFieldError("agencyOfficePhone", check.valid ? null : check.error || null);
+          break;
+        }
+        case "agencyAddress":
+          setSingleFieldError(
+            "agencyAddress",
+            agencyAddress.trim().length < 10
+              ? "نشانی دقیق دفتر املاک را کامل وارد کنید (حداقل ۱۰ کاراکتر) یا از روی نقشه انتخاب نمایید."
+              : null
+          );
+          break;
+        case "agencyBuildingUnit":
+          setSingleFieldError(
+            "agencyBuildingUnit",
+            agencyOfficeType === "office_department" && agencyBuildingUnit.trim().length < 2
+              ? "برای دپارتمان اداری، ذکر نام ساختمان/برج، طبقه و شماره واحد الزامی است."
+              : null
+          );
+          break;
+        case "selectedAgencyId":
+          setSingleFieldError(
+            "selectedAgencyId",
+            agentAffiliationType === "agency" && !selectedAgencyId
+              ? "لطفاً آژانس املاک مورد نظر خود را انتخاب کنید."
+              : null
+          );
+          break;
+      }
+    },
+    [
+      mode,
+      province,
+      city,
+      firstName,
+      lastName,
+      contact,
+      password,
+      confirmPassword,
+      developerCompanyName,
+      developerOfficePhone,
+      agencyLegalName,
+      agencyOwnerNationalCode,
+      agencyOfficePhone,
+      agencyAddress,
+      agencyOfficeType,
+      agencyBuildingUnit,
+      agentAffiliationType,
+      selectedAgencyId,
+      setSingleFieldError
+    ]
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setCaptchaError(false);
 
-    if (!isCaptchaValid) {
-      setCaptchaError(true);
-      setErrorMsg("لطفاً کد امنیتی ضد ربات را به طور صحیح وارد فرمایید.");
-      return;
-    }
-
     if (mode === "signup") {
-      if (!province || !city) {
-        setErrorMsg("لطفاً ابتدا استان و شهر خود را انتخاب نمایید.");
-        return;
-      }
-      if (contact.includes("@") || !isValidIranMobile(contact)) {
-        setErrorMsg("ثبت‌نام فقط با شماره تلفن همراه معتبر ایرانی (۱۱ رقم با شروع ۰۹) امکان‌پذیر است و ایمیل پذیرفته نمی‌شود.");
-        return;
-      }
-    } else if (!contact.trim() || contact.trim().length < 5) {
-      setErrorMsg("لطفاً شماره تلفن همراه معتبر خود را وارد کنید.");
-      return;
-    }
+      const errors = validateSignupFormClient({
+        province,
+        city,
+        selectedRole,
+        firstName,
+        lastName,
+        contact,
+        password,
+        confirmPassword,
+        isCaptchaValid: Boolean(isCaptchaValid && captchaPayload),
+        developerCompanyName,
+        developerOfficePhone,
+        agencyLegalName,
+        agencyOwnerNationalCode,
+        agencyOfficePhone,
+        agencyOfficeType,
+        agencyCoords,
+        agencyAddress,
+        agencyBuildingUnit,
+        agentAffiliationType,
+        selectedAgencyId
+      });
 
-    if (!password || password.length < 6) {
-      setErrorMsg("کلمه عبور باید حداقل ۶ کاراکتر باشد.");
-      return;
-    }
-
-    setLoading(true);
-
-    if (mode === "signup") {
-      if (!firstName.trim()) {
-        setErrorMsg("لطفاً نام خود را وارد کنید.");
-        setLoading(false);
-        return;
-      }
-      if (!lastName.trim()) {
-        setErrorMsg("لطفاً نام خانوادگی خود را وارد کنید.");
-        setLoading(false);
-        return;
-      }
-      if (password !== confirmPassword) {
-        setErrorMsg("کلمه عبور و تکرار آن یکسان نیستند. لطفاً مجدداً بررسی فرمایید.");
-        setLoading(false);
+      if (Object.keys(errors).length > 0) {
+        setFieldErrors(errors);
+        if (errors.captcha) setCaptchaError(true);
+        setErrorMsg(
+          `لطفاً ${Object.keys(errors).length.toLocaleString("fa-IR")} مورد مشخص‌شده در فرم را بررسی و اصلاح فرمایید.`
+        );
+        scrollToFirstError();
         return;
       }
 
-      if (selectedRole === "developer" && !developerCompanyName.trim()) {
-        setErrorMsg("لطفاً نام شرکت، هلدینگ یا گروه ساختمانی را وارد کنید.");
-        setLoading(false);
-        return;
-      }
+      setFieldErrors({});
+      setLoading(true);
 
-      if (selectedRole === "agency" && !agencyLegalName.trim()) {
-        setErrorMsg("لطفاً نام حقوقی و رسمی آژانس املاک را وارد کنید.");
-        setLoading(false);
-        return;
-      }
-
-      if (selectedRole === "agent" && agentAffiliationType === "agency" && !selectedAgencyId) {
-        setErrorMsg("لطفاً آژانس املاک مورد نظر خود را انتخاب کنید یا گزینه فعالیت مستقل را برگزینید.");
-        setLoading(false);
-        return;
-      }
-
+      const normalizedMobile = validateIranMobilePhone(contact).normalized;
       const extraFields: Record<string, unknown> = {};
       if (selectedRole === "developer") {
         extraFields.developerCompanyName = developerCompanyName.trim();
@@ -218,11 +382,18 @@ export default function ClassicSignUpForm({
         extraFields.developerRegistrationNumber = developerRegistrationNumber.trim();
         extraFields.developerConstructionLicense = developerConstructionLicense.trim();
         extraFields.developerGrade = developerGrade;
+        extraFields.developerOfficePhone = toLatinDigits(developerOfficePhone).trim();
       } else if (selectedRole === "agency") {
         extraFields.agencyLegalName = agencyLegalName.trim();
         extraFields.agencyRegistrationNumber = agencyRegistrationNumber.trim();
-        extraFields.agencyOwnerNationalCode = agencyOwnerNationalCode.trim();
+        extraFields.agencyOwnerNationalCode = toLatinDigits(agencyOwnerNationalCode).trim();
         extraFields.agencyLicenseNumber = agencyLicenseNumber.trim();
+        extraFields.agencyOfficePhone = toLatinDigits(agencyOfficePhone).trim();
+        extraFields.agencyOfficeType = agencyOfficeType;
+        extraFields.agencyAddress = agencyAddress.trim();
+        extraFields.agencyBuildingUnit = agencyBuildingUnit.trim();
+        extraFields.agencyLat = agencyCoords?.lat;
+        extraFields.agencyLng = agencyCoords?.lng;
       } else if (selectedRole === "agent") {
         extraFields.agentAffiliationType = agentAffiliationType;
         if (agentAffiliationType === "agency") {
@@ -233,7 +404,7 @@ export default function ClassicSignUpForm({
       const res = await signUpClassic({
         firstName: firstName.trim(),
         lastName: lastName.trim(),
-        contact: normalizeIranMobile(contact),
+        contact: normalizedMobile,
         password,
         role: selectedRole,
         province,
@@ -244,17 +415,44 @@ export default function ClassicSignUpForm({
       });
 
       if (!res.success) {
-        setErrorMsg(res.error || "ثبت‌نام ناموفق بود. لطفاً مجدداً تلاش فرمایید.");
+        if (res.fieldErrors && Object.keys(res.fieldErrors).length > 0) {
+          setFieldErrors(res.fieldErrors);
+        }
+        setErrorMsg(res.error || "ثبت‌نام ناموفق بود. لطفاً خطاهای مشخص‌شده را بررسی فرمایید.");
         setCaptchaError(true);
         setCaptchaRefreshKey((k) => k + 1);
         setLoading(false);
+        scrollToFirstError();
         return;
       }
 
       setSuccessMsg(`حساب کاربری «${activeRoleData.label}» با موفقیت ایجاد شد!`);
     } else {
+      const signinErrors: Record<string, string> = {};
+      const phoneCheck = validateIranMobilePhone(contact);
+      if (!phoneCheck.valid && phoneCheck.error) {
+        signinErrors.contact = phoneCheck.error;
+      }
+      if (!password || password.length < 6) {
+        signinErrors.password = "کلمه عبور باید حداقل ۶ کاراکتر باشد.";
+      }
+      if (!isCaptchaValid || !captchaPayload) {
+        signinErrors.captcha = "لطفاً کد امنیتی ۵ کاراکتری ضد ربات را وارد کنید.";
+      }
+
+      if (Object.keys(signinErrors).length > 0) {
+        setFieldErrors(signinErrors);
+        if (signinErrors.captcha) setCaptchaError(true);
+        setErrorMsg("لطفاً خطاهای مشخص‌شده در فرم ورود را اصلاح فرمایید.");
+        scrollToFirstError();
+        return;
+      }
+
+      setFieldErrors({});
+      setLoading(true);
+
       const res = await signInClassic({
-        contact: contact.trim(),
+        contact: phoneCheck.normalized,
         password,
         captchaToken: captchaPayload?.token,
         captchaAnswer: captchaPayload?.answer
@@ -287,6 +485,7 @@ export default function ClassicSignUpForm({
           type="button"
           onClick={() => {
             setMode("signup");
+            setFieldErrors({});
             setErrorMsg(null);
             setConfirmPassword("");
           }}
@@ -302,6 +501,7 @@ export default function ClassicSignUpForm({
           type="button"
           onClick={() => {
             setMode("signin");
+            setFieldErrors({});
             setErrorMsg(null);
             setConfirmPassword("");
           }}
@@ -315,7 +515,7 @@ export default function ClassicSignUpForm({
         </button>
       </div>
 
-      {/* Alerts */}
+      {/* Summary Alerts */}
       {errorMsg && (
         <div className="p-3 rounded-xl bg-red-950/60 border border-red-500/30 text-red-300 text-xs flex items-center gap-2 animate-in fade-in">
           <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
@@ -330,9 +530,16 @@ export default function ClassicSignUpForm({
       )}
 
       {/* Form */}
-      <form onSubmit={handleSubmit} className="space-y-3.5">
+      <form onSubmit={handleSubmit} noValidate className="space-y-3.5">
         {mode === "signup" && (
-          <div className="p-3 rounded-xl bg-amber-500/5 border border-amber-500/25 space-y-2">
+          <div
+            data-field-error={fieldErrors.location ? "true" : undefined}
+            className={`p-3 rounded-xl border space-y-2 transition-colors ${
+              fieldErrors.location
+                ? "bg-red-950/15 border-red-500/60"
+                : "bg-amber-500/5 border-amber-500/25"
+            }`}
+          >
             <div className="flex items-center gap-1.5 text-[11px] font-black text-amber-300">
               <MapPin className="w-3.5 h-3.5 text-amber-400" />
               <span>استان و شهر محل سکونت / فعالیت:</span>
@@ -343,11 +550,18 @@ export default function ClassicSignUpForm({
               onChange={(p, c) => {
                 setProvince(p);
                 setCity(c);
+                if (p && c) clearFieldError("location");
               }}
               compact={true}
               showLabels={false}
               required={true}
             />
+            {fieldErrors.location && (
+              <p className="text-[11px] text-red-400 font-semibold flex items-center gap-1">
+                <AlertCircle className="w-3 h-3 shrink-0" />
+                <span>{fieldErrors.location}</span>
+              </p>
+            )}
           </div>
         )}
 
@@ -399,56 +613,119 @@ export default function ClassicSignUpForm({
         {/* First & Last Name */}
         {mode === "signup" && (
           <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-300 mb-1">نام</label>
+            <div className="space-y-1" data-field-error={fieldErrors.firstName ? "true" : undefined}>
+              <label className="block text-[11px] font-bold text-slate-300">نام</label>
               <div className="relative">
                 <User className="w-3.5 h-3.5 text-slate-500 absolute right-3 top-2.5" />
                 <input
                   type="text"
-                  required
                   placeholder="علیرضا"
                   value={firstName}
-                  onChange={(e) => setFirstName(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl pr-8 pl-3 py-2 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-amber-500 font-semibold"
+                  onChange={(e) => {
+                    setFirstName(e.target.value);
+                    if (fieldErrors.firstName) clearFieldError("firstName");
+                  }}
+                  onBlur={() => handleFieldBlur("firstName")}
+                  aria-invalid={Boolean(fieldErrors.firstName)}
+                  className={`w-full bg-slate-950 border rounded-xl pr-8 pl-3 py-2 text-xs text-white placeholder-slate-600 focus:outline-none font-semibold ${
+                    fieldErrors.firstName
+                      ? "border-red-500 bg-red-950/15"
+                      : "border-slate-800 focus:border-amber-500"
+                  }`}
                 />
               </div>
+              {fieldErrors.firstName && (
+                <p className="text-[10px] text-red-400 font-semibold flex items-center gap-1 px-0.5">
+                  <AlertCircle className="w-3 h-3 shrink-0" />
+                  <span>{fieldErrors.firstName}</span>
+                </p>
+              )}
             </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-300 mb-1">نام خانوادگی</label>
+            <div className="space-y-1" data-field-error={fieldErrors.lastName ? "true" : undefined}>
+              <label className="block text-[11px] font-bold text-slate-300">نام خانوادگی</label>
               <div className="relative">
                 <User className="w-3.5 h-3.5 text-slate-500 absolute right-3 top-2.5" />
                 <input
                   type="text"
-                  required
                   placeholder="مهرابی"
                   value={lastName}
-                  onChange={(e) => setLastName(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl pr-8 pl-3 py-2 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-amber-500 font-semibold"
+                  onChange={(e) => {
+                    setLastName(e.target.value);
+                    if (fieldErrors.lastName) clearFieldError("lastName");
+                  }}
+                  onBlur={() => handleFieldBlur("lastName")}
+                  aria-invalid={Boolean(fieldErrors.lastName)}
+                  className={`w-full bg-slate-950 border rounded-xl pr-8 pl-3 py-2 text-xs text-white placeholder-slate-600 focus:outline-none font-semibold ${
+                    fieldErrors.lastName
+                      ? "border-red-500 bg-red-950/15"
+                      : "border-slate-800 focus:border-amber-500"
+                  }`}
                 />
               </div>
+              {fieldErrors.lastName && (
+                <p className="text-[10px] text-red-400 font-semibold flex items-center gap-1 px-0.5">
+                  <AlertCircle className="w-3 h-3 shrink-0" />
+                  <span>{fieldErrors.lastName}</span>
+                </p>
+              )}
             </div>
           </div>
         )}
 
-        {/* Contact Input (Mobile Phone Only) */}
-        <div>
-          <label className="block text-[11px] font-bold text-slate-300 mb-1">
-            شماره تلفن همراه
-          </label>
+        {/* Contact Input (Strict Iranian Mobile Phone Pattern) */}
+        <div className="space-y-1" data-field-error={fieldErrors.contact ? "true" : undefined}>
+          <div className="flex items-center justify-between gap-2">
+            <label className="block text-[11px] font-bold text-slate-300">
+              شماره تلفن همراه
+            </label>
+            {mobileLiveCheck?.valid && mobileLiveCheck.operator && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-[10px] font-bold">
+                <CheckCircle2 className="w-3 h-3" />
+                <span>{mobileLiveCheck.operator}</span>
+              </span>
+            )}
+          </div>
           <div className="relative">
             <Phone className="w-3.5 h-3.5 text-slate-500 absolute right-3 top-2.5" />
             <input
               type="tel"
               inputMode="numeric"
-              required
               dir="ltr"
               maxLength={14}
-              placeholder="۰۹۱۲۳۴۵۶۷۸۹"
+              placeholder="09XX XXX XXXX"
               value={contact}
-              onChange={(e) => setContact(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl pr-8 pl-3 py-2 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-amber-500 text-left font-sans font-semibold"
+              onChange={(e) => {
+                setContact(toLatinDigits(e.target.value));
+                if (fieldErrors.contact) clearFieldError("contact");
+              }}
+              onBlur={() => {
+                const check = validateIranMobilePhone(contact);
+                if (check.valid) setContact(formatIranMobileDisplay(check.normalized));
+                handleFieldBlur("contact");
+              }}
+              aria-invalid={Boolean(fieldErrors.contact)}
+              className={`w-full bg-slate-950 border rounded-xl pr-8 pl-8 py-2 text-xs text-white placeholder-slate-600 focus:outline-none text-left font-sans font-semibold tracking-wide ${
+                fieldErrors.contact
+                  ? "border-red-500 bg-red-950/15"
+                  : mobileLiveCheck?.valid
+                  ? "border-emerald-500/70"
+                  : "border-slate-800 focus:border-amber-500"
+              }`}
             />
+            {mobileLiveCheck?.valid && !fieldErrors.contact && (
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 absolute left-3 top-2.5" />
+            )}
           </div>
+          {fieldErrors.contact ? (
+            <p className="text-[10px] text-red-400 font-semibold flex items-center gap-1 px-0.5">
+              <AlertCircle className="w-3 h-3 shrink-0" />
+              <span>{fieldErrors.contact}</span>
+            </p>
+          ) : (
+            <p className="text-[10px] text-slate-500 px-0.5">
+              الگو: ۱۱ رقم واقعی اپراتورهای ایران (مثال: 09XX XXX XXXX)
+            </p>
+          )}
         </div>
 
         {/* Role-Specific Fields for Corporate Developer / Mass Builder */}
@@ -456,16 +733,31 @@ export default function ClassicSignUpForm({
           <div className="p-3 rounded-xl bg-teal-500/5 border border-teal-500/25 space-y-2">
             <div className="text-[11px] font-black text-teal-300 flex items-center gap-1.5">
               <HardHat className="w-3.5 h-3.5" />
-              مشخصات حقوقی شرکت سازنده / انبوه‌ساز (نام بالا متعلق به مدیرعامل یا نماینده است)
+              مشخصات حقوقی شرکت سازنده / انبوه‌ساز
             </div>
-            <input
-              type="text"
-              required
-              placeholder="نام شرکت، هلدینگ یا گروه ساختمانی *"
-              value={developerCompanyName}
-              onChange={(e) => setDeveloperCompanyName(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-teal-500 font-semibold"
-            />
+            <div className="space-y-1" data-field-error={fieldErrors.developerCompanyName ? "true" : undefined}>
+              <input
+                type="text"
+                placeholder="نام شرکت، هلدینگ یا گروه ساختمانی *"
+                value={developerCompanyName}
+                onChange={(e) => {
+                  setDeveloperCompanyName(e.target.value);
+                  if (fieldErrors.developerCompanyName) clearFieldError("developerCompanyName");
+                }}
+                onBlur={() => handleFieldBlur("developerCompanyName")}
+                className={`w-full bg-slate-950 border rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600 focus:outline-none font-semibold ${
+                  fieldErrors.developerCompanyName
+                    ? "border-red-500 bg-red-950/15"
+                    : "border-slate-800 focus:border-teal-500"
+                }`}
+              />
+              {fieldErrors.developerCompanyName && (
+                <p className="text-[10px] text-red-400 font-semibold flex items-center gap-1 px-0.5">
+                  <AlertCircle className="w-3 h-3 shrink-0" />
+                  <span>{fieldErrors.developerCompanyName}</span>
+                </p>
+              )}
+            </div>
             <div className="grid grid-cols-2 gap-2">
               <select
                 value={developerLegalEntityType}
@@ -506,49 +798,167 @@ export default function ClassicSignUpForm({
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600 placeholder:text-right focus:outline-none focus:border-teal-500 text-left font-sans"
               />
             </div>
+            <div className="space-y-1" data-field-error={fieldErrors.developerOfficePhone ? "true" : undefined}>
+              <input
+                type="tel"
+                dir="ltr"
+                inputMode="numeric"
+                maxLength={13}
+                placeholder="تلفن ثابت دفتر (مثال: 02122334455)"
+                value={developerOfficePhone}
+                onChange={(e) => {
+                  setDeveloperOfficePhone(toLatinDigits(e.target.value));
+                  if (fieldErrors.developerOfficePhone) clearFieldError("developerOfficePhone");
+                }}
+                onBlur={() => handleFieldBlur("developerOfficePhone")}
+                className={`w-full bg-slate-950 border rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600 placeholder:text-right focus:outline-none text-left font-sans ${
+                  fieldErrors.developerOfficePhone
+                    ? "border-red-500 bg-red-950/15"
+                    : "border-slate-800 focus:border-teal-500"
+                }`}
+              />
+              {fieldErrors.developerOfficePhone && (
+                <p className="text-[10px] text-red-400 font-semibold flex items-center gap-1 px-0.5">
+                  <AlertCircle className="w-3 h-3 shrink-0" />
+                  <span>{fieldErrors.developerOfficePhone}</span>
+                </p>
+              )}
+            </div>
           </div>
         )}
 
-        {/* Role-Specific Fields for Agency */}
+        {/* Role-Specific Fields for Agency (Legal Info + Compact Exact Map Picker) */}
         {mode === "signup" && selectedRole === "agency" && (
-          <div className="p-3 rounded-xl bg-purple-500/5 border border-purple-500/25 space-y-2">
-            <div className="text-[11px] font-black text-purple-300 flex items-center gap-1.5">
-              <Building2 className="w-3.5 h-3.5" />
-              مشخصات حقوقی املاک (نام بالا متعلق به صاحب املاک است)
+          <div className="space-y-2.5">
+            <div className="p-3 rounded-xl bg-purple-500/5 border border-purple-500/25 space-y-2">
+              <div className="text-[11px] font-black text-purple-300 flex items-center gap-1.5">
+                <Building2 className="w-3.5 h-3.5" />
+                مشخصات حقوقی املاک (نام بالا متعلق به صاحب املاک است)
+              </div>
+              <div className="space-y-1" data-field-error={fieldErrors.agencyLegalName ? "true" : undefined}>
+                <input
+                  type="text"
+                  placeholder="نام حقوقی / رسمی املاک *"
+                  value={agencyLegalName}
+                  onChange={(e) => {
+                    setAgencyLegalName(e.target.value);
+                    if (fieldErrors.agencyLegalName) clearFieldError("agencyLegalName");
+                  }}
+                  onBlur={() => handleFieldBlur("agencyLegalName")}
+                  className={`w-full bg-slate-950 border rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600 focus:outline-none font-semibold ${
+                    fieldErrors.agencyLegalName
+                      ? "border-red-500 bg-red-950/15"
+                      : "border-slate-800 focus:border-purple-500"
+                  }`}
+                />
+                {fieldErrors.agencyLegalName && (
+                  <p className="text-[10px] text-red-400 font-semibold flex items-center gap-1 px-0.5">
+                    <AlertCircle className="w-3 h-3 shrink-0" />
+                    <span>{fieldErrors.agencyLegalName}</span>
+                  </p>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1" data-field-error={fieldErrors.agencyOwnerNationalCode ? "true" : undefined}>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    inputMode="numeric"
+                    maxLength={10}
+                    placeholder="کد ملی ۱۰ رقمی صاحب املاک *"
+                    value={agencyOwnerNationalCode}
+                    onChange={(e) => {
+                      setAgencyOwnerNationalCode(toLatinDigits(e.target.value).replace(/\D/g, "").slice(0, 10));
+                      if (fieldErrors.agencyOwnerNationalCode) clearFieldError("agencyOwnerNationalCode");
+                    }}
+                    onBlur={() => handleFieldBlur("agencyOwnerNationalCode")}
+                    className={`w-full bg-slate-950 border rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600 placeholder:text-right focus:outline-none text-left font-sans ${
+                      fieldErrors.agencyOwnerNationalCode
+                        ? "border-red-500 bg-red-950/15"
+                        : "border-slate-800 focus:border-purple-500"
+                    }`}
+                  />
+                  {fieldErrors.agencyOwnerNationalCode && (
+                    <p className="text-[10px] text-red-400 font-semibold flex items-center gap-1 px-0.5">
+                      <AlertCircle className="w-3 h-3 shrink-0" />
+                      <span>{fieldErrors.agencyOwnerNationalCode}</span>
+                    </p>
+                  )}
+                </div>
+                <input
+                  type="text"
+                  dir="ltr"
+                  placeholder="شماره ثبت / شناسه صنفی"
+                  value={agencyRegistrationNumber}
+                  onChange={(e) => setAgencyRegistrationNumber(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600 placeholder:text-right focus:outline-none focus:border-purple-500 text-left font-sans"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  dir="ltr"
+                  placeholder="شماره پروانه کسب (اختیاری)"
+                  value={agencyLicenseNumber}
+                  onChange={(e) => setAgencyLicenseNumber(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600 placeholder:text-right focus:outline-none focus:border-purple-500 text-left font-sans"
+                />
+                <div className="space-y-1" data-field-error={fieldErrors.agencyOfficePhone ? "true" : undefined}>
+                  <input
+                    type="tel"
+                    dir="ltr"
+                    inputMode="numeric"
+                    maxLength={13}
+                    placeholder="تلفن ثابت (02122334455)"
+                    value={agencyOfficePhone}
+                    onChange={(e) => {
+                      setAgencyOfficePhone(toLatinDigits(e.target.value));
+                      if (fieldErrors.agencyOfficePhone) clearFieldError("agencyOfficePhone");
+                    }}
+                    onBlur={() => handleFieldBlur("agencyOfficePhone")}
+                    className={`w-full bg-slate-950 border rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600 placeholder:text-right focus:outline-none text-left font-sans ${
+                      fieldErrors.agencyOfficePhone
+                        ? "border-red-500 bg-red-950/15"
+                        : "border-slate-800 focus:border-purple-500"
+                    }`}
+                  />
+                  {fieldErrors.agencyOfficePhone && (
+                    <p className="text-[10px] text-red-400 font-semibold flex items-center gap-1 px-0.5">
+                      <AlertCircle className="w-3 h-3 shrink-0" />
+                      <span>{fieldErrors.agencyOfficePhone}</span>
+                    </p>
+                  )}
+                </div>
+              </div>
             </div>
-            <input
-              type="text"
-              required
-              placeholder="نام حقوقی / رسمی املاک"
-              value={agencyLegalName}
-              onChange={(e) => setAgencyLegalName(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-purple-500 font-semibold"
-            />
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="text"
-                dir="ltr"
-                placeholder="کد ملی صاحب املاک"
-                value={agencyOwnerNationalCode}
-                onChange={(e) => setAgencyOwnerNationalCode(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-purple-500 text-left font-sans"
-              />
-              <input
-                type="text"
-                dir="ltr"
-                placeholder="شماره ثبت / پروانه کسب"
-                value={agencyRegistrationNumber}
-                onChange={(e) => setAgencyRegistrationNumber(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-purple-500 text-left font-sans"
-              />
-            </div>
-            <input
-              type="text"
-              dir="ltr"
-              placeholder="شماره پروانه کسب (اختیاری)"
-              value={agencyLicenseNumber}
-              onChange={(e) => setAgencyLicenseNumber(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-purple-500 text-left font-sans"
+
+            <AgencyLocationPicker
+              province={province}
+              city={city}
+              officeType={agencyOfficeType}
+              onOfficeTypeChange={(next) => {
+                setAgencyOfficeType(next);
+                clearFieldError("agencyOfficeType");
+                if (next === "street_shop") clearFieldError("agencyBuildingUnit");
+              }}
+              coords={agencyCoords}
+              onCoordsChange={(nextCoords) => {
+                setAgencyCoords(nextCoords);
+                clearFieldError("agencyLocation");
+              }}
+              address={agencyAddress}
+              onAddressChange={(val) => {
+                setAgencyAddress(val);
+                if (fieldErrors.agencyAddress) clearFieldError("agencyAddress");
+              }}
+              buildingUnit={agencyBuildingUnit}
+              onBuildingUnitChange={(val) => {
+                setAgencyBuildingUnit(val);
+                if (fieldErrors.agencyBuildingUnit) clearFieldError("agencyBuildingUnit");
+              }}
+              fieldErrors={fieldErrors}
+              onFieldBlur={handleFieldBlur}
+              compact={true}
             />
           </div>
         )}
@@ -563,7 +973,10 @@ export default function ClassicSignUpForm({
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => setAgentAffiliationType("independent")}
+                onClick={() => {
+                  setAgentAffiliationType("independent");
+                  clearFieldError("selectedAgencyId");
+                }}
                 className={`py-1.5 px-2 rounded-xl border text-[11px] font-bold transition-all ${
                   agentAffiliationType === "independent"
                     ? "bg-violet-500/20 border-violet-500 text-white"
@@ -585,35 +998,59 @@ export default function ClassicSignUpForm({
               </button>
             </div>
             {agentAffiliationType === "agency" && (
-              <select
-                value={selectedAgencyId}
-                onChange={(e) => setSelectedAgencyId(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-violet-500 font-bold"
-              >
-                <option value="">-- انتخاب آژانس املاک --</option>
-                {publicAgencies.map((ag) => (
-                  <option key={ag.id} value={ag.id}>
-                    {ag.legalEntityName || ag.name} ({ag.city})
-                  </option>
-                ))}
-              </select>
+              <div className="space-y-1" data-field-error={fieldErrors.selectedAgencyId ? "true" : undefined}>
+                <select
+                  value={selectedAgencyId}
+                  onChange={(e) => {
+                    setSelectedAgencyId(e.target.value);
+                    if (fieldErrors.selectedAgencyId) clearFieldError("selectedAgencyId");
+                  }}
+                  onBlur={() => handleFieldBlur("selectedAgencyId")}
+                  className={`w-full bg-slate-950 border rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none font-bold ${
+                    fieldErrors.selectedAgencyId
+                      ? "border-red-500 bg-red-950/15"
+                      : "border-slate-700 focus:border-violet-500"
+                  }`}
+                >
+                  <option value="">-- انتخاب آژانس املاک --</option>
+                  {publicAgencies.map((ag) => (
+                    <option key={ag.id} value={ag.id}>
+                      {ag.legalEntityName || ag.name} ({ag.city})
+                    </option>
+                  ))}
+                </select>
+                {fieldErrors.selectedAgencyId && (
+                  <p className="text-[10px] text-red-400 font-semibold flex items-center gap-1 px-0.5">
+                    <AlertCircle className="w-3 h-3 shrink-0" />
+                    <span>{fieldErrors.selectedAgencyId}</span>
+                  </p>
+                )}
+              </div>
             )}
           </div>
         )}
 
         {/* Password */}
-        <div>
-          <label className="block text-[11px] font-bold text-slate-300 mb-1">کلمه عبور</label>
+        <div className="space-y-1" data-field-error={fieldErrors.password ? "true" : undefined}>
+          <label className="block text-[11px] font-bold text-slate-300">کلمه عبور</label>
           <div className="relative">
             <Lock className="w-3.5 h-3.5 text-slate-500 absolute right-3 top-2.5" />
             <input
               type={showPassword ? "text" : "password"}
-              required
               dir="ltr"
               placeholder="حداقل ۶ کاراکتر"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl pr-8 pl-8 py-2 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-amber-500 text-left font-sans font-semibold"
+              onChange={(e) => {
+                setPassword(e.target.value);
+                if (fieldErrors.password) clearFieldError("password");
+              }}
+              onBlur={() => handleFieldBlur("password")}
+              aria-invalid={Boolean(fieldErrors.password)}
+              className={`w-full bg-slate-950 border rounded-xl pr-8 pl-8 py-2 text-xs text-white placeholder-slate-600 focus:outline-none text-left font-sans font-semibold ${
+                fieldErrors.password
+                  ? "border-red-500 bg-red-950/15"
+                  : "border-slate-800 focus:border-amber-500"
+              }`}
             />
             <button
               type="button"
@@ -623,25 +1060,37 @@ export default function ClassicSignUpForm({
               {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             </button>
           </div>
+          {fieldErrors.password && (
+            <p className="text-[10px] text-red-400 font-semibold flex items-center gap-1 px-0.5">
+              <AlertCircle className="w-3 h-3 shrink-0" />
+              <span>{fieldErrors.password}</span>
+            </p>
+          )}
         </div>
 
         {/* Confirm Password (Signup only) */}
         {mode === "signup" && (
-          <div>
-            <label className="block text-[11px] font-bold text-slate-300 mb-1">
+          <div className="space-y-1" data-field-error={fieldErrors.confirmPassword ? "true" : undefined}>
+            <label className="block text-[11px] font-bold text-slate-300">
               تکرار کلمه عبور
             </label>
             <div className="relative">
               <Lock className="w-3.5 h-3.5 text-slate-500 absolute right-3 top-2.5" />
               <input
                 type={showConfirmPassword ? "text" : "password"}
-                required
                 dir="ltr"
                 placeholder="تکرار کلمه عبور"
                 value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
+                onChange={(e) => {
+                  setConfirmPassword(e.target.value);
+                  if (fieldErrors.confirmPassword) clearFieldError("confirmPassword");
+                }}
+                onBlur={() => handleFieldBlur("confirmPassword")}
+                aria-invalid={Boolean(fieldErrors.confirmPassword)}
                 className={`w-full bg-slate-950 border rounded-xl pr-8 pl-8 py-2 text-xs text-white placeholder-slate-600 focus:outline-none text-left font-sans font-semibold ${
-                  confirmPassword && confirmPassword === password && password.length >= 6
+                  fieldErrors.confirmPassword
+                    ? "border-red-500 bg-red-950/15"
+                    : confirmPassword && confirmPassword === password && password.length >= 6
                     ? "border-emerald-500/80"
                     : confirmPassword && confirmPassword !== password
                     ? "border-red-500"
@@ -656,15 +1105,22 @@ export default function ClassicSignUpForm({
                 {showConfirmPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
               </button>
             </div>
+            {fieldErrors.confirmPassword && (
+              <p className="text-[10px] text-red-400 font-semibold flex items-center gap-1 px-0.5">
+                <AlertCircle className="w-3 h-3 shrink-0" />
+                <span>{fieldErrors.confirmPassword}</span>
+              </p>
+            )}
           </div>
         )}
 
         {/* Captcha */}
-        <div className="pt-0.5">
+        <div className="pt-0.5" data-field-error={fieldErrors.captcha ? "true" : undefined}>
           <SmartCaptcha
             onVerify={handleCaptchaVerify}
             hasError={captchaError}
             refreshTrigger={captchaRefreshKey}
+            errorMessage={fieldErrors.captcha}
           />
         </div>
 

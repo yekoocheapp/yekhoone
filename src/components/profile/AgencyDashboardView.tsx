@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import Image from "next/image";
 import BookmarkedPropertiesPanel from "@/components/profile/BookmarkedPropertiesPanel";
@@ -9,6 +10,20 @@ import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
 import { UndoDeleteToast, type PendingUndoItem } from "@/components/UndoDeleteToast";
 import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
 import { formatRelativePostedTime } from "@/lib/relativeTime";
+import BrandLogoUploader from "@/components/BrandLogoUploader";
+import VerifiedBadge from "@/components/VerifiedBadge";
+
+const AgencyCoveragePicker = dynamic(
+  () => import("@/components/AgencyCoveragePicker"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="p-4 rounded-2xl border border-slate-800 bg-slate-950/70 text-xs text-slate-400">
+        در حال بارگذاری انتخابگر مناطق و نقشه...
+      </div>
+    )
+  }
+);
 import {
   Building2,
   Bookmark,
@@ -37,23 +52,6 @@ import {
   Clock
 } from "lucide-react";
 import { formatPersianNumber } from "@/data/properties";
-
-const TEHRAN_DISTRICTS = [
-  "سعادت‌آباد",
-  "شهرک غرب",
-  "پونک",
-  "نیاوران",
-  "فرمانیه",
-  "زعفرانیه",
-  "ولنجک",
-  "قیطریه",
-  "الهیه",
-  "محمودیه",
-  "دروس",
-  "پاسداران",
-  "یوسف‌آباد",
-  "تهرانپارس"
-];
 
 interface AgencyProperty {
   id: number;
@@ -112,6 +110,9 @@ interface AgencyData {
   phone?: string;
   officePhone?: string | null;
   address?: string | null;
+  logo?: string | null;
+  province?: string | null;
+  city?: string | null;
   description?: string | null;
   districtsCovered?: string | null;
   isVerified?: boolean;
@@ -161,6 +162,7 @@ export default function AgencyDashboardView({
   const [address, setAddress] = useState("تهران، سعادت‌آباد، میدان کاج، خیابان سرو غربی، پلاک ۲۴، ساختمان دپارتمان مرکزی");
   const [description, setDescription] = useState("دپارتمان تخصصی معاملات مسکن، فایلینگ انحصاری، تهاتر دارایی و مشارکت در ساخت منطقه ۲ و ۱ تهران.");
   const [districtsCovered, setDistrictsCovered] = useState<string[]>(["سعادت‌آباد", "شهرک غرب", "پونک", "نیاوران", "فرمانیه"]);
+  const [logo, setLogo] = useState<string | null>(null);
 
   // Master lists
   const [agencyProperties, setAgencyProperties] = useState<AgencyProperty[]>([]);
@@ -249,6 +251,7 @@ export default function AgencyDashboardView({
             if (data.agency.officePhone) setOfficePhone(data.agency.officePhone);
             if (data.agency.address) setAddress(data.agency.address);
             if (data.agency.description) setDescription(data.agency.description);
+            setLogo(data.agency.logo || null);
             if (data.agency.districtsCovered) {
               try {
                 const parsed = JSON.parse(data.agency.districtsCovered);
@@ -410,7 +413,8 @@ export default function AgencyDashboardView({
           officePhone,
           address,
           description,
-          districtsCovered
+          districtsCovered,
+          logo
         })
       });
       const data = await res.json();
@@ -423,6 +427,39 @@ export default function AgencyDashboardView({
       setSaving(false);
     }
   };
+
+  const handleAgencyLogoChange = async (nextLogo: string | null) => {
+    setLogo(nextLogo);
+    const res = await fetch("/api/profile/agency", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ logo: nextLogo })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.error || "خطا در ذخیره لوگوی دپارتمان");
+    }
+    setAgency((prev) => (prev ? { ...prev, logo: nextLogo } : prev));
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("yekhoone:brand-logo-updated", {
+          detail: { role: "agency", logo: nextLogo }
+        })
+      );
+    }
+  };
+
+  useEffect(() => {
+    const onLogoUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<{ role?: string; logo?: string | null }>).detail;
+      if (detail?.role === "agency") {
+        setLogo(detail.logo ?? null);
+        setAgency((prev) => (prev ? { ...prev, logo: detail.logo ?? null } : prev));
+      }
+    };
+    window.addEventListener("yekhoone:brand-logo-updated", onLogoUpdated);
+    return () => window.removeEventListener("yekhoone:brand-logo-updated", onLogoUpdated);
+  }, []);
 
   // Issue Agency Invitation (POST /api/agency/invitations)
   const handleInviteAgent = async (e: React.FormEvent) => {
@@ -549,14 +586,6 @@ export default function AgencyDashboardView({
         }
       }
     });
-  };
-
-  const toggleDistrict = (district: string) => {
-    if (districtsCovered.includes(district)) {
-      setDistrictsCovered(districtsCovered.filter(d => d !== district));
-    } else {
-      setDistrictsCovered([...districtsCovered, district]);
-    }
   };
 
   // Filtered Properties
@@ -1797,7 +1826,7 @@ export default function AgencyDashboardView({
 
       {/* TAB 5: Legal & Administrative Settings */}
       {activeTab === "legal_settings" && (
-        <div className="max-w-2xl space-y-6">
+        <div className="max-w-3xl space-y-6">
           {/* Verification Status Card */}
           <div className={`p-5 rounded-3xl border ${
             agency?.isVerified
@@ -1807,8 +1836,8 @@ export default function AgencyDashboardView({
             <div className="flex items-center gap-2 font-bold text-sm">
               {agency?.isVerified ? (
                 <>
-                  <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-                  <span>دپارتمان دارای پروانه کسب و نشان رسمی تأیید شده است</span>
+                  <VerifiedBadge size="md" title="دپارتمان املاک تأییدشده توسط سوپر ادمین" />
+                  <span className="text-sky-300">دپارتمان دارای پروانه کسب و نشان رسمی تأیید شده است</span>
                 </>
               ) : (
                 <>
@@ -1834,6 +1863,16 @@ export default function AgencyDashboardView({
                 این مشخصات به عنوان مشخصات رسمی دپارتمان بر روی قراردادها و کارت معرفی سازمانی درج می‌گردد.
               </p>
             </div>
+
+            <BrandLogoUploader
+              value={logo}
+              onChange={handleAgencyLogoChange}
+              label="لوگوی رسمی دپارتمان / آژانس املاک"
+              helperText="لوگوی آژانس در معرفی دفتر و کارت‌های سازمانی نمایش داده می‌شود؛ پس از انتخاب امکان برش مربعی و بهینه‌سازی هوشمند دارد."
+              accent="purple"
+              fallbackIcon="agency"
+              defaultPlaceholderUrl="/logo.jpg"
+            />
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="sm:col-span-2">
@@ -1896,27 +1935,13 @@ export default function AgencyDashboardView({
                 />
               </div>
 
-              <div className="sm:col-span-2 space-y-2">
-                <label className="block text-[11px] text-slate-400">مناطق و محله‌های تحت پوشش دپارتمان</label>
-                <div className="flex flex-wrap gap-2">
-                  {TEHRAN_DISTRICTS.map(district => {
-                    const isSelected = districtsCovered.includes(district);
-                    return (
-                      <button
-                        key={district}
-                        type="button"
-                        onClick={() => toggleDistrict(district)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
-                          isSelected
-                            ? "bg-purple-600 text-white font-black shadow-sm"
-                            : "bg-slate-950 border border-slate-800 text-slate-400 hover:text-white"
-                        }`}
-                      >
-                        {district}
-                      </button>
-                    );
-                  })}
-                </div>
+              <div className="sm:col-span-2">
+                <AgencyCoveragePicker
+                  province={agency?.province || "تهران"}
+                  city={agency?.city || "تهران"}
+                  value={districtsCovered}
+                  onChange={setDistrictsCovered}
+                />
               </div>
             </div>
 

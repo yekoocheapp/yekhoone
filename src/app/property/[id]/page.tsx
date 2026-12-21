@@ -11,6 +11,7 @@ import { formatRelativePostedTime } from "@/lib/relativeTime";
 import {
   formatPersianNumber,
   formatMillionsToPersian,
+  getEffectivePricePerMeter,
   Property
 } from "@/data/properties";
 import {
@@ -225,10 +226,11 @@ export default function PropertyDetailPage() {
   const baseTotalRahnMillions = safeDeposit / 1000000 + (safeRent / 1000000) / 0.03;
   const calculatedRentMillions = Math.max(0, (baseTotalRahnMillions - customDeposit) * 0.03);
 
-  const parsedTotal = Number(String(property.totalPrice || "").replace(/[,_\s]/g, ""));
-  const displayPricePerMeter =
-    property.pricePerMeter ||
-    (parsedTotal && property.meters ? Math.round(parsedTotal / property.meters) : null);
+  const displayPricePerMeter = getEffectivePricePerMeter(
+    property.totalPrice,
+    property.meters,
+    property.pricePerMeter
+  );
 
   const tourRooms: TourRoom[] = property.virtualTour?.rooms || [
     {
@@ -1065,10 +1067,13 @@ export default function PropertyDetailPage() {
                         {formatPersianNumber(property.totalPrice || 0)}
                         <span className="text-xs font-normal text-slate-400 mr-1.5">تومان</span>
                       </span>
-                      {property.pricePerMeter && (
-                        <span className="text-xs text-slate-500 block mt-1">
-                          ارزش متری: {formatPersianNumber(property.pricePerMeter)} تومان
-                        </span>
+                      {displayPricePerMeter > 0 && (
+                        <div className="mt-2 pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2 text-xs">
+                          <span className="text-slate-400">قیمت هر متر:</span>
+                          <span className="font-bold text-slate-200">
+                            {formatPersianNumber(displayPricePerMeter)} تومان
+                          </span>
+                        </div>
                       )}
                     </div>
 
@@ -1096,10 +1101,13 @@ export default function PropertyDetailPage() {
                       {formatPersianNumber(property.totalPrice || 0)}
                       <span className="text-xs font-normal text-slate-400 mr-1.5">تومان</span>
                     </span>
-                    {property.pricePerMeter && (
-                      <span className="text-xs text-slate-500 block mt-1">
-                        متری {formatPersianNumber(property.pricePerMeter)} تومان
-                      </span>
+                    {displayPricePerMeter > 0 && (
+                      <div className="mt-2.5 pt-2.5 border-t border-slate-800/80 flex items-center justify-between gap-2 text-xs">
+                        <span className="text-slate-400">قیمت هر متر:</span>
+                        <span className="font-bold text-slate-200">
+                          {formatPersianNumber(displayPricePerMeter)} تومان
+                        </span>
+                      </div>
                     )}
                   </div>
                 )}

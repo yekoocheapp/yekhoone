@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { sanitizeSafeMediaOrWebUrl } from "@/lib/urlSafety";
+import {
+  validateAgencyCoordinates,
+  validateAgencyOfficeType,
+  validateIranLandlinePhone
+} from "@/lib/authValidation";
 
 export async function GET() {
   try {
@@ -263,6 +269,11 @@ export async function PUT(request: Request) {
       phone,
       officePhone,
       address,
+      logo,
+      officeType,
+      buildingUnit,
+      lat,
+      lng,
       description,
       districtsCovered
     } = body;
@@ -271,6 +282,68 @@ export async function PUT(request: Request) {
     if (name !== undefined && trimmedName.length < 2) {
       return NextResponse.json({ error: "نام رسمی دپارتمان املاک باید حداقل ۲ کاراکتر باشد." }, { status: 400 });
     }
+
+    let validatedOfficePhone: string | null | undefined = undefined;
+    if (officePhone !== undefined) {
+      const trimmedPhone = officePhone ? String(officePhone).trim() : "";
+      if (!trimmedPhone) {
+        validatedOfficePhone = null;
+      } else {
+        const landCheck = validateIranLandlinePhone(trimmedPhone, false);
+        if (!landCheck.valid) {
+          return NextResponse.json(
+            { error: landCheck.error || "شماره تلفن ثابت دفتر معتبر نیست." },
+            { status: 400 }
+          );
+        }
+        validatedOfficePhone = landCheck.normalized;
+      }
+    }
+
+    let validatedLogo: string | null | undefined = undefined;
+    if (logo !== undefined) {
+      if (logo === null || logo === "") {
+        validatedLogo = null;
+      } else if (typeof logo === "string") {
+        const trimmedLogo = logo.trim();
+        const safeLogo = trimmedLogo ? sanitizeSafeMediaOrWebUrl(trimmedLogo) : null;
+        if (trimmedLogo && !safeLogo) {
+          return NextResponse.json(
+            { error: "آدرس تصویر لوگوی املاک معتبر نیست." },
+            { status: 400 }
+          );
+        }
+        validatedLogo = safeLogo;
+      }
+    }
+
+    const safeOfficeType =
+      officeType !== undefined ? validateAgencyOfficeType(officeType) : undefined;
+    const hasCoordsPayload = lat !== undefined || lng !== undefined;
+    let safeLat: number | null | undefined = undefined;
+    let safeLng: number | null | undefined = undefined;
+    if (hasCoordsPayload) {
+      if (lat === null && lng === null) {
+        safeLat = null;
+        safeLng = null;
+      } else {
+        const coordCheck = validateAgencyCoordinates(lat, lng);
+        if (!coordCheck.valid) {
+          return NextResponse.json(
+            { error: coordCheck.error || "مختصات جغرافیایی دفتر املاک معتبر نیست." },
+            { status: 400 }
+          );
+        }
+        safeLat = coordCheck.lat;
+        safeLng = coordCheck.lng;
+      }
+    }
+    const safeBuildingUnit =
+      buildingUnit !== undefined
+        ? buildingUnit
+          ? String(buildingUnit).trim().slice(0, 120)
+          : null
+        : undefined;
 
     let agency = null;
     if (user.agencyId) {
@@ -286,7 +359,8 @@ export async function PUT(request: Request) {
           name: trimmedName || "دپارتمان املاک",
           managerName: managerName ? String(managerName).trim() : user.fullName,
           phone: phone ? String(phone).trim() : user.contact,
-          officePhone: officePhone ? String(officePhone).trim() : null,
+          officePhone: validatedOfficePhone ?? null,
+          logo: validatedLogo !== undefined ? validatedLogo : undefined,
           licenseNumber: licenseNumber ? String(licenseNumber).trim() : null,
           supervisorName: supervisorName ? String(supervisorName).trim() : null,
           address: address ? String(address).trim() : null,
@@ -315,7 +389,8 @@ export async function PUT(request: Request) {
           managerName: managerName !== undefined && String(managerName).trim() !== "" ? String(managerName).trim() : undefined,
           supervisorName: supervisorName !== undefined ? (supervisorName ? String(supervisorName).trim() : null) : undefined,
           phone: phone !== undefined ? String(phone).trim() : undefined,
-          officePhone: officePhone !== undefined ? (officePhone ? String(officePhone).trim() : null) : undefined,
+          officePhone: validatedOfficePhone,
+          logo: validatedLogo !== undefined ? validatedLogo : undefined,
           address: address !== undefined ? (address ? String(address).trim() : null) : undefined,
           description: description !== undefined ? (description ? String(description).trim() : null) : undefined,
           districtsCovered: districtsCovered !== undefined
@@ -327,10 +402,27 @@ export async function PUT(request: Request) {
       });
     }
 
+    if (safeOfficeType !== undefined || safeBuildingUnit !== undefined || hasCoordsPayload) {
+      if (safeOfficeType !== undefined) {
+        await prisma.$executeRaw`UPDATE Agency SET officeType = ${safeOfficeType} WHERE id = ${agency.id}`;
+      }
+      if (safeBuildingUnit !== undefined) {
+        await prisma.$executeRaw`UPDATE Agency SET buildingUnit = ${safeBuildingUnit} WHERE id = ${agency.id}`;
+      }
+      if (hasCoordsPayload) {
+        await prisma.$executeRaw`UPDATE Agency SET lat = ${safeLat ?? null}, lng = ${safeLng ?? null} WHERE id = ${agency.id}`;
+      }
+    }
+
     return NextResponse.json({
       success: true,
       message: "مشخصات حقوقی و اداری دپارتمان با موفقیت به‌روزرسانی شد.",
-      agency
+      agency: {
+        ...agency,
+        ...(safeOfficeType !== undefined ? { officeType: safeOfficeType } : {}),
+        ...(safeBuildingUnit !== undefined ? { buildingUnit: safeBuildingUnit } : {}),
+        ...(hasCoordsPayload ? { lat: safeLat ?? null, lng: safeLng ?? null } : {})
+      }
     });
   } catch (error: unknown) {
     console.error("PUT /api/profile/agency error:", error);

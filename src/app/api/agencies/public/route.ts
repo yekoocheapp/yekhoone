@@ -8,6 +8,7 @@ export async function GET() {
         id: true,
         name: true,
         legalEntityName: true,
+        logo: true,
         city: true,
         isVerified: true
       },

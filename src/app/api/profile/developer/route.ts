@@ -24,6 +24,7 @@ interface RawDeveloperProfile {
   id: string;
   userId: string;
   companyName: string;
+  logo: string | null;
   legalEntityType: string | null;
   registrationNumber: string | null;
   nationalId: string | null;
@@ -139,6 +140,7 @@ export async function GET() {
           }
         : {
             companyName: user.fullName,
+            logo: null,
             legalEntityType: "شرکت ساختمانی و انبوه‌سازی",
             registrationNumber: "",
             nationalId: "",
@@ -228,6 +230,23 @@ export async function PUT(request: Request) {
     }
     const completedUnitsCount = Math.max(0, Math.round(Number(body?.completedUnitsCount) || 0));
     const yearsExperience = Math.max(0, Math.round(Number(body?.yearsExperience) || 0));
+    let safeLogo: string | null | undefined = undefined;
+    if (body?.logo !== undefined) {
+      if (body.logo === null || body.logo === "") {
+        safeLogo = null;
+      } else if (typeof body.logo === "string") {
+        const trimmedLogo = body.logo.trim();
+        const sanitized = trimmedLogo ? sanitizeSafeMediaOrWebUrl(trimmedLogo) : null;
+        if (trimmedLogo && !sanitized) {
+          return NextResponse.json(
+            { error: "آدرس تصویر لوگوی شرکت معتبر نیست." },
+            { status: 400 }
+          );
+        }
+        safeLogo = sanitized;
+      }
+    }
+
     const aboutCompany =
       body?.aboutCompany !== undefined ? String(body.aboutCompany).trim() || null : null;
 
@@ -246,6 +265,7 @@ export async function PUT(request: Request) {
         create: {
           userId: user.id,
           companyName,
+          logo: safeLogo ?? null,
           legalEntityType,
           registrationNumber,
           nationalId,
@@ -263,6 +283,7 @@ export async function PUT(request: Request) {
         },
         update: {
           companyName,
+          logo: safeLogo,
           legalEntityType: body?.legalEntityType !== undefined ? legalEntityType : undefined,
           registrationNumber: body?.registrationNumber !== undefined ? registrationNumber : undefined,
           nationalId: body?.nationalId !== undefined ? nationalId : undefined,
@@ -286,6 +307,7 @@ export async function PUT(request: Request) {
         await prisma.$executeRaw`
           UPDATE DeveloperProfile SET
             companyName = ${companyName},
+            logo = ${safeLogo !== undefined ? safeLogo : existing.logo},
             legalEntityType = ${body?.legalEntityType !== undefined ? legalEntityType : existing.legalEntityType},
             registrationNumber = ${body?.registrationNumber !== undefined ? registrationNumber : existing.registrationNumber},
             nationalId = ${body?.nationalId !== undefined ? nationalId : existing.nationalId},
@@ -306,12 +328,12 @@ export async function PUT(request: Request) {
       } else {
         await prisma.$executeRaw`
           INSERT INTO DeveloperProfile (
-            id, userId, companyName, legalEntityType, registrationNumber, nationalId,
+            id, userId, companyName, logo, legalEntityType, registrationNumber, nationalId,
             ceoName, constructionLicense, grade, officePhone, officeAddress, website,
             activeDistricts, completedUnitsCount, yearsExperience, aboutCompany,
             portfolioProjectsJson, isVerifiedDeveloper, createdAt, updatedAt
           ) VALUES (
-            ${crypto.randomUUID()}, ${user.id}, ${companyName}, ${legalEntityType}, ${registrationNumber}, ${nationalId},
+            ${crypto.randomUUID()}, ${user.id}, ${companyName}, ${safeLogo ?? null}, ${legalEntityType}, ${registrationNumber}, ${nationalId},
             ${ceoName}, ${constructionLicense}, ${grade}, ${officePhone}, ${officeAddress}, ${website},
             ${activeDistrictsJson || "[]"}, ${completedUnitsCount}, ${yearsExperience}, ${aboutCompany},
             ${portfolioProjectsJson || "[]"}, 0, ${nowIso}, ${nowIso}

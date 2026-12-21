@@ -339,10 +339,80 @@ async function runSuite() {
       lastName: "آژانس",
       extraFields: {
         agencyLegalName: "آژانس آزمایشی امنیتی",
-        agencyOwnerNationalCode: "0012345678"
+        agencyOwnerNationalCode: "0012345679",
+        agencyOfficeType: "office_department",
+        agencyOfficePhone: "02122334455",
+        agencyAddress: "تهران، سعادت‌آباد، بلوار فرهنگ، پلاک ۱۰",
+        agencyBuildingUnit: "طبقه ۳، واحد ۶",
+        agencyLat: 35.7876,
+        agencyLng: 51.3734
       }
     });
     cleanupUsers.push(agencyMgr);
+
+    // 4b. Field-level validation: reject fake mobile numbers & agency signup without map location
+    const fakePhoneIp = `198.51.100.${Math.floor(20 + Math.random() * 200)}`;
+    const capFake = await solveLiveCaptcha(fakePhoneIp);
+    const fakePhoneRes = await fetch(`${BASE_URL}/api/auth/signup`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: BASE_URL,
+        "X-Forwarded-For": fakePhoneIp
+      },
+      body: JSON.stringify({
+        firstName: "کاربر",
+        lastName: "تستی",
+        contact: "09123456789",
+        password: "TestStrongPass!2026",
+        role: "buyer",
+        province: "تهران",
+        city: "تهران",
+        captchaToken: capFake.token,
+        captchaAnswer: capFake.answer
+      })
+    });
+    const fakePhoneJson = await fakePhoneRes.json().catch(() => ({}));
+    check(
+      "VAL-01: /api/auth/signup rejects fake sequential mobile with 400 + fieldErrors.contact",
+      fakePhoneRes.status === 400 && typeof fakePhoneJson?.fieldErrors?.contact === "string",
+      `status=${fakePhoneRes.status}, fieldErrors=${JSON.stringify(fakePhoneJson?.fieldErrors)}`
+    );
+
+    const noMapIp = `198.51.100.${Math.floor(20 + Math.random() * 200)}`;
+    const capNoMap = await solveLiveCaptcha(noMapIp);
+    const noMapAgencyRes = await fetch(`${BASE_URL}/api/auth/signup`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: BASE_URL,
+        "X-Forwarded-For": noMapIp
+      },
+      body: JSON.stringify({
+        firstName: "مدیر",
+        lastName: "آژانس",
+        contact: `0912${Math.floor(2451839 + Math.random() * 6000000)}`,
+        password: "TestStrongPass!2026",
+        role: "agency",
+        province: "تهران",
+        city: "تهران",
+        agencyLegalName: "املاک تست",
+        agencyOwnerNationalCode: "0012345678",
+        agencyOfficeType: "office_department",
+        agencyAddress: "تهران، سعادت‌آباد، بلوار سرو غربی",
+        captchaToken: capNoMap.token,
+        captchaAnswer: capNoMap.answer
+      })
+    });
+    const noMapAgencyJson = await noMapAgencyRes.json().catch(() => ({}));
+    check(
+      "VAL-02: Agency signup without map pin/unit/valid national code returns 400 + structured fieldErrors",
+      noMapAgencyRes.status === 400 &&
+        Boolean(noMapAgencyJson?.fieldErrors?.agencyLocation) &&
+        Boolean(noMapAgencyJson?.fieldErrors?.agencyOwnerNationalCode) &&
+        Boolean(noMapAgencyJson?.fieldErrors?.agencyBuildingUnit),
+      `status=${noMapAgencyRes.status}, fieldErrors=${JSON.stringify(noMapAgencyJson?.fieldErrors)}`
+    );
 
     // 5a. Upload Magic Bytes & Private Chat Files (SEC-CRIT-01)
     const fakeSvgForm = new FormData();

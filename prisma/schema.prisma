@@ -99,6 +99,7 @@ model DeveloperProfile {
   userId                String   @unique
   user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   companyName           String
+  logo                  String?  // آدرس لوگوی رسمی شرکت سازنده / انبوه‌ساز
   legalEntityType       String?  // شرکت سهامی خاص، مسئولیت محدود، تعاونی مسکن، گروه ساختمانی
   registrationNumber    String?  // شماره ثبت شرکت
   nationalId            String?  // شناسه ملی شرکت / کد ملی مدیرعامل
@@ -153,6 +154,10 @@ model Agency {
   phone            String
   officePhone      String?
   address          String?
+  officeType       String?        // street_shop (مغازه بر خیابان) | office_department (دپارتمان اداری/برج)
+  buildingUnit     String?        // پلاک، طبقه، واحد یا نام ساختمان/برج اداری
+  lat              Float?
+  lng              Float?
   logo             String?        @default("/logo.jpg")
   description      String?
   province         String         @default("تهران")

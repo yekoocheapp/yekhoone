@@ -15,6 +15,8 @@ interface SmartCaptchaProps {
   hideLabel?: boolean;
   /** Increment this counter from parent form after a failed submit to load a fresh one-time challenge */
   refreshTrigger?: number;
+  /** Optional inline validation message displayed directly underneath the captcha input */
+  errorMessage?: string;
 }
 
 function normalizePersianInput(str: string): string {
@@ -32,7 +34,8 @@ export default function SmartCaptcha({
   className = "",
   hasError = false,
   hideLabel = false,
-  refreshTrigger = 0
+  refreshTrigger = 0,
+  errorMessage
 }: SmartCaptchaProps) {
   const [token, setToken] = useState<string>("");
   const [imageDataUri, setImageDataUri] = useState<string>("");
@@ -146,24 +149,24 @@ export default function SmartCaptcha({
         <div className="relative flex-1">
           <input
             type="text"
-            required
             autoComplete="off"
             dir="ltr"
             maxLength={5}
             value={userInput}
             onChange={handleInputChange}
             placeholder="کد ۵ کاراکتری..."
+            aria-invalid={Boolean(errorMessage || hasError)}
             className={`w-full bg-slate-950/70 border rounded-2xl px-3.5 py-2.5 text-base font-mono font-bold tracking-widest text-center text-white placeholder-slate-500 placeholder:text-xs placeholder:font-sans placeholder:font-normal focus:outline-none transition-all ${
-              isReady && !hasError
+              isReady && !hasError && !errorMessage
                 ? "border-emerald-500/80 bg-emerald-950/20 text-emerald-300"
-                : hasError
+                : hasError || errorMessage
                 ? "border-red-500 bg-red-950/20"
                 : "border-slate-800 focus:border-amber-500"
             }`}
           />
 
           <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
-            {hasError ? (
+            {hasError || errorMessage ? (
               <AlertCircle className="w-4 h-4 text-red-400 animate-pulse" />
             ) : isReady ? (
               <Check className="w-4 h-4 text-emerald-400" />
@@ -172,12 +175,17 @@ export default function SmartCaptcha({
         </div>
       </div>
 
-      {isReady && !hasError && (
+      {errorMessage ? (
+        <p className="text-[11px] text-red-400 font-semibold flex items-center gap-1 px-1">
+          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+          <span>{errorMessage}</span>
+        </p>
+      ) : isReady && !hasError ? (
         <div className="flex items-center gap-1 text-[11px] text-emerald-400 font-semibold px-2">
           <ShieldCheck className="w-3.5 h-3.5" />
           <span>کد امنیتی آماده بررسی در سرور است.</span>
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

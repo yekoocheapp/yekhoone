@@ -5,6 +5,8 @@ import Link from "next/link";
 import Image from "next/image";
 import { UndoDeleteToast, type PendingUndoItem } from "@/components/UndoDeleteToast";
 import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
+import BrandLogoUploader from "@/components/BrandLogoUploader";
+import VerifiedBadge from "@/components/VerifiedBadge";
 import { formatRelativePostedTime } from "@/lib/relativeTime";
 import {
   HardHat,
@@ -89,6 +91,7 @@ export default function DeveloperDashboardView({
 
   // Corporate Profile State
   const [companyName, setCompanyName] = useState("");
+  const [logo, setLogo] = useState<string | null>(null);
   const [legalEntityType, setLegalEntityType] = useState("شرکت ساختمانی و انبوه‌سازی");
   const [registrationNumber, setRegistrationNumber] = useState("");
   const [nationalId, setNationalId] = useState("");
@@ -133,6 +136,7 @@ export default function DeveloperDashboardView({
         const dp = data.developerProfile;
         if (dp) {
           setCompanyName(dp.companyName || "");
+          setLogo(dp.logo || null);
           setLegalEntityType(dp.legalEntityType || "شرکت ساختمانی و انبوه‌سازی");
           setRegistrationNumber(dp.registrationNumber || "");
           setNationalId(dp.nationalId || "");
@@ -174,6 +178,7 @@ export default function DeveloperDashboardView({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           companyName,
+          logo,
           legalEntityType,
           registrationNumber,
           nationalId,
@@ -204,6 +209,37 @@ export default function DeveloperDashboardView({
       setSaving(false);
     }
   };
+
+  const handleDeveloperLogoChange = async (nextLogo: string | null) => {
+    setLogo(nextLogo);
+    const res = await fetch("/api/profile/developer", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ companyName: companyName || undefined, logo: nextLogo })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.error || "خطا در ذخیره لوگوی شرکت سازنده");
+    }
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("yekhoone:brand-logo-updated", {
+          detail: { role: "developer", logo: nextLogo }
+        })
+      );
+    }
+  };
+
+  useEffect(() => {
+    const onLogoUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<{ role?: string; logo?: string | null }>).detail;
+      if (detail?.role === "developer") {
+        setLogo(detail.logo ?? null);
+      }
+    };
+    window.addEventListener("yekhoone:brand-logo-updated", onLogoUpdated);
+    return () => window.removeEventListener("yekhoone:brand-logo-updated", onLogoUpdated);
+  }, []);
 
   const handleAddPortfolioProject = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -264,20 +300,35 @@ export default function DeveloperDashboardView({
       {/* Corporate Brand Summary Card */}
       <div className="p-5 sm:p-6 rounded-3xl bg-gradient-to-l from-teal-950/40 via-slate-900 to-slate-950 border border-teal-500/30 shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-5">
         <div className="flex items-start gap-4 min-w-0">
-          <div className="w-14 h-14 rounded-2xl bg-teal-500/15 border border-teal-500/40 text-teal-300 flex items-center justify-center shrink-0">
-            <HardHat className="w-7 h-7" />
+          <div className="w-14 h-14 rounded-2xl bg-teal-500/15 border border-teal-500/40 text-teal-300 flex items-center justify-center shrink-0 overflow-hidden">
+            {logo ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={logo}
+                alt={companyName || "لوگوی شرکت سازنده"}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <HardHat className="w-7 h-7" />
+            )}
           </div>
           <div className="min-w-0 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-lg sm:text-xl font-black text-white truncate">
                 {companyName || "شرکت سازنده و انبوه‌ساز"}
               </h2>
+              {isVerifiedDeveloper && (
+                <VerifiedBadge
+                  size="md"
+                  title="شرکت سازنده تأییدشده رسمی توسط سوپر ادمین"
+                />
+              )}
               <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-teal-500/15 text-teal-300 border border-teal-500/35">
                 {grade}
               </span>
               {isVerifiedDeveloper && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                  <ShieldCheck className="w-3.5 h-3.5" />
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#1D9BF0]/15 text-sky-300 border border-[#1D9BF0]/35">
+                  <VerifiedBadge size="xs" />
                   <span>سازنده تاییدشده</span>
                 </span>
               )}
@@ -661,6 +712,15 @@ export default function DeveloperDashboardView({
               این اطلاعات جهت احراز هویت شرکتی و نمایش اعتبار حرفه‌ای شما به خریداران و مالکین کلنگی استفاده می‌شود.
             </p>
           </div>
+
+          <BrandLogoUploader
+            value={logo}
+            onChange={handleDeveloperLogoChange}
+            label="لوگوی رسمی شرکت سازنده / هلدینگ انبوه‌سازی"
+            helperText="لوگوی شرکت در کارت برند و پروفایل سازمانی نمایش داده می‌شود؛ پس از انتخاب امکان برش مربعی و بهینه‌سازی هوشمند دارد."
+            accent="teal"
+            fallbackIcon="developer"
+          />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <div>

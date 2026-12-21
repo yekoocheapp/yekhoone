@@ -13,10 +13,17 @@ import {
 import {
   DEFAULT_CITY,
   DEFAULT_PROVINCE,
-  isValidIranMobile,
-  isValidIranProvinceCity,
-  normalizeIranMobile
+  isValidIranProvinceCity
 } from "@/data/iranLocations";
+import {
+  validateAgencyCoordinates,
+  validateAgencyOfficeType,
+  validateIranLandlinePhone,
+  validateIranLegalNationalId,
+  validateIranMobilePhone,
+  validateIranNationalCode,
+  validatePersonName
+} from "@/lib/authValidation";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { verifyAndConsumeCaptcha } from "@/lib/captcha";
 import { isCmsFeatureEnabled } from "@/lib/cms/siteConfigService";
@@ -62,6 +69,10 @@ export async function POST(request: Request) {
       agencyLicenseNumber,
       agencyOfficePhone,
       agencyAddress,
+      agencyOfficeType,
+      agencyBuildingUnit,
+      agencyLat,
+      agencyLng,
       // Agent fields
       agentAffiliationType = "independent",
       selectedAgencyId,
@@ -83,93 +94,151 @@ export async function POST(request: Request) {
     const allowedRegistrationRoles = ["buyer", "seller", "developer", "agent", "agency"];
     const safeRole = allowedRegistrationRoles.includes(role) ? role : "buyer";
 
-    if (!firstName || !lastName || !contact || !password) {
+    // Mandatory server-signed one-time HMAC CAPTCHA verification (checked before DB lookups)
+    const captchaCheck = verifyAndConsumeCaptcha(captchaToken, captchaAnswer);
+    if (!captchaCheck.valid) {
+      const captchaErr = captchaCheck.error || "کد امنیتی ضد ربات معتبر نیست.";
       return NextResponse.json(
-        { error: "تمامی فیلدهای ستاره‌دار الزامی هستند." },
+        { error: captchaErr, fieldErrors: { captcha: captchaErr } },
         { status: 400 }
       );
     }
 
-    // Mandatory server-signed one-time HMAC CAPTCHA verification
-    const captchaCheck = verifyAndConsumeCaptcha(captchaToken, captchaAnswer);
-    if (!captchaCheck.valid) {
-      return NextResponse.json(
-        { error: captchaCheck.error || "کد امنیتی ضد ربات معتبر نیست." },
-        { status: 400 }
-      );
+    const fieldErrors: Record<string, string> = {};
+
+    const province = typeof rawProvince === "string" ? rawProvince.trim() : "";
+    const city = typeof rawCity === "string" ? rawCity.trim() : "";
+    if (!province || !city || !isValidIranProvinceCity(province, city)) {
+      fieldErrors.location = "لطفاً ابتدا استان و شهر (یا شهرستان) محل سکونت/فعالیت خود را به‌درستی انتخاب نمایید.";
+    }
+
+    const firstNameErr = validatePersonName(String(firstName || ""), "نام");
+    if (firstNameErr) fieldErrors.firstName = firstNameErr;
+
+    const lastNameErr = validatePersonName(String(lastName || ""), "نام خانوادگی");
+    if (lastNameErr) fieldErrors.lastName = lastNameErr;
+
+    const phoneCheck = validateIranMobilePhone(String(contact || ""));
+    if (!phoneCheck.valid && phoneCheck.error) {
+      fieldErrors.contact = phoneCheck.error;
     }
 
     const rawPassword = typeof password === "string" ? password : "";
-    if (rawPassword.length < 6 || rawPassword.length > 72) {
-      return NextResponse.json(
-        { error: "کلمه عبور باید بین ۶ تا ۷۲ کاراکتر باشد." },
-        { status: 400 }
-      );
+    if (!rawPassword) {
+      fieldErrors.password = "وارد کردن کلمه عبور الزامی است.";
+    } else if (rawPassword.length < 6 || rawPassword.length > 72) {
+      fieldErrors.password = "کلمه عبور باید بین ۶ تا ۷۲ کاراکتر باشد.";
     }
 
     // Role-specific validations
+    let safeOfficeType: "street_shop" | "office_department" | null = null;
+    let safeBuildingUnit: string | null = null;
+    let safeAgencyLat: number | null = null;
+    let safeAgencyLng: number | null = null;
+    let normalizedAgencyNatCode = "";
+    let normalizedAgencyOfficePhone: string | null = null;
+    let normalizedDevNatId: string | null = null;
+    let normalizedDevOfficePhone: string | null = null;
+
     if (safeRole === "developer") {
       if (!developerCompanyName || String(developerCompanyName).trim().length < 2) {
-        return NextResponse.json(
-          { error: "برای ثبت‌نام سازنده و انبوه‌ساز شرکتی، وارد کردن نام شرکت یا گروه ساختمانی الزامی است." },
-          { status: 400 }
-        );
+        fieldErrors.developerCompanyName =
+          "برای ثبت‌نام سازنده و انبوه‌ساز شرکتی، وارد کردن نام شرکت یا گروه ساختمانی الزامی است.";
+      }
+      if (developerNationalId && String(developerNationalId).trim()) {
+        const natCheck = validateIranLegalNationalId(String(developerNationalId), false);
+        if (!natCheck.valid && natCheck.error) {
+          fieldErrors.developerNationalId = natCheck.error;
+        } else {
+          normalizedDevNatId = natCheck.normalized;
+        }
+      }
+      if (developerOfficePhone && String(developerOfficePhone).trim()) {
+        const landCheck = validateIranLandlinePhone(String(developerOfficePhone), false);
+        if (!landCheck.valid && landCheck.error) {
+          fieldErrors.developerOfficePhone = landCheck.error;
+        } else {
+          normalizedDevOfficePhone = landCheck.normalized;
+        }
       }
     }
 
     if (safeRole === "agency") {
       if (!agencyLegalName || String(agencyLegalName).trim().length < 2) {
-        return NextResponse.json(
-          { error: "برای ثبت‌نام دپارتمان املاک، وارد کردن نام حقوقی / رسمی املاک الزامی است." },
-          { status: 400 }
-        );
+        fieldErrors.agencyLegalName =
+          "برای ثبت‌نام دپارتمان املاک، وارد کردن نام حقوقی / رسمی املاک الزامی است.";
       }
-      if (!agencyOwnerNationalCode || String(agencyOwnerNationalCode).trim().length < 10) {
-        return NextResponse.json(
-          { error: "وارد کردن کد ملی ۱۰ رقمی صاحب املاک الزامی است." },
-          { status: 400 }
-        );
+
+      const natCheck = validateIranNationalCode(String(agencyOwnerNationalCode || ""), true);
+      if (!natCheck.valid && natCheck.error) {
+        fieldErrors.agencyOwnerNationalCode = natCheck.error;
+      } else {
+        normalizedAgencyNatCode = natCheck.normalized;
+      }
+
+      if (agencyOfficePhone && String(agencyOfficePhone).trim()) {
+        const landCheck = validateIranLandlinePhone(String(agencyOfficePhone), false);
+        if (!landCheck.valid && landCheck.error) {
+          fieldErrors.agencyOfficePhone = landCheck.error;
+        } else {
+          normalizedAgencyOfficePhone = landCheck.normalized;
+        }
+      }
+
+      safeOfficeType = validateAgencyOfficeType(agencyOfficeType);
+      if (!safeOfficeType) {
+        fieldErrors.agencyOfficeType =
+          "لطفاً نوع محل فعالیت املاک (مغازه بر خیابان یا دپارتمان اداری) را مشخص کنید.";
+      }
+
+      const coordCheck = validateAgencyCoordinates(agencyLat, agencyLng);
+      if (!coordCheck.valid && coordCheck.error) {
+        fieldErrors.agencyLocation = coordCheck.error;
+      } else {
+        safeAgencyLat = coordCheck.lat ?? null;
+        safeAgencyLng = coordCheck.lng ?? null;
+      }
+
+      const trimmedAgencyAddr = typeof agencyAddress === "string" ? agencyAddress.trim() : "";
+      if (trimmedAgencyAddr.length < 10) {
+        fieldErrors.agencyAddress =
+          "وارد کردن نشانی دقیق دفتر املاک (حداقل ۱۰ کاراکتر) یا انتخاب آن از روی نقشه الزامی است.";
+      }
+
+      const trimmedUnit = typeof agencyBuildingUnit === "string" ? agencyBuildingUnit.trim() : "";
+      if (safeOfficeType === "office_department" && trimmedUnit.length < 2) {
+        fieldErrors.agencyBuildingUnit =
+          "برای دپارتمان اداری، ذکر نام ساختمان/برج، طبقه و شماره واحد الزامی است.";
+      } else if (trimmedUnit) {
+        safeBuildingUnit = trimmedUnit.slice(0, 120);
       }
     }
 
     let matchedAgency: { id: string; name: string } | null = null;
     if (safeRole === "agent" && agentAffiliationType === "agency") {
       if (!selectedAgencyId) {
-        return NextResponse.json(
-          { error: "لطفاً آژانس یا دپارتمان املاکی که از طرف آن ثبت‌نام می‌کنید را انتخاب نمایید." },
-          { status: 400 }
-        );
-      }
-      matchedAgency = await prisma.agency.findUnique({
-        where: { id: String(selectedAgencyId) },
-        select: { id: true, name: true }
-      });
-      if (!matchedAgency) {
-        return NextResponse.json(
-          { error: "آژانس املاک انتخاب‌شده در سامانه یافت نشد." },
-          { status: 404 }
-        );
+        fieldErrors.selectedAgencyId =
+          "لطفاً آژانس یا دپارتمان املاکی که از طرف آن ثبت‌نام می‌کنید را انتخاب نمایید.";
+      } else {
+        matchedAgency = await prisma.agency.findUnique({
+          where: { id: String(selectedAgencyId) },
+          select: { id: true, name: true }
+        });
+        if (!matchedAgency) {
+          fieldErrors.selectedAgencyId = "آژانس املاک انتخاب‌شده در سامانه یافت نشد.";
+        }
       }
     }
 
-    const province = typeof rawProvince === "string" ? rawProvince.trim() : "";
-    const city = typeof rawCity === "string" ? rawCity.trim() : "";
-
-    if (!province || !city || !isValidIranProvinceCity(province, city)) {
+    if (Object.keys(fieldErrors).length > 0) {
+      const firstError = Object.values(fieldErrors)[0];
       return NextResponse.json(
-        { error: "لطفاً ابتدا استان و شهر (یا شهرستان) محل سکونت/فعالیت خود را به‌درستی انتخاب نمایید." },
+        { error: firstError, fieldErrors },
         { status: 400 }
       );
     }
 
-    if (String(contact).includes("@") || !isValidIranMobile(String(contact))) {
-      return NextResponse.json(
-        { error: "ثبت‌نام در «یه خونه» صرفاً با شماره تلفن همراه معتبر ایرانی (۱۱ رقم با شروع ۰۹) امکان‌پذیر است و ایمیل پذیرفته نمی‌شود." },
-        { status: 400 }
-      );
-    }
-
-    const normalizedContact = normalizeIranMobile(String(contact));
+    const normalizedContact = phoneCheck.normalized;
     const isEmail = false;
 
     // Per-phone sliding-window rate limit: max 3 registration attempts per hour per phone number
@@ -189,8 +258,9 @@ export async function POST(request: Request) {
     });
 
     if (existing) {
+      const dupMsg = "کاربری با این شماره تلفن همراه قبلاً در سامانه ثبت‌نام کرده است.";
       return NextResponse.json(
-        { error: "کاربری با این شماره تلفن همراه قبلاً در سامانه ثبت‌نام کرده است." },
+        { error: dupMsg, fieldErrors: { contact: dupMsg } },
         { status: 409 }
       );
     }
@@ -208,10 +278,10 @@ export async function POST(request: Request) {
             legalEntityName: String(agencyLegalName).trim(),
             registrationNumber: agencyRegistrationNumber ? String(agencyRegistrationNumber).trim() : null,
             managerName: fullName,
-            ownerNationalCode: String(agencyOwnerNationalCode).trim(),
+            ownerNationalCode: normalizedAgencyNatCode || String(agencyOwnerNationalCode).trim(),
             licenseNumber: agencyLicenseNumber ? String(agencyLicenseNumber).trim() : null,
             phone: normalizedContact,
-            officePhone: agencyOfficePhone ? String(agencyOfficePhone).trim() : null,
+            officePhone: normalizedAgencyOfficePhone,
             address: agencyAddress ? String(agencyAddress).trim() : null,
             city: city || DEFAULT_CITY,
             isVerified: false
@@ -219,7 +289,14 @@ export async function POST(request: Request) {
         });
         createdAgencyId = createdAgency.id;
         await tx.$executeRaw`
-          UPDATE Agency SET province = ${province || DEFAULT_PROVINCE}, city = ${city || DEFAULT_CITY} WHERE id = ${createdAgency.id}
+          UPDATE Agency
+          SET province = ${province || DEFAULT_PROVINCE},
+              city = ${city || DEFAULT_CITY},
+              officeType = ${safeOfficeType},
+              buildingUnit = ${safeBuildingUnit},
+              lat = ${safeAgencyLat},
+              lng = ${safeAgencyLng}
+          WHERE id = ${createdAgency.id}
         `;
       }
 
@@ -282,11 +359,11 @@ export async function POST(request: Request) {
         const devCompany = String(developerCompanyName || fullName).trim();
         const devLegal = developerLegalEntityType ? String(developerLegalEntityType).trim() : "شرکت ساختمانی و انبوه‌سازی";
         const devReg = developerRegistrationNumber ? String(developerRegistrationNumber).trim() : null;
-        const devNat = developerNationalId ? String(developerNationalId).trim() : null;
+        const devNat = normalizedDevNatId;
         const devCeo = developerCeoName ? String(developerCeoName).trim() : fullName;
         const devLic = developerConstructionLicense ? String(developerConstructionLicense).trim() : null;
         const devGrade = developerGrade ? String(developerGrade).trim() : "پایه ۱ انبوه‌سازی";
-        const devPhone = developerOfficePhone ? String(developerOfficePhone).trim() : null;
+        const devPhone = normalizedDevOfficePhone;
         const devAddr = developerOfficeAddress ? String(developerOfficeAddress).trim() : null;
 
         const devProfileDelegate = (
@@ -384,6 +461,14 @@ export async function POST(request: Request) {
         sellerProfile: newUser.sellerProfile,
         agentProfile: newUser.agentProfile,
         agency: newUser.agency
+          ? {
+              ...newUser.agency,
+              officeType: safeOfficeType,
+              buildingUnit: safeBuildingUnit,
+              lat: safeAgencyLat,
+              lng: safeAgencyLng
+            }
+          : null
       }
     });
 
