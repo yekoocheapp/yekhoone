@@ -110,8 +110,11 @@ export async function GET(request: Request) {
         meters: true,
         bedrooms: true,
         totalPrice: true,
+        pricePerMeter: true,
         deposit: true,
         rent: true,
+        frontageMeters: true,
+        streetWidth: true,
         isBarter: true,
         isPartnership: true,
         hasVirtualTour: true,
@@ -122,6 +125,17 @@ export async function GET(request: Request) {
         locationVisibility: true,
         locationRadiusMeters: true,
         createdAt: true,
+        partnershipTerms: {
+          select: {
+            ownerSharePercent: true,
+            builderSharePercent: true,
+            belaAvazTomans: true,
+            belaAvazBasis: true,
+            netAreaMeters: true,
+            zoningCode: true,
+            isWornTexture: true
+          }
+        }
       },
     });
 

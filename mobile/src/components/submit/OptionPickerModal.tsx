@@ -96,6 +96,7 @@ export function OptionPickerModal({
             keyExtractor={(item) => item.value}
             contentContainerStyle={styles.listContent}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             renderItem={({ item }) => {
               const active = item.value === selectedValue;
               return (

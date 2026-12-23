@@ -82,6 +82,7 @@ export default function RootLayout() {
                   <Stack.Screen name="(tabs)" />
                   <Stack.Screen name="property/[id]" />
                   <Stack.Screen name="chat/[id]" />
+                  <Stack.Screen name="invite/[token]" />
                   <Stack.Screen name="auth" options={{ presentation: "modal" }} />
                 </Stack>
               </SafeAreaView>

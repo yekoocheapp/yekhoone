@@ -30,7 +30,9 @@ import {
   Search,
   SlidersHorizontal,
   Sparkles,
+  Trash2,
   Users,
+  X,
 } from "lucide-react-native";
 import {
   formatPropertyPriceLabel,
@@ -43,6 +45,7 @@ import { useApp } from "../../src/context/AppContext";
 import { apiClient } from "../../src/services/api";
 import { PropertyCard } from "../../src/components/PropertyCard";
 import { CityPickerModal } from "../../src/components/CityPickerModal";
+import { LocationPickerSheet } from "../../src/components/submit/LocationPickerSheet";
 import { AppBottomSheet } from "../../src/components/ui/AppBottomSheet";
 import { SkeletonFeed } from "../../src/components/ui/SkeletonCard";
 import { COLORS, FONTS, RADIUS, SPACING } from "../../src/theme/tokens";
@@ -85,6 +88,8 @@ export default function HomeScreen() {
   } = useApp();
 
   const [cityModalOpen, setCityModalOpen] = useState(false);
+  const [districtModalOpen, setDistrictModalOpen] = useState(false);
+  const [selectedDistrict, setSelectedDistrict] = useState("");
   const [dealType, setDealType] = useState<DealType>("all");
   const [category, setCategory] = useState<PropertyCategory>("همه");
   const [searchQuery, setSearchQuery] = useState("");
@@ -99,15 +104,23 @@ export default function HomeScreen() {
     queryFn: () => apiClient.getProperties({ province: activeProvince, city: activeCity }),
   });
 
+  const { data: savedSearchesData, refetch: refetchSavedSearches } = useQuery({
+    queryKey: ["saved-searches", user?.id],
+    queryFn: () => apiClient.getSavedSearches(),
+    enabled: Boolean(user),
+  });
+  const savedSearches = savedSearchesData?.savedSearches || [];
+
   const activeFilterCount = useMemo(() => {
     let count = 0;
+    if (selectedDistrict) count++;
     if (category !== "همه") count++;
     if (onlyTour) count++;
     if (onlyVerified) count++;
     if (meterPreset !== "all") count++;
     if (minBeds > 0) count++;
     return count;
-  }, [category, onlyTour, onlyVerified, meterPreset, minBeds]);
+  }, [selectedDistrict, category, onlyTour, onlyVerified, meterPreset, minBeds]);
 
   const filtered = useMemo<PropertyItem[]>(() => {
     const raw = data?.properties || [];
@@ -122,6 +135,9 @@ export default function HomeScreen() {
       }
       if ((dealType === "sale" || dealType === "rent") && item.type !== dealType) return false;
       if (category !== "همه" && item.propertyType !== category) return false;
+      if (selectedDistrict && !`${item.district} ${item.address || ""}`.includes(selectedDistrict)) {
+        return false;
+      }
       if (onlyTour && !item.hasVirtualTour) return false;
       if (onlyVerified && !item.isVerified) return false;
       if (item.meters < preset.min || item.meters > preset.max) return false;
@@ -132,7 +148,7 @@ export default function HomeScreen() {
       }
       return true;
     });
-  }, [data?.properties, dealType, category, onlyTour, onlyVerified, meterPreset, minBeds, searchQuery]);
+  }, [data?.properties, dealType, category, selectedDistrict, onlyTour, onlyVerified, meterPreset, minBeds, searchQuery]);
 
   const featuredSpotlight = useMemo(() => {
     const raw = data?.properties || [];
@@ -163,14 +179,20 @@ export default function HomeScreen() {
       await apiClient.request("/api/saved-searches", {
         method: "POST",
         body: JSON.stringify({
-          title: `${activeCity} — ${DEAL_TABS.find((t) => t.id === dealType)?.label || "همه"}`,
-          province: activeProvince,
-          city: activeCity,
-          dealType,
-          propertyType: category === "همه" ? undefined : category,
-          query: searchQuery.trim() || undefined,
+          title: `${selectedDistrict || activeCity} — ${DEAL_TABS.find((t) => t.id === dealType)?.label || "همه"}`,
+          filters: {
+            province: activeProvince,
+            city: activeCity,
+            district: selectedDistrict || undefined,
+            dealType,
+            propertyType: category === "همه" ? undefined : category,
+            search: searchQuery.trim() || undefined,
+            onlyVirtualTour: onlyTour || undefined,
+            minBedrooms: minBeds > 0 ? minBeds : undefined,
+          },
         }),
       });
+      void refetchSavedSearches();
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
       Alert.alert("جست‌وجو ذخیره شد", "به محض ثبت فایل جدید مطابق این فیلتر، از طریق اپ و ربات به شما اطلاع می‌دهیم.");
     } catch (err: unknown) {
@@ -180,6 +202,7 @@ export default function HomeScreen() {
 
   const resetFilters = () => {
     setDealType("all");
+    setSelectedDistrict("");
     setCategory("همه");
     setOnlyTour(false);
     setOnlyVerified(false);
@@ -342,7 +365,30 @@ export default function HomeScreen() {
       {/* Feed Title Bar */}
       <View style={styles.feedTitleRow}>
         <Text style={styles.feedTitle}>آگهی‌های فعال در {activeCity}</Text>
-        <Text style={styles.feedCount}>{toPersianDigits(filtered.length)} فایل</Text>
+        <Pressable
+          onPress={() => {
+            Haptics.selectionAsync().catch(() => undefined);
+            setDistrictModalOpen(true);
+          }}
+          style={[styles.districtPill, Boolean(selectedDistrict) && styles.districtPillActive]}
+        >
+          <Text style={[styles.districtPillText, Boolean(selectedDistrict) && { color: "#020617" }]}>
+            {selectedDistrict ? `محله: ${selectedDistrict}` : "فیلتر محله"}
+          </Text>
+          {selectedDistrict ? (
+            <Pressable
+              hitSlop={8}
+              onPress={(e) => {
+                e.stopPropagation();
+                setSelectedDistrict("");
+              }}
+            >
+              <X size={12} color="#020617" />
+            </Pressable>
+          ) : (
+            <ChevronDown size={12} color={COLORS.amberLight} />
+          )}
+        </Pressable>
       </View>
     </View>
   );
@@ -360,6 +406,8 @@ export default function HomeScreen() {
           keyExtractor={(item) => String(item.id)}
           ListHeaderComponent={listHeader}
           contentContainerStyle={styles.listContent}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           refreshControl={
             <RefreshControl
               refreshing={isRefetching}
@@ -481,6 +529,51 @@ export default function HomeScreen() {
           </View>
         </View>
 
+        {user && savedSearches.length > 0 ? (
+          <View style={styles.sheetGroup}>
+            <Text style={styles.sheetLabel}>فیلترهای ذخیره‌شده من</Text>
+            <View style={styles.savedList}>
+              {savedSearches.map((s) => (
+                <View key={s.id} style={styles.savedRow}>
+                  <Pressable
+                    onPress={() => {
+                      const f = s.filters || {};
+                      if (f.province && f.city) {
+                        void setLocation(f.province, f.city);
+                      }
+                      setSelectedDistrict(f.district || f.districts?.[0] || "");
+                      setDealType((f.dealType as DealType) || "all");
+                      setCategory((f.propertyType as PropertyCategory) || "همه");
+                      setSearchQuery(f.search || "");
+                      setOnlyTour(Boolean(f.onlyVirtualTour));
+                      setMinBeds(Number(f.minBedrooms) || 0);
+                      filterSheetRef.current?.dismiss();
+                    }}
+                    style={{ flex: 1 }}
+                  >
+                    <Text style={styles.savedTitle} numberOfLines={1}>
+                      {s.title}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={async () => {
+                      try {
+                        await apiClient.deleteSavedSearch(s.id);
+                        void refetchSavedSearches();
+                      } catch {
+                        Alert.alert("خطا", "حذف فیلتر ذخیره‌شده ناموفق بود.");
+                      }
+                    }}
+                    style={styles.savedDelBtn}
+                  >
+                    <Trash2 size={14} color={COLORS.rose} />
+                  </Pressable>
+                </View>
+              ))}
+            </View>
+          </View>
+        ) : null}
+
         <View style={styles.sheetFooter}>
           <Pressable
             onPress={() => {
@@ -508,10 +601,27 @@ export default function HomeScreen() {
         activeCity={activeCity}
         onSelect={(prov, city) => {
           setLocation(prov, city);
+          setSelectedDistrict("");
           setCityModalOpen(false);
         }}
         onDetectGps={detectLocationByGps}
         onClose={() => setCityModalOpen(false)}
+      />
+
+      <LocationPickerSheet
+        visible={districtModalOpen}
+        initialStage="district"
+        province={activeProvince}
+        city={activeCity}
+        district={selectedDistrict}
+        onSelectProvinceCity={(prov, city) => {
+          void setLocation(prov, city);
+          setSelectedDistrict("");
+        }}
+        onSelectDistrict={(dist) => {
+          setSelectedDistrict(dist);
+        }}
+        onClose={() => setDistrictModalOpen(false)}
       />
     </SafeAreaView>
   );
@@ -777,4 +887,47 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   sheetApplyText: { fontFamily: FONTS.black, fontSize: 13, color: "#020617" },
+  districtPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: RADIUS.full,
+    backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.borderAmber,
+  },
+  districtPillActive: {
+    backgroundColor: COLORS.amber,
+    borderColor: COLORS.amberLight,
+  },
+  districtPillText: {
+    fontFamily: FONTS.bold,
+    fontSize: 11,
+    color: COLORS.amberLight,
+  },
+  savedList: { gap: 6 },
+  savedRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+  },
+  savedTitle: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    color: COLORS.textPrimary,
+  },
+  savedDelBtn: {
+    padding: 5,
+    borderRadius: 8,
+    backgroundColor: COLORS.surfaceElevated,
+  },
 });

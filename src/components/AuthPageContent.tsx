@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useUser } from "@/context/UserContext";
 import SmartCaptcha, { type CaptchaPayload } from "./SmartCaptcha";
+import WebOtpLoginPanel from "./WebOtpLoginPanel";
 import ProvinceCitySelect from "./ProvinceCitySelect";
 import AgencyLocationPicker from "./AgencyLocationPicker";
 import LogoCropModal, { type LogoCropResult } from "./LogoCropModal";
@@ -97,6 +98,7 @@ export default function AuthPageContent({
   const router = useRouter();
   const { signUpClassic, signInClassic, verifyAdminTwoFactor, activeProvince, activeCity, hasExplicitLocation } = useUser();
   const [mode, setMode] = useState<"signup" | "signin">(defaultMode);
+  const [signInMethod, setSignInMethod] = useState<"otp" | "password" | "reset">("otp");
   const [twoFactorToken, setTwoFactorToken] = useState<string | null>(null);
   const [twoFactorCode, setTwoFactorCode] = useState("");
 
@@ -696,6 +698,10 @@ export default function AuthPageContent({
               <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
                 {mode === "signup"
                   ? "ابتدا استان و شهر خود را انتخاب کنید و سپس با شماره تلفن همراه عضو شوید."
+                  : signInMethod === "otp"
+                  ? "کاربران اپلیکیشن موبایل و وب می‌توانند سریع و بدون رمز عبور وارد شوند."
+                  : signInMethod === "reset"
+                  ? "تعیین یا بازیابی رمز عبور از طریق کد پیامکی ۵ رقمی."
                   : "شماره تلفن همراه و کلمه عبور خود را وارد نمایید."}
               </p>
             </div>
@@ -1566,8 +1572,65 @@ export default function AuthPageContent({
               )}
               </div>
             ) : (
-              /* SIGNIN: COMPACT SINGLE COLUMN WITH COMFORTABLE READABLE FONTS */
+              /* SIGNIN: OTP-FIRST (DEFAULT) + PASSWORD TAB */
               <div className="space-y-4 py-1">
+                {signInMethod !== "reset" && (
+                  <div className="grid grid-cols-2 p-1 rounded-2xl bg-slate-950/90 border border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSignInMethod("otp");
+                        setErrorMsg(null);
+                        setFieldErrors({});
+                      }}
+                      className={`py-2 px-3 rounded-xl text-xs font-black transition-all cursor-pointer ${
+                        signInMethod === "otp"
+                          ? "bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20"
+                          : "text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      ورود با کد پیامکی (سریع)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSignInMethod("password");
+                        setErrorMsg(null);
+                        setFieldErrors({});
+                      }}
+                      className={`py-2 px-3 rounded-xl text-xs font-black transition-all cursor-pointer ${
+                        signInMethod === "password"
+                          ? "bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20"
+                          : "text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      ورود با رمز عبور
+                    </button>
+                  </div>
+                )}
+
+                {signInMethod === "otp" || signInMethod === "reset" ? (
+                  <WebOtpLoginPanel
+                    initialFlow={signInMethod === "reset" ? "reset_password" : "login"}
+                    defaultProvince={province}
+                    defaultCity={city}
+                    onAuthenticated={(role) => {
+                      const safeNext = sanitizeNextUrl(nextUrl, "/");
+                      router.replace(role === "admin" ? "/profile" : safeNext);
+                    }}
+                    onRequireTwoFactor={(tok) => {
+                      setTwoFactorToken(tok);
+                      setErrorMsg(null);
+                    }}
+                    onSwitchToFullSignup={(prefilledPhone) => {
+                      setContact(formatIranMobileDisplay(prefilledPhone));
+                      setMode("signup");
+                      setErrorMsg(null);
+                    }}
+                    onBackToPassword={() => setSignInMethod("password")}
+                  />
+                ) : (
+                  <div className="space-y-4">
                 <div className="space-y-1" data-field-error={fieldErrors.contact ? "true" : undefined}>
                   <div className="flex items-center justify-between gap-2 mb-1">
                     <label className="block text-xs sm:text-sm font-black text-slate-200">
@@ -1628,9 +1691,17 @@ export default function AuthPageContent({
                 <div className="space-y-1" data-field-error={fieldErrors.password ? "true" : undefined}>
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="block text-xs sm:text-sm font-black text-slate-200">کلمه عبور:</label>
-                    <span className="text-xs text-amber-400 hover:text-amber-300 cursor-pointer font-bold">
-                      فراموشی کلمه عبور؟
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSignInMethod("reset");
+                        setErrorMsg(null);
+                        setFieldErrors({});
+                      }}
+                      className="text-xs text-amber-400 hover:text-amber-300 cursor-pointer font-bold"
+                    >
+                      رمز عبور ندارید یا فراموش کرده‌اید؟
+                    </button>
                   </div>
                   <div className="relative">
                     <Lock className="w-4 h-4 text-slate-500 absolute right-3 top-3" />
@@ -1693,6 +1764,8 @@ export default function AuthPageContent({
                     </>
                   )}
                 </button>
+                </div>
+                )}
               </div>
             )}
           </form>

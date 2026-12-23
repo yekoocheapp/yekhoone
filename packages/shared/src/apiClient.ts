@@ -1,13 +1,17 @@
 import type {
+  ActiveAgentSearchResult,
   AuthTokenPair,
   ChatConversationItem,
   ChatMessageItem,
   DealType,
   MapPinItem,
   NotificationItem,
+  PendingAgencyJoinRequest,
   PlatformStats,
   PolygonPoint,
   PropertyItem,
+  PublicAgencySummary,
+  SavedSearchItem,
   UserSessionProfile,
 } from "./types";
 
@@ -464,5 +468,172 @@ export class YeKhooneApiClient {
       method: "PATCH",
       body: JSON.stringify({ province, city }),
     });
+  }
+
+  public async setOrChangePassword(payload: {
+    currentPassword?: string;
+    newPassword: string;
+  }) {
+    return this.request<{
+      success: boolean;
+      hasPassword: boolean;
+      message: string;
+    }>("/api/profile/password", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  // ==================== SAVED SEARCHES ====================
+  public async getSavedSearches() {
+    return this.request<{ success: boolean; savedSearches: SavedSearchItem[] }>(
+      "/api/saved-searches"
+    );
+  }
+
+  public async deleteSavedSearch(id: string) {
+    return this.request<{ success: boolean }>(
+      `/api/saved-searches?id=${encodeURIComponent(id)}`,
+      { method: "DELETE" }
+    );
+  }
+
+  // ==================== AGENCIES, AGENTS & INVITATIONS ====================
+  public async getPublicAgencies() {
+    return this.request<{ success: boolean; agencies: PublicAgencySummary[] }>(
+      "/api/agencies/public"
+    );
+  }
+
+  public async getAgentProfile() {
+    return this.request<{
+      success: boolean;
+      agentProfile: Record<string, unknown> | null;
+      agency: PublicAgencySummary | null;
+      requestedAgency: PublicAgencySummary | null;
+      agencyApprovalState?: string;
+      isRestrictedAsGuest?: boolean;
+    }>("/api/profile/agent");
+  }
+
+  public async updateAgentAffiliation(body: {
+    action: "switch_to_independent" | "request_agency_join" | "cancel_agency_request";
+    agencyId?: string;
+  }) {
+    return this.request<{
+      success: boolean;
+      message?: string;
+      agencyApprovalState?: string;
+      isRestrictedAsGuest?: boolean;
+      requestedAgency?: PublicAgencySummary | null;
+    }>("/api/profile/agent", {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    });
+  }
+
+  public async leaveAgency() {
+    return this.request<{ success: boolean; message?: string }>(
+      "/api/agency/invitations/leave",
+      { method: "POST" }
+    );
+  }
+
+  public async getAgencyDashboard() {
+    return this.request<{
+      success: boolean;
+      agency: (PublicAgencySummary & Record<string, unknown>) | null;
+      agentsList: Array<Record<string, unknown>>;
+      pendingJoinRequests: PendingAgencyJoinRequest[];
+    }>("/api/profile/agency");
+  }
+
+  public async updateAgencyProfile(payload: Record<string, unknown>) {
+    return this.request<{ success: boolean; message?: string; agency?: Record<string, unknown> }>(
+      "/api/profile/agency",
+      {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      }
+    );
+  }
+
+  public async updateDeveloperProfile(payload: Record<string, unknown>) {
+    return this.request<{ success: boolean; message?: string; developerProfile?: Record<string, unknown> }>(
+      "/api/profile/developer",
+      {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      }
+    );
+  }
+
+  public async searchActiveAgents(q: string) {
+    return this.request<{ success: boolean; agents: ActiveAgentSearchResult[] }>(
+      `/api/agency/agents/search?q=${encodeURIComponent(q)}`
+    );
+  }
+
+  public async respondAgencyRequest(agentUserId: string, action: "approve" | "reject") {
+    return this.request<{ success: boolean; message?: string }>(
+      "/api/agency/agents/requests",
+      {
+        method: "PATCH",
+        body: JSON.stringify({ agentUserId, action }),
+      }
+    );
+  }
+
+  public async inviteExistingAgent(payload: { agentUserId?: string; contact?: string }) {
+    return this.request<{
+      success: boolean;
+      message: string;
+      inviteUrl?: string;
+      smsDelivery?: { delivered: boolean; provider: string };
+      invitation?: { token?: string; inviteUrl?: string };
+    }>("/api/agency/agents/add-existing", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  public async issueAgencyInvitation(payload: { inviteePhone: string }) {
+    return this.request<{
+      success: boolean;
+      message: string;
+      inviteUrl?: string;
+      smsDelivery?: { delivered: boolean; provider: string };
+      invitation?: { token?: string; inviteUrl?: string };
+    }>("/api/agency/invitations", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  public async getInvitationByToken(token: string) {
+    return this.request<{
+      success: boolean;
+      invitation: {
+        status: "pending" | "accepted" | "expired" | "revoked" | string;
+        expiresAt: string;
+        maskedPhone: string;
+        agency: PublicAgencySummary;
+        isAuthenticated: boolean;
+        currentUserRole: string | null;
+        matchesCurrentUserPhone: boolean;
+        alreadyInThisAgency: boolean;
+        inAnotherAgency: boolean;
+      };
+    }>(`/api/agency/invitations/${encodeURIComponent(token)}`);
+  }
+
+  public async acceptAgencyInvitation(token: string) {
+    return this.request<{ success: boolean; message?: string }>(
+      "/api/agency/invitations/accept",
+      {
+        method: "POST",
+        body: JSON.stringify({ token }),
+      }
+    );
   }
 }

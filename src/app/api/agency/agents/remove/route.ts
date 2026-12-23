@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import crypto from "crypto";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 
@@ -65,6 +66,12 @@ export async function POST(request: Request) {
       );
     }
 
+    const managerAgency = await prisma.agency.findUnique({
+      where: { id: user.agencyId },
+      select: { name: true }
+    });
+    const agencyName = managerAgency?.name || "دپارتمان املاک";
+
     // Atomic disaffiliation: reset agency connection while preserving user account and properties
     await prisma.$transaction(async (tx) => {
       // 1. Reset user agencyId
@@ -75,15 +82,36 @@ export async function POST(request: Request) {
         }
       });
 
-      // 2. Reset agent profile agency affiliation and agency verification badge
+      // 2. Reset agent profile agency affiliation and convert back to independent personal agent
       await tx.agentProfile.updateMany({
         where: { userId: targetUser.id },
         data: {
           agencyId: null,
           agencyName: null,
-          isVerifiedByAgency: false
+          requestedAgencyId: null,
+          affiliationType: "independent",
+          isVerifiedByAgency: true
         }
       });
+
+      // 3. Notify the removed agent
+      const notifTitle = "تغییر وضعیت همکاری با دپارتمان";
+      const notifMessage = `مدیریت «${agencyName}» شما را از کادر مشاوران این دپارتمان خارج کرد. حساب شما هم‌اکنون به‌عنوان مشاور شخصی مستقل فعال است.`;
+      if (tx.notification && typeof tx.notification.create === "function") {
+        await tx.notification.create({
+          data: {
+            userId: targetUser.id,
+            type: "agency_agent_removed",
+            title: notifTitle,
+            message: notifMessage
+          }
+        });
+      } else {
+        await tx.$executeRaw`
+          INSERT INTO Notification (id, userId, type, title, message, isRead, createdAt)
+          VALUES (${crypto.randomUUID()}, ${targetUser.id}, 'agency_agent_removed', ${notifTitle}, ${notifMessage}, 0, ${new Date().toISOString()})
+        `;
+      }
     });
 
     return NextResponse.json({

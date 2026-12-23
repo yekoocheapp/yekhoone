@@ -11,6 +11,10 @@ import {
 } from "@/lib/auth";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { DEFAULT_CITY, DEFAULT_PROVINCE } from "@/data/iranLocations";
+import {
+  getAgentAgencyApprovalState,
+  isAgentRestrictedAsGuest
+} from "@/lib/agentStatus";
 import { extractOtpDigits, validateIranMobileSubscriber } from "@yekhoone/shared";
 
 export async function POST(request: Request) {
@@ -47,6 +51,7 @@ export async function POST(request: Request) {
     const otpRecord = await prisma.otpCode.findFirst({
       where: {
         phone: phoneCheck.canonical09,
+        purpose: "auth",
         consumedAt: null,
       },
       orderBy: { createdAt: "desc" },
@@ -214,6 +219,9 @@ export async function POST(request: Request) {
         province: user.province || DEFAULT_PROVINCE,
         city: user.city || DEFAULT_CITY,
         isVerified: true,
+        hasPassword: Boolean(user.hasPassword),
+        agencyApprovalState: getAgentAgencyApprovalState(user),
+        isRestrictedAsGuest: isAgentRestrictedAsGuest(user),
         buyerProfile: user.buyerProfile,
         sellerProfile: user.sellerProfile,
         developerProfile: user.developerProfile,

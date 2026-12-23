@@ -40,6 +40,21 @@ export default function ChatListScreen() {
     );
   }
 
+  if (user.isRestrictedAsGuest) {
+    return (
+      <SafeAreaView style={styles.center}>
+        <Lock size={34} color={COLORS.amberLight} />
+        <Text style={styles.emptyTitle}>حساب شما در انتظار تأیید دپارتمان املاک است</Text>
+        <Text style={styles.emptySub}>
+          تا زمان تأیید مدیریت دپارتمان یا تغییر وضعیت به مشاور شخصی مستقل، امکان استفاده از چت وجود ندارد.
+        </Text>
+        <Pressable onPress={() => router.push("/(tabs)/profile")} style={styles.cta}>
+          <Text style={styles.ctaText}>مدیریت عضویت در پروفایل</Text>
+        </Pressable>
+      </SafeAreaView>
+    );
+  }
+
   const conversations = data?.conversations || [];
 
   return (

@@ -3,6 +3,10 @@ import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rate-limit";
 import {
+  AGENT_GUEST_RESTRICTION_MESSAGE,
+  isAgentRestrictedAsGuest
+} from "@/lib/agentStatus";
+import {
   formatAllowedHoursLabel,
   isChatAllowedByPreference,
   isWithinAllowedHours
@@ -241,6 +245,10 @@ export async function POST(
         { error: "برای ارسال پیام، لطفاً ابتدا وارد حساب کاربری خود شوید." },
         { status: 401 }
       );
+    }
+
+    if (isAgentRestrictedAsGuest(user)) {
+      return NextResponse.json({ error: AGENT_GUEST_RESTRICTION_MESSAGE }, { status: 403 });
     }
 
     const msgRate = checkRateLimit(`chat-msg:${user.id}`, 60, 60 * 1000);

@@ -92,8 +92,8 @@ export interface FilterableProperty {
     targetAssetLabel?: string;
   };
   partnershipTerms?: {
-    builderReputationNotes?: string;
-    permitStatus?: string;
+    builderReputationNotes?: string | null;
+    permitStatus?: string | null;
   };
   province?: string;
   city?: string;

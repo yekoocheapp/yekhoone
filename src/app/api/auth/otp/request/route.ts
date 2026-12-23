@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { hashOtpCode } from "@/lib/auth";
+import { verifyAndConsumeCaptcha } from "@/lib/captcha";
 import { sendOtpSms } from "@/lib/sms";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { validateIranMobileSubscriber } from "@yekhoone/shared";
@@ -23,7 +24,28 @@ export async function POST(request: Request) {
       );
     }
 
-    const body = (await request.json().catch(() => ({}))) as { phone?: string };
+    const body = (await request.json().catch(() => ({}))) as {
+      phone?: string;
+      purpose?: string;
+      captchaToken?: string;
+      captchaAnswer?: string;
+    };
+
+    const platformHeader = (request.headers.get("x-client-platform") || "").toLowerCase();
+    const isNativeMobile = platformHeader === "android" || platformHeader === "ios";
+    if (!isNativeMobile) {
+      const captchaCheck = verifyAndConsumeCaptcha(body.captchaToken, body.captchaAnswer);
+      if (!captchaCheck.valid) {
+        return NextResponse.json(
+          { error: captchaCheck.error || "کد امنیتی ضد ربات معتبر نیست." },
+          { status: 400 }
+        );
+      }
+    }
+
+    const purpose: "auth" | "password_reset" =
+      body.purpose === "password_reset" ? "password_reset" : "auth";
+
     const phoneCheck = validateIranMobileSubscriber(String(body.phone || ""));
     if (!phoneCheck.valid) {
       return NextResponse.json(
@@ -67,7 +89,7 @@ export async function POST(request: Request) {
       data: {
         phone: phoneCheck.canonical09,
         codeHash,
-        purpose: "auth",
+        purpose,
         attempts: 0,
         maxAttempts: 5,
         expiresAt,

@@ -27,6 +27,10 @@ import {
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { verifyAndConsumeCaptcha } from "@/lib/captcha";
 import { isCmsFeatureEnabled } from "@/lib/cms/siteConfigService";
+import {
+  getAgentAgencyApprovalState,
+  isAgentRestrictedAsGuest
+} from "@/lib/agentStatus";
 
 export async function POST(request: Request) {
   try {
@@ -410,6 +414,40 @@ export async function POST(request: Request) {
         UPDATE User SET province = ${province}, city = ${city} WHERE id = ${createdUser.id}
       `;
 
+      // Notify the target agency manager(s) when an agent claims affiliation with their agency
+      if (safeRole === "agent" && agentAffiliationType === "agency" && matchedAgency) {
+        const agencyManagers = await tx.user.findMany({
+          where: {
+            agencyId: matchedAgency.id,
+            role: "agency"
+          },
+          select: { id: true }
+        });
+
+        if (agencyManagers.length > 0) {
+          const notifTitle = "درخواست عضویت مشاور جدید";
+          const notifMessage = `«${fullName}» هنگام ثبت‌نام خود را به‌عنوان مشاور «${matchedAgency.name}» معرفی کرده است. تا زمان تأیید شما، دسترسی ایشان محدود به کاربر مهمان است.`;
+          if (tx.notification && typeof tx.notification.createMany === "function") {
+            await tx.notification.createMany({
+              data: agencyManagers.map((mgr) => ({
+                userId: mgr.id,
+                type: "agency_agent_request",
+                title: notifTitle,
+                message: notifMessage
+              }))
+            });
+          } else {
+            const nowIso = new Date().toISOString();
+            for (const mgr of agencyManagers) {
+              await tx.$executeRaw`
+                INSERT INTO Notification (id, userId, type, title, message, isRead, createdAt)
+                VALUES (${crypto.randomUUID()}, ${mgr.id}, 'agency_agent_request', ${notifTitle}, ${notifMessage}, 0, ${nowIso})
+              `;
+            }
+          }
+        }
+      }
+
       return createdUser;
     });
 
@@ -457,6 +495,8 @@ export async function POST(request: Request) {
         role: newUser.role,
         province,
         city,
+        agencyApprovalState: getAgentAgencyApprovalState(newUser),
+        isRestrictedAsGuest: isAgentRestrictedAsGuest(newUser),
         buyerProfile: newUser.buyerProfile,
         sellerProfile: newUser.sellerProfile,
         agentProfile: newUser.agentProfile,

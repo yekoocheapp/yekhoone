@@ -4,6 +4,8 @@ import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { isValidIranMobile, normalizeIranMobile } from "@/data/iranLocations";
+import { getSiteUrl } from "@/lib/env";
+import { sendAgencyInvitationSms } from "@/lib/sms";
 
 /**
  * Security Hardened Endpoint:
@@ -47,16 +49,55 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json().catch(() => ({}));
+    const rawAgentUserId = typeof body?.agentUserId === "string" ? body.agentUserId.trim() : "";
     const rawContact = typeof body?.contact === "string" ? body.contact.trim() : "";
 
-    if (!rawContact || !isValidIranMobile(rawContact)) {
-      return NextResponse.json(
-        { error: "لطفاً شماره موبایل معتبر ایرانی مشاور (۱۱ رقم با شروع ۰۹) را وارد نمایید." },
-        { status: 400 }
-      );
-    }
+    let cleanPhone = "";
+    let targetAgentUserId: string | null = null;
 
-    const cleanPhone = normalizeIranMobile(rawContact);
+    if (rawAgentUserId) {
+      const targetUser = await prisma.user.findUnique({
+        where: { id: rawAgentUserId },
+        select: { id: true, role: true, phone: true, contact: true, agencyId: true, fullName: true }
+      });
+      if (!targetUser || targetUser.role !== "agent") {
+        return NextResponse.json(
+          { error: "مشاور انتخاب‌شده در سامانه یافت نشد." },
+          { status: 404 }
+        );
+      }
+      if (targetUser.agencyId === agency.id) {
+        return NextResponse.json(
+          { error: "این مشاور هم‌اکنون عضو فعال دپارتمان شماست." },
+          { status: 409 }
+        );
+      }
+      const resolvedPhone = targetUser.phone || targetUser.contact;
+      if (!resolvedPhone || !isValidIranMobile(resolvedPhone)) {
+        return NextResponse.json(
+          { error: "شماره موبایل معتبر برای این مشاور ثبت نشده است." },
+          { status: 400 }
+        );
+      }
+      cleanPhone = normalizeIranMobile(resolvedPhone);
+      targetAgentUserId = targetUser.id;
+    } else {
+      if (!rawContact || !isValidIranMobile(rawContact)) {
+        return NextResponse.json(
+          { error: "لطفاً یک مشاور را از لیست جستجو انتخاب کنید یا شماره موبایل معتبر ایرانی (۱۱ رقم با شروع ۰۹) وارد نمایید." },
+          { status: 400 }
+        );
+      }
+      cleanPhone = normalizeIranMobile(rawContact);
+      const matchedAgent = await prisma.user.findFirst({
+        where: {
+          role: "agent",
+          OR: [{ contact: cleanPhone }, { phone: cleanPhone }]
+        },
+        select: { id: true }
+      });
+      targetAgentUserId = matchedAgent?.id ?? null;
+    }
 
     // Check only membership within THIS manager's own agency (never enumerate other users' roles/admins)
     const alreadyMember = await prisma.user.findFirst({
@@ -123,13 +164,63 @@ export async function POST(request: Request) {
       throw err;
     }
 
+    // Notify the invited active agent in real time
+    if (targetAgentUserId) {
+      const notifTitle = "دعوت‌نامه همکاری از دپارتمان املاک";
+      const notifMessage = `مدیریت «${agency.name}» شما را برای پیوستن به کادر مشاوران این دپارتمان دعوت کرده است.`;
+      try {
+        if (prisma.notification && typeof prisma.notification.create === "function") {
+          await prisma.notification.create({
+            data: {
+              userId: targetAgentUserId,
+              type: "agency_invitation_received",
+              title: notifTitle,
+              message: notifMessage
+            }
+          });
+        } else {
+          await prisma.$executeRaw`
+            INSERT INTO Notification (id, userId, type, title, message, isRead, createdAt)
+            VALUES (${crypto.randomUUID()}, ${targetAgentUserId}, 'agency_invitation_received', ${notifTitle}, ${notifMessage}, 0, ${new Date().toISOString()})
+          `;
+        }
+      } catch (notifErr) {
+        console.warn("Non-fatal agency invitation notification error:", notifErr);
+      }
+    }
+
+    // Build direct clickable invitation URL and send SMS via YeKhoone SMS dispatcher
+    const reqOrigin = (() => {
+      try {
+        return new URL(request.url).origin;
+      } catch {
+        return "https://yekhoone.ir";
+      }
+    })();
+    const inviteUrl = `${getSiteUrl(reqOrigin)}/invite/${rawToken}`;
+    const smsResult = await sendAgencyInvitationSms({
+      phone: cleanPhone,
+      agencyName: agency.name,
+      inviteUrl
+    });
+
     return NextResponse.json({
       success: true,
       requiresConsent: true,
-      message: `برای حفظ امنیت، عضویت مشاور صرفاً با رضایت خود او انجام می‌شود. دعوت‌نامه رسمی دپارتمان «${agency.name}» صادر شد؛ کد امنیتی را در اختیار مشاور قرار دهید.`,
+      message: smsResult.delivered
+        ? smsResult.provider === "dev"
+          ? `دعوت‌نامه دپارتمان «${agency.name}» صادر شد و پیامک دارای لینک مستقیم در حالت آزمایشی (dev) ثبت گردید.`
+          : `دعوت‌نامه دپارتمان «${agency.name}» صادر و پیامک دارای لینک مستقیم برای مشاور ارسال شد.`
+        : `دعوت‌نامه صادر شد اما ارسال خودکار پیامک انجام نشد؛ می‌توانید لینک مستقیم یا کد دعوت را کپی و برای مشاور ارسال کنید.`,
+      inviteUrl,
+      smsDelivery: {
+        delivered: smsResult.delivered,
+        provider: smsResult.provider
+      },
       invitation: {
         ...invitationRecord,
-        token: rawToken
+        token: rawToken,
+        inviteUrl
       }
     });
   } catch (error: unknown) {

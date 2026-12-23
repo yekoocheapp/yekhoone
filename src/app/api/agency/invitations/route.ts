@@ -3,6 +3,8 @@ import crypto from "crypto";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { getSiteUrl } from "@/lib/env";
+import { sendAgencyInvitationSms } from "@/lib/sms";
 
 export async function GET() {
   try {
@@ -175,14 +177,38 @@ export async function POST(request: Request) {
       throw err;
     }
 
+    const reqOrigin = (() => {
+      try {
+        return new URL(request.url).origin;
+      } catch {
+        return "https://yekhoone.ir";
+      }
+    })();
+    const inviteUrl = `${getSiteUrl(reqOrigin)}/invite/${rawToken}`;
+    const smsResult = await sendAgencyInvitationSms({
+      phone: cleanPhone,
+      agencyName: agency.name,
+      inviteUrl
+    });
+
     // Raw token is returned ONLY ONCE in creation response so the manager can copy and deliver it.
     // It is NEVER saved to DB, NEVER logged, and NEVER returned again in any list or detail endpoint.
     return NextResponse.json({
       success: true,
-      message: `دعوت‌نامه رسمی دپارتمان «${agency.name}» برای مشاور با موفقیت صادر شد.`,
+      message: smsResult.delivered
+        ? smsResult.provider === "dev"
+          ? `دعوت‌نامه رسمی دپارتمان «${agency.name}» صادر و پیامک دارای لینک مستقیم در حالت آزمایشی (dev) ثبت شد.`
+          : `دعوت‌نامه رسمی دپارتمان «${agency.name}» صادر و پیامک دارای لینک مستقیم ارسال شد.`
+        : `دعوت‌نامه رسمی دپارتمان «${agency.name}» صادر شد (ارسال خودکار پیامک انجام نشد؛ لینک مستقیم را کپی کنید).`,
+      inviteUrl,
+      smsDelivery: {
+        delivered: smsResult.delivered,
+        provider: smsResult.provider
+      },
       invitation: {
         ...invitationRecord,
-        token: rawToken // One-time delivery token
+        token: rawToken, // One-time delivery token
+        inviteUrl
       }
     });
   } catch (error: unknown) {

@@ -81,7 +81,8 @@ import {
   Smartphone,
   Bot,
   Link2,
-  Mail
+  Mail,
+  Ruler
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
 import { useCmsConfig } from "@/context/CmsConfigContext";
@@ -1332,15 +1333,26 @@ export default function HomePage() {
                       <span>{formatPersianNumber(prop.meters)} متر</span>
                     </div>
 
-                    {prop.propertyType === "زمین" || prop.propertyType === "کلنگی" ? (
+                    {prop.type === "partnership" || prop.isPartnership ? (
+                      <>
+                        <div className="flex items-center justify-center gap-1.5 bg-slate-950/40 py-1.5 rounded-lg">
+                          <Ruler className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>{prop.frontageMeters ? `بر ${formatPersianNumber(prop.frontageMeters)}م` : (prop.partnershipTerms?.zoningCode || "مشارکت")}</span>
+                        </div>
+                        <div className="flex items-center justify-center gap-1.5 bg-slate-950/40 py-1.5 rounded-lg">
+                          <Compass className="w-3.5 h-3.5 text-amber-400" />
+                          <span>{prop.streetWidth ? `گذر ${formatPersianNumber(prop.streetWidth)}م` : (prop.partnershipTerms?.isWornTexture ? "بافت فرسوده" : "کلنگی / زمین")}</span>
+                        </div>
+                      </>
+                    ) : prop.propertyType === "زمین" || prop.propertyType === "کلنگی" ? (
                       <>
                         <div className="flex items-center justify-center gap-1.5 bg-slate-950/40 py-1.5 rounded-lg">
                           <Compass className="w-3.5 h-3.5 text-amber-400" />
-                          <span>گذر {formatPersianNumber(prop.streetWidth || 12)}م</span>
+                          <span>{prop.streetWidth ? `گذر ${formatPersianNumber(prop.streetWidth)}م` : "گذر نامشخص"}</span>
                         </div>
                         <div className="flex items-center justify-center gap-1.5 bg-slate-950/40 py-1.5 rounded-lg">
                           <Building2 className="w-3.5 h-3.5 text-amber-400" />
-                          <span>بر {formatPersianNumber(prop.frontageMeters || 15)}م</span>
+                          <span>{prop.frontageMeters ? `بر ${formatPersianNumber(prop.frontageMeters)}م` : "بر نامشخص"}</span>
                         </div>
                       </>
                     ) : prop.propertyType === "باغ" ? (
@@ -1383,15 +1395,33 @@ export default function HomePage() {
                       <div className="flex items-center justify-between text-[11px] text-slate-300">
                         <span>مبلغ بلاعوض پیشنهادی:</span>
                         <span className="text-white font-bold">
-                          {prop.partnershipTerms.belaAvazTomans && prop.partnershipTerms.belaAvazTomans > 0
-                            ? `${formatPersianNumber(prop.partnershipTerms.belaAvazTomans)} تومان`
-                            : "بدون بلاعوض"}
+                          {(() => {
+                            const raw = prop.partnershipTerms.belaAvazTomans;
+                            if (raw === undefined || raw === null || raw === "") return "بدون بلاعوض";
+                            if (typeof raw === "number") return raw > 0 ? `${formatPersianNumber(raw)} تومان` : "بدون بلاعوض";
+                            const digits = String(raw).replace(/[^0-9۰-۹]/g, "");
+                            return digits ? `${formatPersianNumber(raw)} تومان` : String(raw);
+                          })()}
                         </span>
                       </div>
                       {prop.partnershipTerms.builderReputationNotes && (
                         <p className="text-[10px] text-slate-400 mt-1 line-clamp-1">
                           شرط سازنده: {prop.partnershipTerms.builderReputationNotes}
                         </p>
+                      )}
+                      {(prop.partnershipTerms.isWornTexture || prop.partnershipTerms.zoningCode) && (
+                        <div className="flex flex-wrap gap-1 mt-1.5">
+                          {prop.partnershipTerms.zoningCode && (
+                            <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[10px] font-bold">
+                              پهنه {prop.partnershipTerms.zoningCode}
+                            </span>
+                          )}
+                          {prop.partnershipTerms.isWornTexture && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px] font-bold">
+                              بافت فرسوده
+                            </span>
+                          )}
+                        </div>
                       )}
                     </div>
                   )}
@@ -1473,9 +1503,12 @@ export default function HomePage() {
                       <div className="flex items-center justify-between text-xs">
                         <span className="text-slate-400">بلاعوض پیشنهادی:</span>
                         <span className="font-bold text-amber-400 text-sm">
-                          {prop.partnershipTerms?.belaAvazTomans
-                            ? `${formatPersianNumber(prop.partnershipTerms.belaAvazTomans)} تومان`
-                            : "بدون بلاعوض"}
+                          {(() => {
+                            const raw = prop.partnershipTerms?.belaAvazTomans;
+                            if (!raw) return "بدون بلاعوض";
+                            const digits = String(raw).replace(/[^0-9۰-۹]/g, "");
+                            return digits ? `${formatPersianNumber(raw)} تومان` : String(raw);
+                          })()}
                         </span>
                       </div>
                     </div>
@@ -1526,8 +1559,8 @@ export default function HomePage() {
                           : "bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700"
                       }`}
                     >
-                      <Phone className={`w-3.5 h-3.5 ${isBuyerDemand ? "text-violet-400" : "text-emerald-400"}`} />
-                      <span>{isBuyerDemand ? "تماس با متقاضی" : "تماس مشاور"}</span>
+                      <Phone className={`w-3.5 h-3.5 shrink-0 ${isBuyerDemand ? "text-violet-400" : "text-emerald-400"}`} />
+                      <span className="truncate">{isBuyerDemand ? "تماس با متقاضی" : "تماس با آگهی‌دهنده"}</span>
                     </button>
                     <Link
                       href={`/property/${prop.id}`}
@@ -2177,6 +2210,26 @@ export default function HomePage() {
                     className="block w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs sm:text-sm transition-colors"
                   >
                     ورود یا ثبت‌نام برای تماس و چت
+                  </Link>
+                </div>
+              ) : baseUser?.isRestrictedAsGuest ? (
+                /* Pending / Rejected Agency Agent Guest Gate */
+                <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/35 space-y-3 text-center">
+                  <div className="flex items-center justify-center gap-1.5 text-rose-300 text-xs font-black">
+                    <Lock className="w-4 h-4 shrink-0" />
+                    <span>حساب شما در حالت مهمان است</span>
+                  </div>
+                  <p className="text-xs text-slate-200 leading-relaxed">
+                    {baseUser.agencyApprovalState === "rejected"
+                      ? "درخواست عضویت شما توسط دپارتمان املاک تأیید نشد. برای مشاهده شماره تماس و استفاده از امکانات سایت، در پروفایل خود به‌عنوان مشاور شخصی مستقل فعال شوید."
+                      : "تا زمانی که دپارتمان املاک انتخاب‌شده عضویت شما را تأیید نکند، امکان مشاهده شماره تماس و چت ندارید. می‌توانید منتظر تأیید بمانید یا به‌عنوان مشاور شخصی ادامه دهید."}
+                  </p>
+                  <Link
+                    href="/profile"
+                    onClick={() => setContactModalProperty(null)}
+                    className="block w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs sm:text-sm transition-colors"
+                  >
+                    مدیریت وضعیت حساب در پروفایل
                   </Link>
                 </div>
               ) : (

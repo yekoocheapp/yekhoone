@@ -3,6 +3,10 @@ import crypto from "crypto";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rate-limit";
+import {
+  AGENT_GUEST_RESTRICTION_MESSAGE,
+  isAgentRestrictedAsGuest
+} from "@/lib/agentStatus";
 import { isValidIranMobile, normalizeIranMobile } from "@/data/iranLocations";
 
 function roleLabelFa(role: string): string {
@@ -48,6 +52,10 @@ export async function GET(request: Request) {
         { error: "برای جستجو و ارسال مستقیم به اعضای سامانه، لطفاً ابتدا وارد حساب خود شوید." },
         { status: 401 }
       );
+    }
+
+    if (isAgentRestrictedAsGuest(user)) {
+      return NextResponse.json({ error: AGENT_GUEST_RESTRICTION_MESSAGE }, { status: 403 });
     }
 
     // Rate limit member directory lookups: max 30 per minute per user (prevents harvesting)
@@ -158,6 +166,10 @@ export async function POST(request: Request) {
         { error: "برای ارسال آگهی به اعضای سایت، لطفاً ابتدا وارد حساب کاربری خود شوید." },
         { status: 401 }
       );
+    }
+
+    if (isAgentRestrictedAsGuest(user)) {
+      return NextResponse.json({ error: AGENT_GUEST_RESTRICTION_MESSAGE }, { status: 403 });
     }
 
     // Rate limit direct property shares: max 20 per 15 minutes per user

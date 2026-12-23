@@ -5,5 +5,6 @@ export * from "./iranLocationsFull";
 export * from "./tehranDistricts";
 export * from "./persianNumberWords";
 export * from "./propertyOptions";
+export * from "./partnershipSpecs";
 export * from "./validation";
 export * from "./apiClient";

@@ -45,14 +45,14 @@ function SafeModalInner({
           styles.sheetBackdrop,
           {
             paddingTop: safeTop + 24,
-            paddingBottom: activeKeyboardInset,
+            paddingBottom: activeKeyboardInset > 0 ? activeKeyboardInset + safeBottom : 0,
           },
         ]}
       >
         <View
           style={[
             styles.sheetContainer,
-            { paddingBottom: Math.max(safeBottom, 16) },
+            { paddingBottom: activeKeyboardInset > 0 ? 12 : Math.max(safeBottom, 16) },
             style,
           ]}
         >

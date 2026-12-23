@@ -58,27 +58,6 @@ import {
   toPersianDigits
 } from "@/lib/savedFilters";
 
-const TEHRAN_DISTRICTS = [
-  "سعادت‌آباد",
-  "شهرک غرب",
-  "پونک",
-  "نیاوران",
-  "فرمانیه",
-  "زعفرانیه",
-  "ولنجک",
-  "قیطریه",
-  "الهیه",
-  "محمودیه",
-  "دروس",
-  "پاسداران",
-  "یوسف‌آباد",
-  "تهرانپارس",
-  "جنت‌آباد",
-  "مرزداران",
-  "گیشا",
-  "صادقیه"
-];
-
 const PROPERTY_TYPES_OPTIONS = [
   "آپارتمان مسکونی",
   "ویلایی / باغ‌ویلا",
@@ -1613,18 +1592,13 @@ export default function BuyerDashboardView({
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-300">منطقه</label>
-                  <select
+                  <label className="text-xs font-bold text-slate-300">محله / منطقه</label>
+                  <TehranDistrictSelect
                     value={newSearchDistrict}
-                    onChange={(e) => setNewSearchDistrict(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-blue-500/50"
-                  >
-                    {TEHRAN_DISTRICTS.map((d) => (
-                      <option key={d} value={d}>
-                        {d}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setNewSearchDistrict(val)}
+                    placeholder="انتخاب هوشمند محله یا منطقه..."
+                    showLabels={false}
+                  />
                 </div>
 
                 <div className="space-y-1">
@@ -2374,7 +2348,7 @@ export default function BuyerDashboardView({
                 <p className="text-[11px] text-slate-400 leading-relaxed">
                   جهت حفظ امنیت و اعتبار مشاوران و دپارتمان‌های «یه خونه»، ارتقا به این رسته پس از بررسی و تأیید مدیریت فعال می‌شود.
                 </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className={`grid grid-cols-1 ${selectedNewRole === "agent" ? "" : "sm:grid-cols-2"} gap-3`}>
                   <div className="space-y-1">
                     <label className="text-[11px] font-bold text-slate-300">کد ملی ۱۰ رقمی <span className="text-rose-400">*</span></label>
                     <input
@@ -2387,17 +2361,21 @@ export default function BuyerDashboardView({
                       className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white focus:outline-none focus:border-violet-500"
                     />
                   </div>
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-slate-300">شماره پروانه تخصصی / جواز کسب</label>
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={upgradeLicenseCode}
-                      onChange={(e) => setUpgradeLicenseCode(e.target.value)}
-                      placeholder="مثال: 1403-8842"
-                      className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white focus:outline-none focus:border-violet-500"
-                    />
-                  </div>
+                  {selectedNewRole !== "agent" && (
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-slate-300">
+                        {selectedNewRole === "developer" ? "شماره پروانه انبوه‌سازی / صلاحیت ساخت" : "شماره پروانه کسب / جواز املاک"}
+                      </label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={upgradeLicenseCode}
+                        onChange={(e) => setUpgradeLicenseCode(e.target.value)}
+                        placeholder="مثال: 1403-8842"
+                        className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white focus:outline-none focus:border-violet-500"
+                      />
+                    </div>
+                  )}
                 </div>
                 {(selectedNewRole === "agency" || selectedNewRole === "developer") && (
                   <div className="space-y-1">

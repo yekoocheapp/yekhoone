@@ -13,6 +13,10 @@ import {
   DEFAULT_PROVINCE,
   isValidIranProvinceCity,
 } from "@/data/iranLocations";
+import {
+  getAgentAgencyApprovalState,
+  isAgentRestrictedAsGuest
+} from "@/lib/agentStatus";
 import { validateDisplayName } from "@yekhoone/shared";
 
 const ALLOWED_ROLES = new Set(["buyer", "seller", "developer", "agent", "agency"]);
@@ -107,6 +111,7 @@ export async function POST(request: Request) {
           phone: verifiedToken.phone,
           email: null,
           passwordHash: randomPasswordHash,
+          hasPassword: false,
           role: safeRole,
           province,
           city,
@@ -181,6 +186,9 @@ export async function POST(request: Request) {
         province: newUser.province,
         city: newUser.city,
         isVerified: newUser.isVerified,
+        hasPassword: false,
+        agencyApprovalState: getAgentAgencyApprovalState(newUser),
+        isRestrictedAsGuest: isAgentRestrictedAsGuest(newUser),
         buyerProfile: newUser.buyerProfile,
         sellerProfile: newUser.sellerProfile,
         developerProfile: newUser.developerProfile,

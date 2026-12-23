@@ -35,6 +35,9 @@ import BrandLogoUploader from "@/components/BrandLogoUploader";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import BuyerDashboardView from "@/components/profile/BuyerDashboardView";
 import AgentDashboardView from "@/components/profile/AgentDashboardView";
+import AgentAffiliationSettingsCard from "@/components/profile/AgentAffiliationSettingsCard";
+import PasswordSecurityCard from "@/components/profile/PasswordSecurityCard";
+import PendingAgencyGateCard from "@/components/profile/PendingAgencyGateCard";
 import SellerDashboardView from "@/components/profile/SellerDashboardView";
 import DeveloperDashboardView from "@/components/profile/DeveloperDashboardView";
 import AgencyDashboardView from "@/components/profile/AgencyDashboardView";
@@ -123,6 +126,9 @@ export default function ProfilePage() {
       settingsBrandLogo &&
       settingsBrandLogo.trim() &&
       !(currentRole === "agency" && settingsBrandLogo === "/logo.jpg")
+  );
+  const isPendingAgencyAgent = Boolean(
+    currentRole === "agent" && baseUser?.isRestrictedAsGuest
   );
   const isOfficiallyVerified = Boolean(baseUser?.isVerified || brandVerified);
 
@@ -410,7 +416,14 @@ export default function ProfilePage() {
                   </span>
 
                   {/* True Database Verification Status */}
-                  {isOfficiallyVerified ? (
+                  {isPendingAgencyAgent ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/35">
+                      <AlertCircle className="w-3 h-3" />
+                      {baseUser?.agencyApprovalState === "rejected"
+                        ? "درخواست املاک تأیید نشد (حالت مهمان)"
+                        : "در انتظار تأیید املاک (حالت مهمان)"}
+                    </span>
+                  ) : isOfficiallyVerified ? (
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#1D9BF0]/15 text-sky-300 border border-[#1D9BF0]/35">
                       <VerifiedBadge size="xs" />
                       <span>
@@ -472,16 +485,20 @@ export default function ProfilePage() {
         {currentRole === "admin" ? (
           <AdminDashboardView initialTab={requestedTab === "chat" ? "chat" : undefined} />
         ) : currentRole === "agent" ? (
-          <AgentDashboardView
-            initialTab={requestedTab === "chat" ? "chat" : undefined}
-            onOpenSettings={() => {
-              setSelectedNewRole(toSwitchableRole(currentRole));
-              setRoleErrorMsg(null);
-              setRoleSuccessMsg(null);
-              setConfirmDelete(false);
-              setSettingsModalOpen(true);
-            }}
-          />
+          isPendingAgencyAgent ? (
+            <PendingAgencyGateCard />
+          ) : (
+            <AgentDashboardView
+              initialTab={requestedTab === "chat" ? "chat" : undefined}
+              onOpenSettings={() => {
+                setSelectedNewRole(toSwitchableRole(currentRole));
+                setRoleErrorMsg(null);
+                setRoleSuccessMsg(null);
+                setConfirmDelete(false);
+                setSettingsModalOpen(true);
+              }}
+            />
+          )
         ) : currentRole === "seller" ? (
           <SellerDashboardView
             initialTab={requestedTab === "chat" ? "chat" : undefined}
@@ -506,7 +523,13 @@ export default function ProfilePage() {
           />
         ) : currentRole === "agency" ? (
           <AgencyDashboardView
-            initialTab={requestedTab === "chat" ? "chat" : undefined}
+            initialTab={
+              requestedTab === "agents"
+                ? "agents"
+                : requestedTab === "chat"
+                ? "chat"
+                : undefined
+            }
             onOpenSettings={() => {
               setSelectedNewRole(toSwitchableRole(currentRole));
               setRoleErrorMsg(null);
@@ -520,7 +543,7 @@ export default function ProfilePage() {
         )}
 
         {/* Omni-Channel Messenger Bots & Real-Time Property Alert Panel */}
-        <MessengerAlertsPanel />
+        {!isPendingAgencyAgent && <MessengerAlertsPanel />}
       </main>
 
       {/* ==================== SETTINGS MODAL: ROLE CHANGE & DANGER ZONE ==================== */}
@@ -589,6 +612,9 @@ export default function ProfilePage() {
                   defaultPlaceholderUrl={currentRole === "agency" ? "/logo.jpg" : undefined}
                 />
               )}
+
+              {/* SECTION 0.5: AGENT ↔ AGENCY AFFILIATION MANAGEMENT (Settings Tab) */}
+              {currentRole === "agent" && <AgentAffiliationSettingsCard />}
 
               {/* SECTION 1: CHANGE USER CATEGORY (تغییر رسته کاربری) */}
               <div className="p-5 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-4">
@@ -683,7 +709,7 @@ export default function ProfilePage() {
                       <ShieldCheck className="w-4 h-4 text-violet-400 shrink-0" />
                       <span>مدارک احراز هویت برای درخواست ارتقا به نقش حرفه‌ای</span>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className={`grid grid-cols-1 ${selectedNewRole === "agent" ? "" : "sm:grid-cols-2"} gap-3`}>
                       <div className="space-y-1">
                         <label className="text-[11px] font-bold text-slate-300">کد ملی ۱۰ رقمی <span className="text-rose-400">*</span></label>
                         <input
@@ -696,19 +722,21 @@ export default function ProfilePage() {
                           className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-violet-500"
                         />
                       </div>
-                      <div className="space-y-1">
-                        <label className="text-[11px] font-bold text-slate-300">
-                          {selectedNewRole === "developer" ? "شماره پروانه انبوه‌سازی / صلاحیت ساخت" : "شماره پروانه تخصصی / جواز کسب"}
-                        </label>
-                        <input
-                          type="text"
-                          dir="ltr"
-                          value={upgradeLicenseCode}
-                          onChange={(e) => setUpgradeLicenseCode(e.target.value)}
-                          placeholder="مثال: 1403-8842"
-                          className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-violet-500"
-                        />
-                      </div>
+                      {selectedNewRole !== "agent" && (
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-bold text-slate-300">
+                            {selectedNewRole === "developer" ? "شماره پروانه انبوه‌سازی / صلاحیت ساخت" : "شماره پروانه کسب / جواز املاک"}
+                          </label>
+                          <input
+                            type="text"
+                            dir="ltr"
+                            value={upgradeLicenseCode}
+                            onChange={(e) => setUpgradeLicenseCode(e.target.value)}
+                            placeholder="مثال: 1403-8842"
+                            className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-violet-500"
+                          />
+                        </div>
+                      )}
                     </div>
                     {(selectedNewRole === "agency" || selectedNewRole === "developer") && (
                       <div className="space-y-1">
@@ -762,6 +790,9 @@ export default function ProfilePage() {
                   </button>
                 </div>
               </div>
+
+              {/* SECTION 1.5: PASSWORD & WEB SIGN-IN SECURITY */}
+              <PasswordSecurityCard />
 
               {/* SECTION 2: DANGER ZONE (حذف حساب کاربری) */}
               <div className="p-5 rounded-2xl bg-rose-950/20 border border-rose-500/30 space-y-3.5">

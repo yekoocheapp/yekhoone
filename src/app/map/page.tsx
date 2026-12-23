@@ -90,6 +90,7 @@ function MapPageContent() {
               unitsPerFloor: p.unitsPerFloor ?? null,
               age: p.age ?? null,
               frontageMeters: p.frontageMeters ?? null,
+              streetWidth: p.streetWidth ?? null,
               totalPrice: p.totalPrice ?? null,
               pricePerMeter: p.pricePerMeter ?? null,
               deposit: p.deposit ?? null,

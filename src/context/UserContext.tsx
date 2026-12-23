@@ -91,6 +91,7 @@ interface UserContextType {
   signUpAgent: (data: { name: string; phone: string; licenseCode?: string; agencyName?: string; specialtyDistrict?: string }) => void;
   signUpAgency: (data: { name: string; managerName: string; supervisorName: string; phone: string; officePhone?: string; licenseNumber?: string; address?: string }) => void;
   updateBaseUser: (updates: Partial<BaseUserProfile>) => void;
+  refreshSession: () => Promise<BaseUserProfile | null>;
   logout: () => Promise<void>;
 }
 
@@ -247,6 +248,10 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
             city: dbUser.city || DEFAULT_CITY,
             registeredAt: formattedDate,
             isVerified: Boolean(dbUser.isVerified),
+            hasPassword: typeof dbUser.hasPassword === "boolean" ? dbUser.hasPassword : true,
+            agencyApprovalState: dbUser.agencyApprovalState || "none",
+            isRestrictedAsGuest: Boolean(dbUser.isRestrictedAsGuest),
+            pendingAgencyName: dbUser.agentProfile?.agencyName || null,
             createdAt: dbUser.createdAt,
             isCategoryCompleted: true,
             selectedCategory: (uRole === "buyer" || uRole === "seller" || uRole === "developer" || uRole === "agent" || uRole === "agency" || uRole === "admin") ? uRole : undefined,
@@ -473,6 +478,11 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         province: resolvedProv,
         city: resolvedCity,
         registeredAt: "پایگاه داده",
+        isVerified: Boolean(u.isVerified),
+        hasPassword: typeof u.hasPassword === "boolean" ? u.hasPassword : true,
+        agencyApprovalState: u.agencyApprovalState || "none",
+        isRestrictedAsGuest: Boolean(u.isRestrictedAsGuest),
+        pendingAgencyName: u.agentProfile?.agencyName || null,
         isCategoryCompleted: true,
         selectedCategory: (chosenRole === "buyer" || chosenRole === "seller" || chosenRole === "developer" || chosenRole === "agent" || chosenRole === "agency") ? chosenRole : undefined
       };
@@ -520,6 +530,11 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     fullName: string;
     contact: string;
     role?: string;
+    isVerified?: boolean;
+    hasPassword?: boolean;
+    agencyApprovalState?: BaseUserProfile["agencyApprovalState"];
+    isRestrictedAsGuest?: boolean;
+    agentProfile?: { agencyName?: string | null } | null;
     adminRole?: BaseUserProfile["adminRole"];
     adminPermissions?: BaseUserProfile["adminPermissions"];
     province?: string;
@@ -540,6 +555,11 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       province: resolvedProv,
       city: resolvedCity,
       registeredAt: "پایگاه داده",
+      isVerified: Boolean(u.isVerified),
+      hasPassword: typeof u.hasPassword === "boolean" ? u.hasPassword : true,
+      agencyApprovalState: u.agencyApprovalState || "none",
+      isRestrictedAsGuest: Boolean(u.isRestrictedAsGuest),
+      pendingAgencyName: u.agentProfile?.agencyName || null,
       isCategoryCompleted: true,
       selectedCategory: (chosenRole === "buyer" || chosenRole === "seller" || chosenRole === "developer" || chosenRole === "agent" || chosenRole === "agency" || chosenRole === "admin") ? chosenRole : undefined,
       adminRole: u.adminRole ?? null,
@@ -952,6 +972,89 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     return buyerProfile.favoritePropertyIds.includes(propertyId);
   };
 
+  const refreshSession = async (): Promise<BaseUserProfile | null> => {
+    try {
+      const res = await fetch("/api/auth/me", { cache: "no-store" });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (!data?.authenticated || !data?.user) return null;
+      const dbUser = data.user;
+      const uRole = (dbUser.role as UserRole) || "buyer";
+      const names = (dbUser.fullName || "").trim().split(" ");
+      let formattedDate = "عضو پایگاه داده";
+      if (dbUser.createdAt) {
+        try {
+          formattedDate = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium" }).format(
+            new Date(dbUser.createdAt)
+          );
+        } catch {
+          formattedDate = "عضو پایگاه داده";
+        }
+      }
+      const updatedBase: BaseUserProfile = {
+        id: dbUser.id,
+        firstName: dbUser.firstName || names[0] || "",
+        lastName: dbUser.lastName || names.slice(1).join(" ") || "",
+        fullName: dbUser.fullName,
+        contact: dbUser.contact,
+        email: dbUser.email || (dbUser.contact.includes("@") ? dbUser.contact : undefined),
+        phone: dbUser.phone || (!dbUser.contact.includes("@") ? dbUser.contact : undefined),
+        province: dbUser.province || DEFAULT_PROVINCE,
+        city: dbUser.city || DEFAULT_CITY,
+        registeredAt: formattedDate,
+        isVerified: Boolean(dbUser.isVerified),
+        hasPassword: typeof dbUser.hasPassword === "boolean" ? dbUser.hasPassword : true,
+        agencyApprovalState: dbUser.agencyApprovalState || "none",
+        isRestrictedAsGuest: Boolean(dbUser.isRestrictedAsGuest),
+        pendingAgencyName: dbUser.agentProfile?.agencyName || null,
+        createdAt: dbUser.createdAt,
+        isCategoryCompleted: true,
+        selectedCategory:
+          uRole === "buyer" ||
+          uRole === "seller" ||
+          uRole === "developer" ||
+          uRole === "agent" ||
+          uRole === "agency" ||
+          uRole === "admin"
+            ? uRole
+            : undefined,
+        adminRole: dbUser.adminRole ?? null,
+        adminPermissions: Array.isArray(dbUser.adminPermissions) ? dbUser.adminPermissions : []
+      };
+      setBaseUser(updatedBase);
+      setCurrentRole(uRole);
+      const accProv = updatedBase.province || DEFAULT_PROVINCE;
+      const accCity = updatedBase.city || DEFAULT_CITY;
+      setActiveProvince(accProv);
+      setActiveCity(accCity);
+      setHasExplicitLocation(true);
+      setLocationSource("account");
+      if (typeof window !== "undefined") {
+        localStorage.setItem("yekhoone_base_user", JSON.stringify(updatedBase));
+        localStorage.setItem("yekhoone_user_role", uRole);
+        localStorage.setItem(
+          "yekhoone_active_location",
+          JSON.stringify({ province: accProv, city: accCity, confirmed: true, source: "account" })
+        );
+        persistLocationCookie(accProv, accCity, "account");
+      }
+      fetch("/api/favorites")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((favData) => {
+          if (favData?.success && Array.isArray(favData.propertyIds)) {
+            setBuyerProfile((prev) => ({
+              ...prev,
+              favoritePropertyIds: favData.propertyIds
+            }));
+          }
+        })
+        .catch(() => {});
+      return updatedBase;
+    } catch {
+      return null;
+    }
+  };
+
   return (
     <UserContext.Provider
       value={{
@@ -985,6 +1088,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         signUpAgent,
         signUpAgency,
         updateBaseUser,
+        refreshSession,
         logout
       }}
     >

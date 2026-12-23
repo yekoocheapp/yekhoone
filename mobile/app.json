@@ -40,6 +40,11 @@
               "pathPrefix": "/property"
             },
             {
+              "scheme": "https",
+              "host": "yekhoone.ir",
+              "pathPrefix": "/invite"
+            },
+            {
               "scheme": "yekhoone"
             }
           ],

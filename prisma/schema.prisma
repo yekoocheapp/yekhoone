@@ -17,6 +17,7 @@ model User {
   phone        String?
   email        String?
   passwordHash String
+  hasPassword  Boolean   @default(true)
   role                String    @default("buyer") // buyer, seller, developer, agent, agency, admin
   adminRole           String?   // super_admin, editor, moderator, seo_manager (null defaults to super_admin when role === "admin")
   totpEnabled         Boolean   @default(false)
@@ -275,15 +276,63 @@ model BarterTerms {
 }
 
 model PartnershipTerms {
-  id                     Int      @id @default(autoincrement())
-  propertyId             Int      @unique
-  property               Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
-  ownerSharePercent      Int      @default(60)
-  builderSharePercent    Int      @default(40)
-  belaAvazTomans         String?
-  projectDurationMonths  Int?
-  permitStatus           String?
-  builderReputationNotes String?
+  id                       Int      @id @default(autoincrement())
+  propertyId               Int      @unique
+  property                 Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  // شرایط مالی و قراردادی
+  ownerSharePercent        Int      @default(60)
+  builderSharePercent      Int      @default(40)
+  belaAvazTomans           String?
+  belaAvazBasis            String?  // "total" | "per_meter"
+  housingDepositTomans     String?  // ودیعه / قرض‌الحسنه اسکان موقت
+  housingRentTomans        String?  // کمک‌اجاره ماهانه اسکان موقت
+  projectDurationMonths    Int?
+  permitDurationMonths     Int?
+  targetBuildingTier       String?  // standard | premium | luxury | negotiable
+  guaranteeTerms           String?
+  builderReputationNotes   String?
+
+  // هندسه زمین و گذر
+  landLengthMeters         Float?   // عمق / طول زمین
+  secondaryStreetWidth     Float?   // عرض گذر فرعی (دونبش / دوکله)
+  correctionMeters         Float?   // متراژ بر اصلاحی / عقب‌نشینی
+  netAreaMeters            Float?   // مساحت خالص پس از اصلاحی
+  landShape                String?  // rectangular | square | irregular | l_shaped | chamfered
+  plotPosition             String?  // middle | corner_2 | corner_3 | two_sided | main_street
+  landSlope                String?  // flat | uphill | downhill
+  hasSoilTest              Boolean?
+
+  // ضوابط شهرسازی و طرح تفصیلی
+  permitStatus             String?
+  zoningCode               String?
+  permittedFloors          Int?
+  permittedBasements       Int?
+  occupancyPercent         Int?
+  isWornTexture            Boolean? // بافت فرسوده
+  canAggregate             Boolean? // قابلیت تجمیع با پلاک مجاور
+  hasUtmMap                Boolean? // نقشه UTM
+  constraintsJson          String?  // JSON string[] (درخت/ماده ۷، گسل، مترو، ...)
+
+  // وضعیت بنای موجود (کلنگی / ویلایی / تجمیعی)
+  existingFloors           Int?
+  existingUnits            Int?
+  occupancyStatus          String?  // vacant | owner_occupied | tenant | commercial_goodwill
+  utilitiesJson            String?  // JSON string[] (آب، برق، برق سه‌فاز، گاز، ...)
+
+  // وضعیت حقوقی، مالکیت و امکانات هدف
+  ownersCount              Int?
+  inheritanceStatus        String?  // none | ready | pending
+  legalIssuesJson          String?  // JSON string[] (آزاد، رهن، بازداشت، معارض، سرقفلی، بدهی)
+  targetAmenitiesJson      String?  // JSON string[] (لابی، روف‌گاردن، استخر، ...)
+
+  // مدارک فنی اختیاری (PDF/تصویر دستور نقشه و نقشه UTM — نگهداری خصوصی)
+  documentsJson            String?  // JSON array of { filename, label, kind, mime, size }
+
+  // فیلدهای اختصاصی آگهی تقاضای مشارکت (برای همه نقش‌ها)
+  desiredDistrictsJson     String?  // JSON string[] مناطق مدنظر متقاضی مشارکت
+  minDesiredMeters         Float?
+  maxDesiredMeters         Float?
 }
 
 model Favorite {

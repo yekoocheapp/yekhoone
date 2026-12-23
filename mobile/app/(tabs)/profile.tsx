@@ -9,6 +9,7 @@ import {
   View,
 } from "react-native";
 import { useRouter } from "expo-router";
+import { Image } from "expo-image";
 import {
   BellRing,
   Bookmark,
@@ -22,8 +23,15 @@ import {
 } from "lucide-react-native";
 import { getRoleLabelFa, toPersianDigits } from "@yekhoone/shared";
 import { useApp } from "../../src/context/AppContext";
-import { apiClient } from "../../src/services/api";
+import { apiClient, resolveMediaUrl } from "../../src/services/api";
 import { CityPickerModal } from "../../src/components/CityPickerModal";
+import {
+  AgencyTeamPanel,
+  AgentAffiliationPanel,
+  BrandLogoSection,
+  PasswordSecurityPanel,
+  VerifiedBlueTick,
+} from "../../src/components/profile/MobileProfilePanels";
 import { COLORS, FONTS, RADIUS } from "../../src/theme/tokens";
 
 export default function ProfileScreen() {
@@ -36,12 +44,13 @@ export default function ProfileScreen() {
     setLocation,
     detectLocationByGps,
     logout,
+    refreshUser,
     authenticateBiometric,
   } = useApp();
   const [cityModalOpen, setCityModalOpen] = useState(false);
   const [linkingBot, setLinkingBot] = useState(false);
 
-  const linkMessengerBot = async (platform: "telegram" | "bale" | "whatsapp" | "eitaa") => {
+  const linkMessengerBot = async (platform: "telegram" | "bale" | "rubika" | "eitaa") => {
     if (!user) {
       router.push("/auth");
       return;
@@ -81,13 +90,38 @@ export default function ProfileScreen() {
     <SafeAreaView style={styles.root}>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.profileCard}>
-          <View style={styles.avatar}>
-            <User size={28} color={COLORS.amberLight} />
+          <View style={[styles.avatar, { overflow: "hidden" }]}>
+            {user?.agency?.logo ? (
+              <Image
+                source={{ uri: resolveMediaUrl(user.agency.logo) }}
+                style={{ width: "100%", height: "100%" }}
+                contentFit="cover"
+              />
+            ) : typeof (user?.developerProfile as Record<string, unknown> | null)?.logo === "string" &&
+              (user?.developerProfile as Record<string, unknown>).logo ? (
+              <Image
+                source={{
+                  uri: resolveMediaUrl(
+                    String((user?.developerProfile as Record<string, unknown>).logo)
+                  ),
+                }}
+                style={{ width: "100%", height: "100%" }}
+                contentFit="cover"
+              />
+            ) : (
+              <User size={28} color={COLORS.amberLight} />
+            )}
           </View>
           {user ? (
             <View style={styles.userInfo}>
-              <Text style={styles.name}>{user.fullName}</Text>
-              <Text style={styles.contact}>{user.contact}</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <Text style={styles.name}>{user.fullName}</Text>
+                {user.agency?.isVerified ||
+                Boolean((user.developerProfile as Record<string, unknown> | null)?.isVerifiedDeveloper) ? (
+                  <VerifiedBlueTick size={15} />
+                ) : null}
+              </View>
+              <Text style={styles.contact}>{"\u2066"}{user.contact}{"\u2069"}</Text>
               <View style={styles.roleBadge}>
                 <ShieldCheck size={13} color={COLORS.emeraldLight} />
                 <Text style={styles.roleText}>نقش فعال: {getRoleLabelFa(user.role)}</Text>
@@ -143,6 +177,12 @@ export default function ProfileScreen() {
           </View>
         </View>
 
+        {/* Agency / Developer Logo Uploader & Agent Affiliation / Team Management / Password */}
+        {user ? <BrandLogoSection user={user} onUpdated={refreshUser} /> : null}
+        {user ? <AgentAffiliationPanel user={user} onUpdated={refreshUser} /> : null}
+        {user ? <AgencyTeamPanel user={user} /> : null}
+        {user ? <PasswordSecurityPanel user={user} onUpdated={refreshUser} /> : null}
+
         {/* Omni-Channel Messenger Bot Sync */}
         <View style={styles.sectionCard}>
           <View style={styles.sectionCardHead}>
@@ -150,15 +190,15 @@ export default function ProfileScreen() {
             <Text style={styles.sectionCardTitle}>اتصال مستقیم ربات‌های پیام‌رسان</Text>
           </View>
           <Text style={styles.actionSub}>
-            دریافت لحظه‌ای آگهی‌های منطبق با جست‌وجوهای شما در تلگرام، بله، واتساپ و ایتا:
+            دریافت لحظه‌ای آگهی‌های منطبق با جست‌وجوهای شما در تلگرام، بله، روبیکا و ایتا:
           </Text>
           <View style={styles.botRow}>
             {(
               [
                 { id: "telegram", label: "تلگرام" },
                 { id: "bale", label: "بله" },
+                { id: "rubika", label: "روبیکا" },
                 { id: "eitaa", label: "ایتا" },
-                { id: "whatsapp", label: "واتساپ" },
               ] as const
             ).map((b) => (
               <Pressable

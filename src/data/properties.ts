@@ -22,10 +22,68 @@ export interface BarterTerms {
 export interface PartnershipTerms {
   ownerSharePercent: number;      // درصد سهم مالک (مثلاً ۶۰٪)
   builderSharePercent: number;    // درصد سهم سازنده (مثلاً ۴۰٪)
-  belaAvazTomans?: number;        // مبلغ بلاعوض به تومان
-  projectDurationMonths?: number; // مدت زمان ساخت به ماه
-  permitStatus?: string;          // وضعیت دستور نقشه یا پروانه
-  builderReputationNotes?: string;// شرایط رزومه و متریال
+  belaAvazTomans?: number | string | null; // مبلغ بلاعوض به تومان
+  belaAvazBasis?: "total" | "per_meter" | string | null;
+  housingDepositTomans?: number | string | null;
+  housingRentTomans?: number | string | null;
+  projectDurationMonths?: number | null; // مدت زمان ساخت به ماه
+  permitDurationMonths?: number | null;
+  targetBuildingTier?: string | null;
+  guaranteeTerms?: string | null;
+  builderReputationNotes?: string | null; // شرایط رزومه و متریال
+
+  // هندسه زمین و گذر
+  landLengthMeters?: number | null;
+  secondaryStreetWidth?: number | null;
+  correctionMeters?: number | null;
+  netAreaMeters?: number | null;
+  landShape?: string | null;
+  plotPosition?: string | null;
+  landSlope?: string | null;
+  hasSoilTest?: boolean | null;
+
+  // ضوابط شهرسازی و طرح تفصیلی
+  permitStatus?: string | null;          // وضعیت دستور نقشه یا پروانه
+  zoningCode?: string | null;
+  permittedFloors?: number | null;
+  permittedBasements?: number | null;
+  occupancyPercent?: number | null;
+  isWornTexture?: boolean | null;
+  canAggregate?: boolean | null;
+  hasUtmMap?: boolean | null;
+  constraintsJson?: string | null;
+  constraints?: string[];
+
+  // وضعیت بنای موجود
+  existingFloors?: number | null;
+  existingUnits?: number | null;
+  occupancyStatus?: string | null;
+  utilitiesJson?: string | null;
+  utilities?: string[];
+
+  // وضعیت حقوقی، مالکیت و امکانات هدف
+  ownersCount?: number | null;
+  inheritanceStatus?: string | null;
+  legalIssuesJson?: string | null;
+  legalIssues?: string[];
+  targetAmenitiesJson?: string | null;
+  targetAmenities?: string[];
+
+  // مدارک فنی اختیاری (خصوصی - ویژه اعضای سایت)
+  documentsJson?: string | null;
+  documents?: Array<{
+    filename: string;
+    label: string;
+    kind: "dastoor_naghsh" | "utm_map" | "permit" | "other_doc";
+    mime: string;
+    size: number;
+  }>;
+
+  // تقاضای مشارکت (برای همه نقش‌ها)
+  desiredDistrictsJson?: string | null;
+  desiredDistricts?: string[];
+  minDesiredMeters?: number | null;
+  maxDesiredMeters?: number | null;
 }
 
 export interface Property {

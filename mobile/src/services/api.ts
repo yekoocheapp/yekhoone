@@ -1,7 +1,12 @@
 import { NativeModules, Platform, TurboModuleRegistry } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import * as Device from "expo-device";
-import { YeKhooneApiClient, type AuthTokenPair } from "@yekhoone/shared";
+import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
+import {
+  YeKhooneApiClient,
+  type AuthTokenPair,
+  type PartnershipDocumentItem,
+} from "@yekhoone/shared";
 
 const ACCESS_TOKEN_KEY = "yekhoone_access_token_v1";
 const REFRESH_TOKEN_KEY = "yekhoone_refresh_token_v1";
@@ -176,6 +181,113 @@ export async function uploadMediaFile(
 
     xhr.send(formData);
   });
+}
+
+export async function getStoredAccessToken(): Promise<string | null> {
+  return secureTokenStorage.getAccessToken();
+}
+
+export async function uploadPartnershipDocument(
+  file: {
+    uri: string;
+    name: string;
+    type: string;
+  },
+  kind: PartnershipDocumentItem["kind"],
+  label?: string
+): Promise<PartnershipDocumentItem> {
+  const token = await secureTokenStorage.getAccessToken();
+  const formData = new FormData();
+  formData.append("file", {
+    uri: file.uri,
+    name: file.name,
+    type: file.type,
+  } as never);
+  formData.append("kind", kind);
+  if (label && label.trim()) {
+    formData.append("label", label.trim().slice(0, 80));
+  }
+
+  return await new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${API_BASE_URL}/api/properties/documents/upload`);
+    xhr.timeout = 120_000;
+
+    if (token) {
+      xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    }
+    xhr.setRequestHeader("x-client-platform", Platform.OS === "ios" ? "ios" : "android");
+    xhr.setRequestHeader("Accept", "application/json");
+
+    xhr.onload = () => {
+      let data: {
+        success?: boolean;
+        document?: PartnershipDocumentItem;
+        error?: string;
+      } = {};
+      try {
+        data = JSON.parse(xhr.responseText || "{}") as typeof data;
+      } catch {
+        data = {};
+      }
+
+      if (xhr.status < 200 || xhr.status >= 300 || !data.document) {
+        reject(new Error(data.error || "خطا در آپلود مدرک فنی"));
+        return;
+      }
+
+      resolve(data.document);
+    };
+
+    xhr.onerror = () => {
+      reject(new Error("خطا در اتصال به سرور هنگام آپلود مدرک فنی"));
+    };
+
+    xhr.ontimeout = () => {
+      reject(new Error("زمان آپلود مدرک به پایان رسید؛ لطفاً دوباره تلاش کنید"));
+    };
+
+    xhr.send(formData);
+  });
+}
+
+const MAX_BRAND_LOGO_BYTES = 5 * 1024 * 1024;
+
+export async function uploadCompressedBrandLogo(uri: string): Promise<string> {
+  const qualities = [0.8, 0.65, 0.5];
+  let lastUri = uri;
+
+  for (const compress of qualities) {
+    const manipulated = await manipulateAsync(
+      uri,
+      [{ resize: { width: 512 } }],
+      { compress, format: SaveFormat.JPEG }
+    );
+    lastUri = manipulated.uri;
+
+    try {
+      const resp = await fetch(manipulated.uri);
+      const blob = await resp.blob();
+      if (blob.size <= MAX_BRAND_LOGO_BYTES) {
+        const uploaded = await uploadMediaFile({
+          uri: manipulated.uri,
+          name: `brand-logo-${Date.now()}.jpg`,
+          type: "image/jpeg",
+        });
+        return uploaded.url;
+      }
+    } catch {
+      // Fallback to uploading the compressed result and letting server validate
+      const uploaded = await uploadMediaFile({
+        uri: lastUri,
+        name: `brand-logo-${Date.now()}.jpg`,
+        type: "image/jpeg",
+      });
+      return uploaded.url;
+    }
+  }
+
+  throw new Error("حجم لوگو حتی پس از فشرده‌سازی بیش از ۵ مگابایت است.");
 }
 
 export async function reverseGeocodeLocation(params: {

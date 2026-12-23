@@ -6,8 +6,8 @@ export default function AgentLicensePage() {
   return (
     <AgentSubPageShell
       tab="license"
-      title="پروانه و مشخصات تخصصی"
-      subtitle="تنظیمات پروانه تخصصی، مناطق فعالیت و اعتبار حرفه‌ای"
+      title="مشخصات تخصصی مشاور"
+      subtitle="تنظیمات مشخصات، مناطق فعالیت و اعتبار حرفه‌ای"
     />
   );
 }

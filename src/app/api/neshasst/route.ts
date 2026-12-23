@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { isCmsFeatureEnabled } from "@/lib/cms/siteConfigService";
+import {
+  AGENT_GUEST_RESTRICTION_MESSAGE,
+  isAgentRestrictedAsGuest
+} from "@/lib/agentStatus";
 import { checkRateLimit } from "@/lib/rate-limit";
 import {
   isPhoneAllowedByPreference,
@@ -136,6 +140,10 @@ export async function POST(request: Request) {
         { error: "برای رزرو جلسه نشست، لطفاً ابتدا وارد حساب کاربری خود شوید." },
         { status: 401 }
       );
+    }
+
+    if (isAgentRestrictedAsGuest(user)) {
+      return NextResponse.json({ error: AGENT_GUEST_RESTRICTION_MESSAGE }, { status: 403 });
     }
 
     if (user.role !== "admin") {

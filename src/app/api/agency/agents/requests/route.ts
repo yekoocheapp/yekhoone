@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import crypto from "crypto";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 
@@ -35,12 +36,46 @@ export async function PATCH(request: Request) {
     }
 
     if (action === "reject") {
-      await prisma.agentProfile.update({
-        where: { id: agentProfile.id },
-        data: {
-          requestedAgencyId: null,
-          affiliationType: "independent",
-          agencyName: null
+      const wasIndependentApplicant =
+        agentProfile.affiliationType === "independent" && Boolean(agentProfile.isVerifiedByAgency);
+
+      await prisma.$transaction(async (tx) => {
+        await tx.agentProfile.update({
+          where: { id: agentProfile.id },
+          data: wasIndependentApplicant
+            ? {
+                requestedAgencyId: null,
+                affiliationType: "independent",
+                agencyId: null,
+                agencyName: null,
+                isVerifiedByAgency: true
+              }
+            : {
+                requestedAgencyId: null,
+                affiliationType: "agency",
+                agencyId: null,
+                isVerifiedByAgency: false
+              }
+        });
+
+        const notifTitle = "درخواست عضویت شما تأیید نشد";
+        const notifMessage = wasIndependentApplicant
+          ? `مدیریت «${agency.name}» درخواست عضویت شما را تأیید نکرد. حساب شما همچنان به‌عنوان مشاور شخصی مستقل فعال است.`
+          : `مدیریت «${agency.name}» درخواست عضویت شما را تأیید نکرد. تا زمان تغییر وضعیت، دسترسی شما محدود به کاربر مهمان است. برای استفاده از امکانات سایت می‌توانید از پروفایل به‌عنوان مشاور شخصی مستقل ادامه دهید.`;
+        if (tx.notification && typeof tx.notification.create === "function") {
+          await tx.notification.create({
+            data: {
+              userId: agentProfile.userId,
+              type: "agency_agent_rejected",
+              title: notifTitle,
+              message: notifMessage
+            }
+          });
+        } else {
+          await tx.$executeRaw`
+            INSERT INTO Notification (id, userId, type, title, message, isRead, createdAt)
+            VALUES (${crypto.randomUUID()}, ${agentProfile.userId}, 'agency_agent_rejected', ${notifTitle}, ${notifMessage}, 0, ${new Date().toISOString()})
+          `;
         }
       });
 
@@ -69,6 +104,24 @@ export async function PATCH(request: Request) {
           isVerifiedByAgency: true
         }
       });
+
+      const notifTitle = "عضویت شما در دپارتمان تأیید شد";
+      const notifMessage = `مدیریت «${agency.name}» درخواست شما را تأیید کرد. اکنون دسترسی کامل مشاور املاک برای شما فعال است.`;
+      if (tx.notification && typeof tx.notification.create === "function") {
+        await tx.notification.create({
+          data: {
+            userId: agentProfile.userId,
+            type: "agency_agent_approved",
+            title: notifTitle,
+            message: notifMessage
+          }
+        });
+      } else {
+        await tx.$executeRaw`
+          INSERT INTO Notification (id, userId, type, title, message, isRead, createdAt)
+          VALUES (${crypto.randomUUID()}, ${agentProfile.userId}, 'agency_agent_approved', ${notifTitle}, ${notifMessage}, 0, ${new Date().toISOString()})
+        `;
+      }
     });
 
     return NextResponse.json({

@@ -1,9 +1,23 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import Image from "next/image";
+import { useUser } from "@/context/UserContext";
 import TehranDistrictSelect from "@/components/TehranDistrictSelect";
+
+const AgencyCoveragePicker = dynamic(
+  () => import("@/components/AgencyCoveragePicker"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="p-4 rounded-2xl border border-slate-800 bg-slate-950/70 text-xs text-slate-400">
+        در حال بارگذاری انتخابگر هوشمند مناطق و نقشه...
+      </div>
+    )
+  }
+);
 import PropertyMediaUpload from "@/components/PropertyMediaUpload";
 import PersianPriceInput from "@/components/PersianPriceInput";
 import PropertySubmissionForm from "@/components/PropertySubmissionForm";
@@ -195,27 +209,6 @@ const PROPERTY_TYPE_OPTIONS = [
   "مغازه و تجاری"
 ];
 
-const TEHRAN_DISTRICTS = [
-  "سعادت‌آباد",
-  "شهرک غرب",
-  "پونک",
-  "نیاوران",
-  "فرمانیه",
-  "زعفرانیه",
-  "ولنجک",
-  "قیطریه",
-  "الهیه",
-  "محمودیه",
-  "دروس",
-  "پاسداران",
-  "یوسف‌آباد",
-  "تهرانپارس",
-  "جنت‌آباد",
-  "مرزداران",
-  "گیشا",
-  "صادقیه"
-];
-
 export type AgentTab = "listings" | "chat" | "analytics" | "favorites" | "affiliation" | "leads" | "neshasst" | "license";
 
 interface AgentDashboardViewProps {
@@ -229,6 +222,7 @@ export default function AgentDashboardView({
   standaloneMode = false,
   onOpenSettings
 }: AgentDashboardViewProps = {}) {
+  const { activeProvince, activeCity } = useUser();
   const [activeTab, setActiveTab] = useState<AgentTab>(initialTab);
   const [prevInitialTab, setPrevInitialTab] = useState(initialTab);
   if (initialTab !== prevInitialTab) {
@@ -258,7 +252,6 @@ export default function AgentDashboardView({
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [nationalCode, setNationalCode] = useState("");
-  const [licenseCode, setLicenseCode] = useState("");
   const [officePhone, setOfficePhone] = useState("");
   const [specialtyDistricts, setSpecialtyDistricts] = useState<string[]>(["سعادت‌آباد", "شهرک غرب"]);
   const [bio, setBio] = useState("");
@@ -355,7 +348,6 @@ export default function AgentDashboardView({
           }
           if (data.agentProfile) {
             setAgentProfile(data.agentProfile);
-            if (data.agentProfile.licenseCode) setLicenseCode(data.agentProfile.licenseCode);
             if (data.agentProfile.nationalCode) setNationalCode(data.agentProfile.nationalCode);
             if (data.agentProfile.officePhone) setOfficePhone(data.agentProfile.officePhone);
             if (data.agentProfile.bio) setBio(data.agentProfile.bio);
@@ -381,8 +373,13 @@ export default function AgentDashboardView({
       }
     }
     loadAgentData();
+    const onAffiliationUpdated = () => {
+      loadAgentData();
+    };
+    window.addEventListener("yekhoone:agent-affiliation-updated", onAffiliationUpdated);
     return () => {
       isMounted = false;
+      window.removeEventListener("yekhoone:agent-affiliation-updated", onAffiliationUpdated);
     };
   }, []);
 
@@ -694,7 +691,6 @@ export default function AgentDashboardView({
         body: JSON.stringify({
           firstName,
           lastName,
-          licenseCode,
           nationalCode,
           officePhone,
           specialtyDistrict: specialtyDistricts.join(" و "),
@@ -786,14 +782,6 @@ export default function AgentDashboardView({
       setErrorMessage(err instanceof Error ? err.message : "خطا در لغو عضویت دپارتمان");
     } finally {
       setLeavingAgency(false);
-    }
-  };
-
-  const toggleDistrict = (district: string) => {
-    if (specialtyDistricts.includes(district)) {
-      setSpecialtyDistricts(specialtyDistricts.filter(d => d !== district));
-    } else {
-      setSpecialtyDistricts([...specialtyDistricts, district]);
     }
   };
 
@@ -911,7 +899,7 @@ export default function AgentDashboardView({
             }`}
           >
             <Award className="w-4 h-4" />
-            <span>پروانه و مشخصات تخصصی</span>
+            <span>مشخصات تخصصی مشاور</span>
           </button>
 
           {onOpenSettings && (
@@ -939,80 +927,6 @@ export default function AgentDashboardView({
       {/* TAB 1: Overview & Managed Listings */}
       {activeTab === "listings" && (
         <div className="space-y-6 animate-fadeIn">
-          {/* KPI Counters Grid (matching BuyerDashboardView 4-card layout) */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
-            {/* KPI 1: Buyer Leads */}
-            <Link
-              href="/profile/agent/leads"
-              className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-amber-500/40 cursor-pointer transition-all group block"
-            >
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold text-slate-400">رادار متقاضیان و سرنخ‌ها</span>
-                <div className="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center group-hover:scale-105 transition-transform">
-                  <Users className="w-4 h-4" />
-                </div>
-              </div>
-              <div className="text-2xl sm:text-3xl font-black text-white">
-                {formatPersianNumber(buyerLeads.length)}
-              </div>
-              <span className="text-[11px] text-slate-500 mt-1 block">متقاضیان فعال و آماده پیشنهاد</span>
-            </Link>
-
-            {/* KPI 2: Agency Affiliation & Invitations */}
-            <Link
-              href="/profile/agent/affiliation"
-              className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-amber-500/40 cursor-pointer transition-all group block"
-            >
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold text-slate-400">دپارتمان و دعوت‌نامه‌ها</span>
-                <div className="w-8 h-8 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center group-hover:scale-105 transition-transform">
-                  <Building2 className="w-4 h-4" />
-                </div>
-              </div>
-              <div className="text-2xl sm:text-3xl font-black text-white">
-                {formatPersianNumber(pendingInvitations.length)}
-              </div>
-              <span className="text-[11px] text-slate-500 mt-1 block truncate">
-                {agency ? `عضو ${agency.name}` : "مشاور مستقل (دعوت‌نامه‌ها)"}
-              </span>
-            </Link>
-
-            {/* KPI 3: Barter & Partnership */}
-            <Link
-              href="/profile/agent/license"
-              className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-emerald-500/40 cursor-pointer transition-all group block"
-            >
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold text-slate-400">امتیاز و پروانه تخصصی</span>
-                <div className="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center group-hover:scale-105 transition-transform">
-                  <Award className="w-4 h-4" />
-                </div>
-              </div>
-              <div className="text-2xl sm:text-3xl font-black text-emerald-400">
-                {agentProfile?.rating ? `${formatPersianNumber(agentProfile.rating)} ★` : "۵.۰ ★"}
-              </div>
-              <span className="text-[11px] text-slate-500 mt-1 block">
-                {formatPersianNumber(stats?.totalManagedListings ?? managedProperties.length)} فایل تحت مدیریت
-              </span>
-            </Link>
-
-            {/* KPI 4: Neshasst Sessions */}
-            <Link
-              href="/profile/agent/neshasst"
-              className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-amber-500/40 cursor-pointer transition-all group block"
-            >
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold text-slate-400">اتاق‌های نشست و قرارداد</span>
-                <div className="w-8 h-8 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-400 flex items-center justify-center group-hover:scale-105 transition-transform">
-                  <Calendar className="w-4 h-4" />
-                </div>
-              </div>
-              <div className="text-2xl sm:text-3xl font-black text-white">
-                {formatPersianNumber(neshasstSessions.length)}
-              </div>
-              <span className="text-[11px] text-slate-500 mt-1 block">نشست‌های هماهنگ‌شده با دفاتر</span>
-            </Link>
-          </div>
           {/* Controls: Search, Filters, and New Listing Trigger */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             {/* Search and Deal Type Filters */}
@@ -1739,7 +1653,7 @@ export default function AgentDashboardView({
             <div>
               <h3 className="text-base font-bold text-white flex items-center gap-2">
                 <Award className="w-5 h-5 text-blue-400" />
-                <span>مشخصات پروانه صنفی و دپارتمان مشاور</span>
+                <span>مشخصات حرفه‌ای و دپارتمان مشاور</span>
               </h3>
               <p className="text-xs text-slate-400 mt-1">
                 این اطلاعات روی شناسنامه فایل‌های ملکی و کارت رسمی شما در سامانه یه خونه نمایش داده می‌شود.
@@ -1767,23 +1681,13 @@ export default function AgentDashboardView({
                 />
               </div>
 
-              <div>
+              <div className="sm:col-span-2">
                 <label className="block text-[11px] text-slate-400 mb-1">کد ملی</label>
                 <input
                   type="text"
                   value={nationalCode}
                   onChange={e => setNationalCode(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs sm:text-sm font-mono focus:outline-none focus:border-blue-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] text-slate-400 mb-1">کد صنفی / شماره پروانه مشاور</label>
-                <input
-                  type="text"
-                  value={licenseCode}
-                  onChange={e => setLicenseCode(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs sm:text-sm font-bold focus:outline-none focus:border-blue-500"
                 />
               </div>
 
@@ -1814,26 +1718,15 @@ export default function AgentDashboardView({
               </div>
 
               <div className="sm:col-span-2 space-y-2">
-                <label className="block text-[11px] text-slate-400">مناطق و محله‌های تخصصی فعالیت</label>
-                <div className="flex flex-wrap gap-2">
-                  {TEHRAN_DISTRICTS.map(district => {
-                    const isSelected = specialtyDistricts.includes(district);
-                    return (
-                      <button
-                        key={district}
-                        type="button"
-                        onClick={() => toggleDistrict(district)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
-                          isSelected
-                            ? "bg-blue-500 text-white font-black shadow-sm shadow-blue-500/20"
-                            : "bg-slate-950 border border-slate-800 text-slate-400 hover:text-white"
-                        }`}
-                      >
-                        {district}
-                      </button>
-                    );
-                  })}
-                </div>
+                <label className="block text-[11px] font-bold text-slate-300">
+                  مناطق و محله‌های تخصصی فعالیت (انتخاب هوشمند از لیست یا نقشه)
+                </label>
+                <AgencyCoveragePicker
+                  province={activeProvince}
+                  city={activeCity}
+                  value={specialtyDistricts}
+                  onChange={setSpecialtyDistricts}
+                />
               </div>
 
               <div className="sm:col-span-2">

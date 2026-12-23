@@ -7,6 +7,7 @@ import {
   normalizeContactPreference
 } from "@/lib/contactSchedule";
 import { applyLocationPrivacy } from "@/lib/propertyPrivacy";
+import { isAgentRestrictedAsGuest } from "@/lib/agentStatus";
 
 function safeParseStringArray(raw?: string | null): string[] {
   if (!raw) return [];
@@ -63,6 +64,7 @@ export async function GET(request: Request) {
       const canSeePhone =
         isOwnerOrAdmin ||
         (Boolean(currentUser) &&
+          !isAgentRestrictedAsGuest(currentUser) &&
           isPhoneAllowedByPreference(pref) &&
           isWithinAllowedHours(p.callHoursAllDay, p.callStartHour, p.callEndHour));
 

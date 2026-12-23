@@ -4,6 +4,10 @@ import { getCurrentUser } from "@/lib/auth";
 import { isCmsFeatureEnabled } from "@/lib/cms/siteConfigService";
 import { checkRateLimit } from "@/lib/rate-limit";
 import {
+  AGENT_GUEST_RESTRICTION_MESSAGE,
+  isAgentRestrictedAsGuest
+} from "@/lib/agentStatus";
+import {
   ALL_ALERT_CHANNEL_IDS,
   DEFAULT_ALERT_CHANNELS,
   buildSavedFilterTitle,
@@ -79,6 +83,10 @@ export async function POST(request: Request) {
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ error: "لطفاً ابتدا وارد حساب کاربری خود شوید." }, { status: 401 });
+    }
+
+    if (isAgentRestrictedAsGuest(user)) {
+      return NextResponse.json({ error: AGENT_GUEST_RESTRICTION_MESSAGE }, { status: 403 });
     }
 
     if (user.role !== "admin") {

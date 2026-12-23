@@ -12,6 +12,7 @@ import PropertyShareModal, { type ShareableProperty } from "@/components/Propert
 import { formatRelativePostedTime } from "@/lib/relativeTime";
 import BrandLogoUploader from "@/components/BrandLogoUploader";
 import VerifiedBadge from "@/components/VerifiedBadge";
+import ActiveAgentSearchPicker, { type ActiveAgentSuggestion } from "@/components/profile/ActiveAgentSearchPicker";
 
 const AgencyCoveragePicker = dynamic(
   () => import("@/components/AgencyCoveragePicker"),
@@ -176,9 +177,15 @@ export default function AgencyDashboardView({
   const [agentSearchQuery, setAgentSearchQuery] = useState("");
 
   // Modals & Action States
-  const [isInvitingAgent, setIsInvitingAgent] = useState(false);
-  const [newAgentPhone, setNewAgentPhone] = useState("");
-  const [issuedTokenModal, setIssuedTokenModal] = useState<{ phone: string; token: string; agencyName: string } | null>(null);
+  const [issuedTokenModal, setIssuedTokenModal] = useState<{
+    phone: string;
+    token: string;
+    inviteUrl?: string;
+    smsDelivered?: boolean;
+    smsProvider?: string;
+    agencyName: string;
+  } | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
   const [tokenCopied, setTokenCopied] = useState(false);
   const [revokingId, setRevokingId] = useState<string | null>(null);
 
@@ -207,6 +214,7 @@ export default function AgencyDashboardView({
 
   const [isAddingExistingAgent, setIsAddingExistingAgent] = useState(false);
   const [existingAgentContact, setExistingAgentContact] = useState("");
+  const [selectedActiveAgent, setSelectedActiveAgent] = useState<ActiveAgentSuggestion | null>(null);
   const [addExistingLoading, setAddExistingLoading] = useState(false);
   const [addExistingError, setAddExistingError] = useState<string | null>(null);
   const [processingRequestId, setProcessingRequestId] = useState<string | null>(null);
@@ -339,12 +347,19 @@ export default function AgencyDashboardView({
   const handleAddExistingAgent = async (e: React.FormEvent) => {
     e.preventDefault();
     setAddExistingError(null);
+    if (!selectedActiveAgent && !existingAgentContact.trim()) {
+      setAddExistingError("لطفاً یک مشاور را از نتایج جستجو انتخاب کنید یا شماره موبایل ۱۱ رقمی او را وارد نمایید.");
+      return;
+    }
     setAddExistingLoading(true);
     try {
+      const payload = selectedActiveAgent
+        ? { agentUserId: selectedActiveAgent.id }
+        : { contact: existingAgentContact.trim() };
       const res = await fetch("/api/agency/agents/add-existing", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contact: existingAgentContact.trim() })
+        body: JSON.stringify(payload)
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
@@ -352,8 +367,11 @@ export default function AgencyDashboardView({
       } else {
         if (data.invitation?.token) {
           setIssuedTokenModal({
-            phone: data.invitation.inviteePhone || existingAgentContact.trim(),
+            phone: data.invitation.inviteePhone || selectedActiveAgent?.maskedPhone || existingAgentContact.trim(),
             token: data.invitation.token,
+            inviteUrl: data.inviteUrl || data.invitation.inviteUrl,
+            smsDelivered: Boolean(data.smsDelivery?.delivered),
+            smsProvider: data.smsDelivery?.provider,
             agencyName: agency?.name || "دپارتمان املاک"
           });
           const invRes = await fetch("/api/agency/invitations");
@@ -365,6 +383,7 @@ export default function AgencyDashboardView({
         showSuccess(data.message || "دعوت‌نامه رسمی برای مشاور صادر شد.");
         setIsAddingExistingAgent(false);
         setExistingAgentContact("");
+        setSelectedActiveAgent(null);
         await reloadAgencySummary();
       }
     } catch {
@@ -460,44 +479,6 @@ export default function AgencyDashboardView({
     window.addEventListener("yekhoone:brand-logo-updated", onLogoUpdated);
     return () => window.removeEventListener("yekhoone:brand-logo-updated", onLogoUpdated);
   }, []);
-
-  // Issue Agency Invitation (POST /api/agency/invitations)
-  const handleInviteAgent = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanPhone = newAgentPhone.trim();
-    if (!cleanPhone) return;
-
-    setErrorMessage(null);
-    try {
-      const res = await fetch("/api/agency/invitations", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ inviteePhone: cleanPhone })
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "خطا در صدور دعوت‌نامه");
-
-      if (data.invitation?.token) {
-        setIssuedTokenModal({
-          phone: cleanPhone,
-          token: data.invitation.token,
-          agencyName: agency?.name || "دپارتمان املاک"
-        });
-      }
-
-      const invRes = await fetch("/api/agency/invitations");
-      if (invRes.ok) {
-        const invData = await invRes.json();
-        if (Array.isArray(invData.invitations)) setInvitationsList(invData.invitations);
-      }
-
-      setIsInvitingAgent(false);
-      setNewAgentPhone("");
-      showSuccess("دعوت‌نامه رسمی برای مشاور صادر گردید.");
-    } catch (err: unknown) {
-      setErrorMessage(err instanceof Error ? err.message : "خطا در صدور دعوت‌نامه");
-    }
-  };
 
   // Revoke Agency Invitation (DELETE /api/agency/invitations)
   const handleRevokeInvitation = async (invId: string) => {
@@ -695,9 +676,62 @@ export default function AgencyDashboardView({
                 دعوت‌نامه رسمی دپارتمان برای شماره همراه <strong className="text-white font-mono">{issuedTokenModal.phone}</strong> با موفقیت صادر شد.
               </p>
 
+              {/* SMS Delivery Status */}
+              <div
+                className={`p-3 rounded-xl border text-xs flex items-center gap-2 ${
+                  issuedTokenModal.smsDelivered
+                    ? issuedTokenModal.smsProvider === "dev"
+                      ? "bg-amber-500/10 border-amber-500/30 text-amber-200"
+                      : "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                    : "bg-rose-500/10 border-rose-500/30 text-rose-200"
+                }`}
+              >
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>
+                  {issuedTokenModal.smsDelivered
+                    ? issuedTokenModal.smsProvider === "dev"
+                      ? "پیامک دارای لینک مستقیم در حالت آزمایشی (dev) صادر و در لاگ سرور ثبت شد."
+                      : "پیامک رسمی «یه خونه» به همراه لینک مستقیم دعوت برای این شماره ارسال شد."
+                    : "ارسال خودکار پیامک انجام نشد؛ لطفاً لینک مستقیم زیر را کپی و برای مشاور بفرستید."}
+                </span>
+              </div>
+
+              {/* Direct Invite Link */}
+              {issuedTokenModal.inviteUrl && (
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-bold text-slate-400">
+                    لینک مستقیم دعوت‌نامه (ارسال‌شده در پیامک):
+                  </label>
+                  <div
+                    dir="ltr"
+                    className="p-3 rounded-xl bg-slate-950 border border-sky-500/30 font-mono text-sky-300 text-xs break-all select-all text-left"
+                  >
+                    {issuedTokenModal.inviteUrl}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(issuedTokenModal.inviteUrl || "");
+                      setLinkCopied(true);
+                      setTimeout(() => setLinkCopied(false), 3000);
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-md shadow-sky-500/20 cursor-pointer"
+                  >
+                    {linkCopied ? (
+                      <>
+                        <CheckCircle2 className="w-4 h-4 text-emerald-300" />
+                        <span>لینک مستقیم کپی شد!</span>
+                      </>
+                    ) : (
+                      <span>کپی لینک مستقیم دعوت‌نامه</span>
+                    )}
+                  </button>
+                </div>
+              )}
+
               <div>
                 <label className="block text-[11px] font-bold text-slate-400 mb-1">
-                  کد اختصاصی امنیتی جهت ارائه به مشاور (۶۴ کاراکتر):
+                  کد اختصاصی امنیتی (اختیاری جهت ورود دستی در پروفایل):
                 </label>
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 font-mono text-purple-300 text-xs break-all select-all">
                   {issuedTokenModal.token}
@@ -711,7 +745,7 @@ export default function AgencyDashboardView({
                   setTokenCopied(true);
                   setTimeout(() => setTokenCopied(false), 3000);
                 }}
-                className="w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-md shadow-purple-500/20"
+                className="w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-md shadow-purple-500/20 cursor-pointer"
               >
                 {tokenCopied ? (
                   <>
@@ -1249,7 +1283,6 @@ export default function AgencyDashboardView({
                   const next = !isCreatingAgent;
                   setIsCreatingAgent(next);
                   setIsAddingExistingAgent(false);
-                  setIsInvitingAgent(false);
                 }}
                 className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-bold text-xs transition-all shrink-0 ${
                   isCreatingAgent
@@ -1266,33 +1299,15 @@ export default function AgencyDashboardView({
                   const next = !isAddingExistingAgent;
                   setIsAddingExistingAgent(next);
                   setIsCreatingAgent(false);
-                  setIsInvitingAgent(false);
                 }}
-                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl border font-bold text-xs transition-all shrink-0 ${
+                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-l from-sky-500 to-indigo-600 text-white font-bold text-xs transition-all shrink-0 ${
                   isAddingExistingAgent
-                    ? "bg-sky-600/25 border-sky-400 text-white ring-2 ring-sky-400/70 shadow-lg shadow-sky-500/20 underline underline-offset-4"
-                    : "bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200"
+                    ? "ring-2 ring-sky-300 shadow-lg shadow-sky-500/40 underline underline-offset-4"
+                    : "shadow-md shadow-sky-500/20 opacity-95 hover:opacity-100"
                 }`}
               >
-                <Users className="w-4 h-4 text-sky-400" />
-                <span>افزودن مشاور قبلی</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !isInvitingAgent;
-                  setIsInvitingAgent(next);
-                  setIsCreatingAgent(false);
-                  setIsAddingExistingAgent(false);
-                }}
-                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-l from-purple-500 to-indigo-600 text-white font-bold text-xs transition-all shrink-0 ${
-                  isInvitingAgent
-                    ? "ring-2 ring-purple-300 shadow-lg shadow-purple-500/40 underline underline-offset-4"
-                    : "shadow-md shadow-purple-500/20 opacity-90 hover:opacity-100"
-                }`}
-              >
-                <Key className="w-4 h-4" />
-                <span>صدور دعوت‌نامه</span>
+                <Users className="w-4 h-4" />
+                <span>دعوت مشاور (جستجو یا شماره)</span>
               </button>
             </div>
           </div>
@@ -1317,50 +1332,6 @@ export default function AgencyDashboardView({
               </button>
             )}
           </div>
-
-          {/* Add Agent Invitation Form */}
-          {isInvitingAgent && (
-            <form
-              onSubmit={handleInviteAgent}
-              className="p-5 sm:p-6 rounded-3xl bg-slate-900 border border-purple-500/40 space-y-4 shadow-xl animate-in zoom-in-95"
-            >
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <UserPlus className="w-4 h-4 text-purple-400" />
-                <span>صدور دعوت‌نامه عضویت سازمانی برای مشاور</span>
-              </h3>
-
-              <div className="max-w-md">
-                <label className="block text-[11px] text-slate-400 mb-1">شماره تلفن همراه مشاور</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="۰۹۱۲۳۴۵۶۷۸۹"
-                  value={newAgentPhone}
-                  onChange={e => setNewAgentPhone(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-purple-500 font-mono text-left"
-                />
-                <p className="text-[11px] text-slate-500 mt-1">
-                  پس از ثبت، یک کد امنیتی رمزنگاری‌شده صادر می‌شود که مشاور می‌تواند با وارد کردن آن در بخش پروفایل خود، به دپارتمان شما ملحق شود.
-                </p>
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setIsInvitingAgent(false)}
-                  className="px-4 py-2 rounded-xl bg-slate-800 text-xs text-slate-300"
-                >
-                  انصراف
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 rounded-xl bg-purple-600 text-white font-bold text-xs"
-                >
-                  صدور و تولید کد اختصاصی
-                </button>
-              </div>
-            </form>
-          )}
 
           {/* Direct Create Agent Form */}
           {isCreatingAgent && (
@@ -1403,7 +1374,7 @@ export default function AgencyDashboardView({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-slate-400 mb-1">شماره موبایل یا ایمیل</label>
+                  <label className="block text-[11px] text-slate-400 mb-1">شماره موبایل</label>
                   <input
                     type="text"
                     required
@@ -1457,16 +1428,21 @@ export default function AgencyDashboardView({
             </form>
           )}
 
-          {/* Add Existing Registered Agent Form */}
+          {/* Unified Invite Agent Form (Live Search for Active Agents OR Raw Mobile Number for New Agents) */}
           {isAddingExistingAgent && (
             <form
               onSubmit={handleAddExistingAgent}
               className="p-5 sm:p-6 rounded-3xl bg-slate-900 border border-sky-500/40 space-y-4 shadow-xl animate-in zoom-in-95"
             >
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <Users className="w-4 h-4 text-sky-400" />
-                <span>افزودن مشاورِ قبلاً ثبت‌نام شده به تیم دپارتمان</span>
-              </h3>
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Users className="w-4 h-4 text-sky-400" />
+                  <span>دعوت مشاور (جستجو یا شماره)</span>
+                </h3>
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  برای دعوت <strong>مشاوران فعال در یه خونه</strong> نام، نام خانوادگی یا شماره موبایلشان را جستجو و انتخاب کنید؛ یا برای مشاوری که هنوز ثبت‌نام نکرده، شماره موبایل ۱۱ رقمی (با ۰۹) را وارد کنید تا کد دعوت امنیتی ۷ روزه صادر شود.
+                </p>
+              </div>
 
               {addExistingError && (
                 <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300 font-bold">
@@ -1474,33 +1450,43 @@ export default function AgencyDashboardView({
                 </div>
               )}
 
-              <div className="max-w-md">
-                <label className="block text-[11px] text-slate-400 mb-1">شماره موبایل یا ایمیل مشاور ثبت‌نام شده</label>
-                <input
-                  type="text"
-                  required
-                  dir="ltr"
-                  value={existingAgentContact}
-                  onChange={(e) => setExistingAgentContact(e.target.value)}
-                  placeholder="09123456789"
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs text-left font-sans"
+              <div className="max-w-lg space-y-1.5">
+                <label className="block text-[11px] text-slate-300 font-bold">
+                  جستجوی مشاور فعال در یه خونه یا ورود شماره موبایل جدید
+                </label>
+                <ActiveAgentSearchPicker
+                  query={existingAgentContact}
+                  onQueryChange={(val) => {
+                    setExistingAgentContact(val);
+                    if (addExistingError) setAddExistingError(null);
+                  }}
+                  selectedAgent={selectedActiveAgent}
+                  onSelectAgent={(ag) => {
+                    setSelectedActiveAgent(ag);
+                    if (addExistingError) setAddExistingError(null);
+                  }}
                 />
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={() => setIsAddingExistingAgent(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-slate-400 hover:text-white"
+                  onClick={() => {
+                    setIsAddingExistingAgent(false);
+                    setSelectedActiveAgent(null);
+                    setExistingAgentContact("");
+                    setAddExistingError(null);
+                  }}
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-slate-400 hover:text-white cursor-pointer"
                 >
                   انصراف
                 </button>
                 <button
                   type="submit"
-                  disabled={addExistingLoading}
-                  className="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow-lg disabled:opacity-50"
+                  disabled={addExistingLoading || (!selectedActiveAgent && !existingAgentContact.trim())}
+                  className="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow-lg disabled:opacity-50 cursor-pointer"
                 >
-                  {addExistingLoading ? "در حال بررسی..." : "افزودن به مشاوران آژانس"}
+                  {addExistingLoading ? "در حال ارسال دعوت‌نامه..." : "ارسال دعوت‌نامه به مشاور"}
                 </button>
               </div>
             </form>
@@ -1527,10 +1513,9 @@ export default function AgencyDashboardView({
                       <div className="text-[11px] text-slate-400 font-sans" dir="ltr">
                         {req.user.phone || req.user.contact}
                       </div>
-                      {(req.nationalCode || req.licenseCode) && (
+                      {req.nationalCode && (
                         <div className="text-[10px] text-slate-500 flex items-center gap-2">
-                          {req.nationalCode && <span>کد ملی: {req.nationalCode}</span>}
-                          {req.licenseCode && <span>پروانه: {req.licenseCode}</span>}
+                          <span>کد ملی: {req.nationalCode}</span>
                         </div>
                       )}
                     </div>

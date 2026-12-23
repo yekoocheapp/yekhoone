@@ -3,6 +3,7 @@
 import React, { useState, useCallback, useMemo, useEffect } from "react";
 import { useUser } from "@/context/UserContext";
 import SmartCaptcha, { type CaptchaPayload } from "./SmartCaptcha";
+import WebOtpLoginPanel from "./WebOtpLoginPanel";
 import ProvinceCitySelect from "./ProvinceCitySelect";
 import AgencyLocationPicker from "./AgencyLocationPicker";
 import { UserRole } from "@/data/users";
@@ -86,6 +87,7 @@ export default function ClassicSignUpForm({
 }: ClassicSignUpFormProps) {
   const { signUpClassic, signInClassic, activeProvince, activeCity, hasExplicitLocation } = useUser();
   const [mode, setMode] = useState<"signup" | "signin">(defaultMode);
+  const [signInMethod, setSignInMethod] = useState<"otp" | "password" | "reset">("otp");
 
   // Form Fields (auto pre-filled from guest's previously selected city)
   const [provinceOverride, setProvinceOverride] = useState<string | null>(null);
@@ -530,6 +532,64 @@ export default function ClassicSignUpForm({
       )}
 
       {/* Form */}
+      {mode === "signin" && (
+        <div className="space-y-3.5">
+          {signInMethod !== "reset" && (
+            <div className="grid grid-cols-2 p-1 rounded-xl bg-slate-950/90 border border-slate-800">
+              <button
+                type="button"
+                onClick={() => {
+                  setSignInMethod("otp");
+                  setErrorMsg(null);
+                  setFieldErrors({});
+                }}
+                className={`py-1.5 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
+                  signInMethod === "otp"
+                    ? "bg-amber-500 text-slate-950"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                ورود با کد پیامکی (سریع)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSignInMethod("password");
+                  setErrorMsg(null);
+                  setFieldErrors({});
+                }}
+                className={`py-1.5 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
+                  signInMethod === "password"
+                    ? "bg-amber-500 text-slate-950"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                ورود با رمز عبور
+              </button>
+            </div>
+          )}
+
+          {(signInMethod === "otp" || signInMethod === "reset") && (
+            <WebOtpLoginPanel
+              initialFlow={signInMethod === "reset" ? "reset_password" : "login"}
+              defaultProvince={province}
+              defaultCity={city}
+              compact={true}
+              onAuthenticated={() => {
+                if (onSuccess) onSuccess();
+              }}
+              onSwitchToFullSignup={(prefilledPhone) => {
+                setContact(formatIranMobileDisplay(prefilledPhone));
+                setMode("signup");
+                setErrorMsg(null);
+              }}
+              onBackToPassword={() => setSignInMethod("password")}
+            />
+          )}
+        </div>
+      )}
+
+      {(mode === "signup" || signInMethod === "password") && (
       <form onSubmit={handleSubmit} noValidate className="space-y-3.5">
         {mode === "signup" && (
           <div
@@ -1032,7 +1092,22 @@ export default function ClassicSignUpForm({
 
         {/* Password */}
         <div className="space-y-1" data-field-error={fieldErrors.password ? "true" : undefined}>
-          <label className="block text-[11px] font-bold text-slate-300">کلمه عبور</label>
+          <div className="flex items-center justify-between gap-2">
+            <label className="block text-[11px] font-bold text-slate-300">کلمه عبور</label>
+            {mode === "signin" && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSignInMethod("reset");
+                  setErrorMsg(null);
+                  setFieldErrors({});
+                }}
+                className="text-[10px] text-amber-400 hover:text-amber-300 font-bold cursor-pointer"
+              >
+                رمز عبور ندارید یا فراموش کرده‌اید؟
+              </button>
+            )}
+          </div>
           <div className="relative">
             <Lock className="w-3.5 h-3.5 text-slate-500 absolute right-3 top-2.5" />
             <input
@@ -1140,6 +1215,7 @@ export default function ClassicSignUpForm({
           )}
         </button>
       </form>
+      )}
     </div>
   );
 }

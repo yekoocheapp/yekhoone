@@ -15,6 +15,10 @@ export interface BaseUserProfile {
   city?: string;
   registeredAt: string;
   isVerified?: boolean;
+  hasPassword?: boolean;
+  agencyApprovalState?: "none" | "pending" | "rejected" | "approved";
+  isRestrictedAsGuest?: boolean;
+  pendingAgencyName?: string | null;
   createdAt?: string;
   isCategoryCompleted: boolean;
   selectedCategory?: "buyer" | "seller" | "developer" | "agent" | "agency" | "admin";

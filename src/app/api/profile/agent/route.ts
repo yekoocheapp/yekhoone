@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
+import crypto from "crypto";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import {
+  AGENT_GUEST_RESTRICTION_MESSAGE,
+  getAgentAgencyApprovalState,
+  isAgentRestrictedAsGuest
+} from "@/lib/agentStatus";
 
 export async function GET() {
   try {
@@ -56,6 +62,21 @@ export async function GET() {
           address: true,
           logo: true,
           city: true,
+          isVerified: true
+        }
+      });
+    }
+
+    // Load authentic pending requested agency (for independent agents awaiting agency approval)
+    let requestedAgency = null;
+    if (agentProfile.requestedAgencyId) {
+      requestedAgency = await prisma.agency.findUnique({
+        where: { id: agentProfile.requestedAgencyId },
+        select: {
+          id: true,
+          name: true,
+          city: true,
+          logo: true,
           isVerified: true
         }
       });
@@ -188,6 +209,8 @@ export async function GET() {
 
     return NextResponse.json({
       success: true,
+      agencyApprovalState: getAgentAgencyApprovalState(user),
+      isRestrictedAsGuest: isAgentRestrictedAsGuest(user),
       user: {
         id: user.id,
         fullName: user.fullName,
@@ -202,6 +225,7 @@ export async function GET() {
       },
       agentProfile,
       agency,
+      requestedAgency,
       stats,
       managedProperties: formattedProperties,
       agentRequests,
@@ -225,6 +249,13 @@ export async function PUT(request: Request) {
     if (user.role !== "agent" && user.role !== "admin") {
       return NextResponse.json(
         { error: "تنها مشاوران املاک مجاز به ویرایش مشخصات صنفی مشاور هستند." },
+        { status: 403 }
+      );
+    }
+
+    if (isAgentRestrictedAsGuest(user)) {
+      return NextResponse.json(
+        { error: AGENT_GUEST_RESTRICTION_MESSAGE },
         { status: 403 }
       );
     }
@@ -327,5 +358,187 @@ export async function PUT(request: Request) {
   } catch (error: unknown) {
     console.error("PUT /api/profile/agent error:", error);
     return NextResponse.json({ error: "خطا در به‌روزرسانی اطلاعات مشاور املاک" }, { status: 500 });
+  }
+}
+
+export async function PATCH(request: Request) {
+  try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json({ error: "لطفاً ابتدا وارد حساب کاربری خود شوید." }, { status: 401 });
+    }
+
+    if (user.role !== "agent") {
+      return NextResponse.json(
+        { error: "این عملیات فقط برای حساب‌های کاربری مشاور املاک در دسترس است." },
+        { status: 403 }
+      );
+    }
+
+    const body = await request.json().catch(() => ({}));
+    const action = typeof body?.action === "string" ? body.action : "";
+
+    if (action === "switch_to_independent") {
+      const existing = await prisma.agentProfile.findUnique({
+        where: { userId: user.id }
+      });
+
+      if (!existing) {
+        return NextResponse.json({ error: "پروفایل مشاور یافت نشد." }, { status: 404 });
+      }
+
+      const updated = await prisma.$transaction(async (tx) => {
+        await tx.user.update({
+          where: { id: user.id },
+          data: { agencyId: null }
+        });
+
+        return tx.agentProfile.update({
+          where: { id: existing.id },
+          data: {
+            affiliationType: "independent",
+            requestedAgencyId: null,
+            agencyId: null,
+            agencyName: null,
+            isVerifiedByAgency: true
+          }
+        });
+      });
+
+      return NextResponse.json({
+        success: true,
+        message: "حساب کاربری شما با موفقیت به‌عنوان «مشاور شخصی مستقل» فعال شد. اکنون دسترسی کامل به امکانات سامانه دارید.",
+        agencyApprovalState: "none",
+        isRestrictedAsGuest: false,
+        agentProfile: updated,
+        requestedAgency: null
+      });
+    }
+
+    if (action === "request_agency_join") {
+      if (user.agencyId) {
+        return NextResponse.json(
+          { error: "شما هم‌اکنون عضو یک دپارتمان املاک هستید. ابتدا از دپارتمان فعلی خارج شوید." },
+          { status: 400 }
+        );
+      }
+
+      const targetAgencyId = typeof body?.agencyId === "string" ? body.agencyId.trim() : "";
+      if (!targetAgencyId) {
+        return NextResponse.json({ error: "لطفاً دپارتمان املاک مورد نظر را انتخاب نمایید." }, { status: 400 });
+      }
+
+      const targetAgency = await prisma.agency.findUnique({
+        where: { id: targetAgencyId },
+        select: { id: true, name: true, city: true, logo: true, isVerified: true }
+      });
+
+      if (!targetAgency) {
+        return NextResponse.json({ error: "دپارتمان املاک انتخاب‌شده یافت نشد." }, { status: 404 });
+      }
+
+      const currentlyRestricted = isAgentRestrictedAsGuest(user);
+      const updated = await prisma.$transaction(async (tx) => {
+        const upserted = await tx.agentProfile.upsert({
+          where: { userId: user.id },
+          create: {
+            userId: user.id,
+            affiliationType: "independent",
+            requestedAgencyId: targetAgency.id,
+            agencyName: targetAgency.name,
+            isVerifiedByAgency: true,
+            rating: 5.0,
+            dealsCount: 0
+          },
+          update: {
+            requestedAgencyId: targetAgency.id,
+            agencyName: targetAgency.name,
+            // Preserve active independent status if already independent; stay restricted if signup-pending
+            ...(currentlyRestricted
+              ? { affiliationType: "agency", isVerifiedByAgency: false }
+              : { affiliationType: "independent", isVerifiedByAgency: true })
+          }
+        });
+
+        const agencyManagers = await tx.user.findMany({
+          where: { agencyId: targetAgency.id, role: "agency" },
+          select: { id: true }
+        });
+
+        if (agencyManagers.length > 0) {
+          const notifTitle = "درخواست پیوستن مشاور شخصی";
+          const notifMessage = currentlyRestricted
+            ? `«${user.fullName}» درخواست عضویت در «${targetAgency.name}» را ارسال کرده است. تا زمان تأیید شما، دسترسی ایشان محدود به کاربر مهمان است.`
+            : `مشاور شخصی «${user.fullName}» درخواست پیوستن به «${targetAgency.name}» را ارسال کرده است. با تأیید شما ایشان به کادر مشاوران دپارتمان اضافه می‌شوند.`;
+          if (tx.notification && typeof tx.notification.createMany === "function") {
+            await tx.notification.createMany({
+              data: agencyManagers.map((mgr) => ({
+                userId: mgr.id,
+                type: "agency_agent_request",
+                title: notifTitle,
+                message: notifMessage
+              }))
+            });
+          } else {
+            const nowIso = new Date().toISOString();
+            for (const mgr of agencyManagers) {
+              await tx.$executeRaw`
+                INSERT INTO Notification (id, userId, type, title, message, isRead, createdAt)
+                VALUES (${crypto.randomUUID()}, ${mgr.id}, 'agency_agent_request', ${notifTitle}, ${notifMessage}, 0, ${nowIso})
+              `;
+            }
+          }
+        }
+
+        return upserted;
+      });
+
+      return NextResponse.json({
+        success: true,
+        message: currentlyRestricted
+          ? `درخواست عضویت برای «${targetAgency.name}» ارسال شد. تا زمان تأیید مدیریت، حساب شما در حالت کاربر مهمان باقی می‌ماند.`
+          : `درخواست عضویت برای «${targetAgency.name}» ارسال شد. تا زمان تأیید مدیریت، دسترسی مشاور شخصی مستقل شما فعال است.`,
+        agentProfile: updated,
+        requestedAgency: targetAgency
+      });
+    }
+
+    if (action === "cancel_agency_request") {
+      const existing = await prisma.agentProfile.findUnique({
+        where: { userId: user.id }
+      });
+
+      if (!existing) {
+        return NextResponse.json({ error: "پروفایل مشاور یافت نشد." }, { status: 404 });
+      }
+
+      const wasSignupRestricted = existing.affiliationType === "agency" && !existing.isVerifiedByAgency;
+      const updated = await prisma.agentProfile.update({
+        where: { id: existing.id },
+        data: {
+          requestedAgencyId: null,
+          agencyName: null,
+          affiliationType: "independent",
+          agencyId: null,
+          isVerifiedByAgency: true
+        }
+      });
+
+      return NextResponse.json({
+        success: true,
+        message: wasSignupRestricted
+          ? "درخواست لغو شد و حساب شما به‌عنوان مشاور شخصی مستقل فعال گردید."
+          : "درخواست عضویت در دپارتمان با موفقیت لغو شد.",
+        agencyApprovalState: "none",
+        isRestrictedAsGuest: false,
+        agentProfile: updated,
+        requestedAgency: null
+      });
+    }
+
+    return NextResponse.json({ error: "عملیات درخواستی نامعتبر است." }, { status: 400 });
+  } catch (error: unknown) {
+    console.error("PATCH /api/profile/agent error:", error);
+    return NextResponse.json({ error: "خطا در تبدیل حساب به مشاور شخصی مستقل" }, { status: 500 });
   }
 }

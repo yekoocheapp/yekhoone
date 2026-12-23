@@ -44,6 +44,49 @@ export function formatTomansShort(raw?: string | number | null): string {
   return `${toPersianDigits(num.toLocaleString("en-US"))} تومان`;
 }
 
+export function parsePositiveTomans(raw?: string | number | null): number {
+  if (raw === null || raw === undefined || raw === "") return 0;
+  if (typeof raw === "number") return Number.isFinite(raw) && raw > 0 ? raw : 0;
+  const trimmed = String(raw).trim();
+  if (!trimmed || trimmed === "توافقی") return 0;
+  const digits = toEnglishDigits(trimmed).replace(/[^0-9]/g, "");
+  if (!digits) return 0;
+  const num = Number(digits);
+  return Number.isFinite(num) && num > 0 ? num : 0;
+}
+
+export function getEffectivePricePerMeter(
+  totalPrice?: string | number | null,
+  meters?: number | null,
+  explicitPricePerMeter?: string | number | null
+): number {
+  const explicit = parsePositiveTomans(explicitPricePerMeter);
+  if (explicit > 0) return Math.round(explicit);
+  const total = parsePositiveTomans(totalPrice);
+  const m = Number(meters);
+  if (total > 0 && Number.isFinite(m) && m > 0) {
+    return Math.round(total / m);
+  }
+  return 0;
+}
+
+export function formatBelaAvazLabel(
+  raw?: string | number | null,
+  basis?: string | null
+): string {
+  if (raw === null || raw === undefined || raw === "") return "بدون بلاعوض";
+  const str = String(raw).trim();
+  if (!str) return "بدون بلاعوض";
+  const num = parsePositiveTomans(str);
+  if (num <= 0) {
+    // Non-numeric text like "توافقی" — never append "تومان"
+    const hasDigits = /[0-9۰-۹]/.test(str);
+    return hasDigits ? "بدون بلاعوض" : str;
+  }
+  const suffix = basis === "per_meter" ? " تومان (هر متر)" : " تومان";
+  return `${formatTomansShort(num)}${suffix}`;
+}
+
 export function formatPropertyPriceLabel(p: {
   type: string;
   postKind?: string;
@@ -52,9 +95,20 @@ export function formatPropertyPriceLabel(p: {
   rent?: string | null;
   isBarter?: boolean;
   isPartnership?: boolean;
+  partnershipTerms?: {
+    ownerSharePercent?: number;
+    builderSharePercent?: number;
+  } | null;
 }): string {
   if (p.isPartnership || p.type === "partnership") {
-    return p.totalPrice ? `مشارکت • ${formatTomansShort(p.totalPrice)}` : "مشارکت در ساخت";
+    const o = p.partnershipTerms?.ownerSharePercent;
+    const b = p.partnershipTerms?.builderSharePercent;
+    if (typeof o === "number" && typeof b === "number" && o > 0 && b > 0) {
+      return `${toPersianDigits(o)}٪ مالک / ${toPersianDigits(b)}٪ سازنده`;
+    }
+    return p.totalPrice && parsePositiveTomans(p.totalPrice) > 0
+      ? `مشارکت • ${formatTomansShort(p.totalPrice)}`
+      : "مشارکت در ساخت";
   }
   if (p.type === "rent") {
     const dep = p.deposit ? `رهن ${formatTomansShort(p.deposit)}` : "";
@@ -62,6 +116,7 @@ export function formatPropertyPriceLabel(p: {
     return [dep, rent].filter(Boolean).join(" • ") || "رهن و اجاره توافقی";
   }
   if (p.totalPrice) {
+    if (parsePositiveTomans(p.totalPrice) <= 0) return String(p.totalPrice).trim() || "قیمت توافقی";
     return `${formatTomansShort(p.totalPrice)} تومان`;
   }
   if (p.isBarter || p.type === "barter") return "تهاتر و معاوضه";

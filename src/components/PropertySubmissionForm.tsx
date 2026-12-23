@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { useUser } from "@/context/UserContext";
 import IranLocationSelect from "@/components/IranLocationSelect";
 import PropertyMediaUpload from "@/components/PropertyMediaUpload";
@@ -8,12 +8,22 @@ import PersianPriceInput from "@/components/PersianPriceInput";
 import { TEHRAN_DISTRICT_CENTERS } from "@/components/LocationMapPicker";
 import { getCityCenter } from "@/data/iranLocations";
 import PropertyAddressMapSection from "@/components/PropertyAddressMapSection";
+import PartnershipSubmissionSections, {
+  DEFAULT_PARTNERSHIP_STATE,
+  type PartnershipFormState
+} from "@/components/PartnershipSubmissionSections";
+import {
+  PARTNERSHIP_PROPERTY_TYPES,
+  parseSafePartnershipDocs,
+  parseSafeStringArray
+} from "@/lib/partnershipSpecs";
 import { ContactPreference, HOUR_OPTIONS } from "@/lib/contactSchedule";
 import {
   PlusCircle,
   Building2,
   CheckCircle2,
   AlertCircle,
+  AlertTriangle,
   ArrowRightLeft,
   Check,
   MapPin,
@@ -93,14 +103,10 @@ interface InitialPropertyInput {
     isDirectSwap?: boolean;
     notes?: string;
   };
-  partnershipTerms?: {
-    ownerSharePercent?: number | string;
-    builderSharePercent?: number | string;
-    belaAvazTomans?: string;
-    projectDurationMonths?: number | string;
-    permitStatus?: string;
-    builderReputationNotes?: string;
-  };
+  frontageMeters?: number | string | null;
+  streetWidth?: number | string | null;
+  densityPermit?: string | null;
+  partnershipTerms?: Record<string, unknown> | null;
   contactPreference?: string;
   callHoursAllDay?: boolean;
   callStartHour?: number | string;
@@ -236,19 +242,65 @@ export default function PropertySubmissionForm({
   const [barterDirectSwap, setBarterDirectSwap] = useState(Boolean(initProp.barterTerms?.isDirectSwap));
   const [barterNotes] = useState(initProp.barterTerms?.notes || "");
 
-  // Partnership Terms
-  const [ownerShare, setOwnerShare] = useState(
-    initProp.partnershipTerms?.ownerSharePercent ? String(initProp.partnershipTerms.ownerSharePercent) : "60"
-  );
-  const [builderShare, setBuilderShare] = useState(
-    initProp.partnershipTerms?.builderSharePercent ? String(initProp.partnershipTerms.builderSharePercent) : "40"
-  );
-  const [belaAvaz, setBelaAvaz] = useState(initProp.partnershipTerms?.belaAvazTomans || "");
-  const [projectDuration, setProjectDuration] = useState(
-    initProp.partnershipTerms?.projectDurationMonths ? String(initProp.partnershipTerms.projectDurationMonths) : "24"
-  );
-  const [permitStatus] = useState(initProp.partnershipTerms?.permitStatus || "دستور نقشه اخذ شده");
-  const [builderNotes] = useState(initProp.partnershipTerms?.builderReputationNotes || "");
+  // Partnership Terms (Full technical JV state)
+  const [jvState, setJvState] = useState<PartnershipFormState>(() => {
+    const pt = (initProp.partnershipTerms || {}) as Record<string, unknown>;
+    return {
+      ...DEFAULT_PARTNERSHIP_STATE,
+      ownerSharePercent: pt.ownerSharePercent ? String(pt.ownerSharePercent) : "60",
+      builderSharePercent: pt.builderSharePercent ? String(pt.builderSharePercent) : "40",
+      belaAvazTomans: pt.belaAvazTomans ? String(pt.belaAvazTomans) : "",
+      belaAvazBasis: pt.belaAvazBasis === "per_meter" ? "per_meter" : "total",
+      housingDepositTomans: pt.housingDepositTomans ? String(pt.housingDepositTomans) : "",
+      housingRentTomans: pt.housingRentTomans ? String(pt.housingRentTomans) : "",
+      projectDurationMonths: pt.projectDurationMonths ? String(pt.projectDurationMonths) : "24",
+      permitDurationMonths: pt.permitDurationMonths ? String(pt.permitDurationMonths) : "",
+      targetBuildingTier: typeof pt.targetBuildingTier === "string" ? pt.targetBuildingTier : "",
+      guaranteeTerms: typeof pt.guaranteeTerms === "string" ? pt.guaranteeTerms : "",
+      builderReputationNotes: typeof pt.builderReputationNotes === "string" ? pt.builderReputationNotes : "",
+      frontageMeters: initProp.frontageMeters ? String(initProp.frontageMeters) : "",
+      landLengthMeters: pt.landLengthMeters ? String(pt.landLengthMeters) : "",
+      streetWidth: initProp.streetWidth ? String(initProp.streetWidth) : "",
+      secondaryStreetWidth: pt.secondaryStreetWidth ? String(pt.secondaryStreetWidth) : "",
+      correctionMeters: pt.correctionMeters !== undefined && pt.correctionMeters !== null ? String(pt.correctionMeters) : "",
+      landShape: typeof pt.landShape === "string" ? pt.landShape : "",
+      plotPosition: typeof pt.plotPosition === "string" ? pt.plotPosition : "",
+      landSlope: typeof pt.landSlope === "string" ? pt.landSlope : "",
+      orientation: initProp.orientation || "جنوبی",
+      hasSoilTest: typeof pt.hasSoilTest === "boolean" ? pt.hasSoilTest : null,
+      permitStatus: typeof pt.permitStatus === "string" && pt.permitStatus ? pt.permitStatus : "نامشخص / استعلام نشده",
+      zoningCode: typeof pt.zoningCode === "string" ? pt.zoningCode : "",
+      permittedFloors: pt.permittedFloors ? String(pt.permittedFloors) : "",
+      permittedBasements: pt.permittedBasements !== undefined && pt.permittedBasements !== null ? String(pt.permittedBasements) : "",
+      occupancyPercent: pt.occupancyPercent ? String(pt.occupancyPercent) : "",
+      densityPermit: typeof initProp.densityPermit === "string" ? initProp.densityPermit : "",
+      isWornTexture: typeof pt.isWornTexture === "boolean" ? pt.isWornTexture : null,
+      canAggregate: typeof pt.canAggregate === "boolean" ? pt.canAggregate : null,
+      hasUtmMap: typeof pt.hasUtmMap === "boolean" ? pt.hasUtmMap : null,
+      constraints: parseSafeStringArray(pt.constraintsJson ?? pt.constraints),
+      existingFloors: pt.existingFloors !== undefined && pt.existingFloors !== null ? String(pt.existingFloors) : "",
+      existingUnits: pt.existingUnits !== undefined && pt.existingUnits !== null ? String(pt.existingUnits) : "",
+      age: initProp.age !== undefined ? String(initProp.age) : "30",
+      occupancyStatus: typeof pt.occupancyStatus === "string" ? pt.occupancyStatus : "",
+      utilities: parseSafeStringArray(pt.utilitiesJson ?? pt.utilities),
+      deedStatus: initProp.deedStatus || "سند تک‌برگ شش‌دانگ",
+      ownersCount: pt.ownersCount ? String(pt.ownersCount) : "",
+      inheritanceStatus: typeof pt.inheritanceStatus === "string" && pt.inheritanceStatus ? pt.inheritanceStatus : "none",
+      legalIssues: parseSafeStringArray(pt.legalIssuesJson ?? pt.legalIssues),
+      targetAmenities: parseSafeStringArray(pt.targetAmenitiesJson ?? pt.targetAmenities),
+      documents: parseSafePartnershipDocs(pt.documentsJson ?? pt.documents),
+      desiredDistricts: parseSafeStringArray(pt.desiredDistrictsJson ?? pt.desiredDistricts),
+      minDesiredMeters: pt.minDesiredMeters ? String(pt.minDesiredMeters) : "",
+      maxDesiredMeters: pt.maxDesiredMeters ? String(pt.maxDesiredMeters) : ""
+    };
+  });
+  const patchJvState = (patch: Partial<PartnershipFormState>) => {
+    setJvState((prev) => ({ ...prev, ...patch }));
+  };
+  const isPartnershipMode = dealType === "partnership";
+  const effectivePropertyTypeOptions: string[] = isPartnershipMode
+    ? [...PARTNERSHIP_PROPERTY_TYPES]
+    : [...PROPERTY_TYPE_OPTIONS];
 
   // Contact & Availability Schedule Preferences
   const [contactPreference, setContactPreference] = useState<ContactPreference>(
@@ -278,21 +330,68 @@ export default function PropertySubmissionForm({
   // Submission State
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorScrollTick, setErrorScrollTick] = useState(0);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const errorBannerRef = useRef<HTMLDivElement>(null);
+
+  const scrollToErrorBanner = () => {
+    if (errorBannerRef.current) {
+      errorBannerRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  };
+
+  useEffect(() => {
+    if (errorMsg && errorScrollTick > 0) {
+      const raf = requestAnimationFrame(() => {
+        errorBannerRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+      return () => cancelAnimationFrame(raf);
+    }
+  }, [errorMsg, errorScrollTick]);
+
+  const showError = (message: string) => {
+    setErrorMsg(message);
+    setErrorScrollTick((prev) => prev + 1);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setSuccessMsg(null);
 
-    const m = Number(meters);
-    if (isNaN(m) || m <= 0) {
-      setErrorMsg("متراژ وارد شده باید عددی معتبر و بزرگتر از صفر باشد.");
+    if (baseUser?.isRestrictedAsGuest) {
+      showError(
+        baseUser.agencyApprovalState === "rejected"
+          ? "درخواست عضویت شما توسط دپارتمان املاک انتخاب‌شده تأیید نشد. تا زمانی که وضعیت حساب خود را از پروفایل به «مشاور شخصی مستقل» تغییر ندهید، حساب شما در حالت کاربر مهمان قرار دارد و امکان ثبت آگهی ندارید."
+          : "تا زمانی که دپارتمان املاک انتخاب‌شده درخواست عضویت شما را تأیید نکند، حساب شما در حالت کاربر مهمان قرار دارد و فقط امکان مشاهده آگهی‌ها را دارید. برای استفاده از امکانات سایت باید منتظر تأیید املاک بمانید یا از پروفایل خود به‌عنوان مشاور شخصی مستقل ادامه دهید."
+      );
       return;
     }
 
+    const m =
+      isPartnershipMode && isDemandMode
+        ? Number(jvState.minDesiredMeters) || Number(jvState.maxDesiredMeters) || Number(meters) || 100
+        : Number(meters);
+    if (isNaN(m) || m <= 0) {
+      showError("متراژ وارد شده باید عددی معتبر و بزرگتر از صفر باشد.");
+      return;
+    }
+
+    if (isPartnershipMode) {
+      const oShare = Number(jvState.ownerSharePercent);
+      const bShare = Number(jvState.builderSharePercent);
+      if (!Number.isFinite(oShare) || oShare < 1 || oShare > 99 || !Number.isFinite(bShare) || bShare < 1 || bShare > 99) {
+        showError("درصد سهم مالک و سازنده باید هر دو عددی بین ۱ تا ۹۹ باشند.");
+        return;
+      }
+      if (oShare + bShare !== 100) {
+        showError("مجموع درصد سهم مالک و سازنده باید دقیقاً ۱۰۰٪ باشد.");
+        return;
+      }
+    }
+
     if (!address.trim() && (isDemandMode || locationVisibility === "hidden")) {
-      setErrorMsg(
+      showError(
         isDemandMode
           ? "لطفاً محدوده یا آدرس مورد نظر خود را وارد نمایید."
           : "لطفاً آدرس نوشتاری ملک را وارد کنید یا موقعیت (دقیق / محدوده تقریبی) را روی نقشه مشخص نمایید."
@@ -372,13 +471,53 @@ export default function PropertySubmissionForm({
 
       if (dealType === "partnership") {
         payload.isPartnership = true;
+        payload.totalPrice = totalPrice || null;
+        payload.orientation = jvState.orientation || orientation;
+        payload.deedStatus = jvState.deedStatus || deedStatus;
+        payload.age = Math.max(0, Number(jvState.age) || 0);
+        payload.frontageMeters = jvState.frontageMeters ? Number(jvState.frontageMeters) : null;
+        payload.streetWidth = jvState.streetWidth ? Number(jvState.streetWidth) : null;
+        payload.densityPermit = jvState.densityPermit.trim() || null;
         payload.partnershipTerms = {
-          ownerSharePercent: Number(ownerShare) || 60,
-          builderSharePercent: Number(builderShare) || 40,
-          belaAvazTomans: belaAvaz.trim() || null,
-          projectDurationMonths: Number(projectDuration) || 24,
-          permitStatus,
-          builderReputationNotes: builderNotes.trim() || null
+          ownerSharePercent: Number(jvState.ownerSharePercent) || 60,
+          builderSharePercent: Number(jvState.builderSharePercent) || 40,
+          belaAvazTomans: jvState.belaAvazTomans.trim() || null,
+          belaAvazBasis: jvState.belaAvazBasis,
+          housingDepositTomans: jvState.housingDepositTomans.trim() || null,
+          housingRentTomans: jvState.housingRentTomans.trim() || null,
+          projectDurationMonths: Number(jvState.projectDurationMonths) || 24,
+          permitDurationMonths: jvState.permitDurationMonths ? Number(jvState.permitDurationMonths) : null,
+          targetBuildingTier: jvState.targetBuildingTier || null,
+          guaranteeTerms: jvState.guaranteeTerms.trim() || null,
+          builderReputationNotes: jvState.builderReputationNotes.trim() || null,
+          landLengthMeters: jvState.landLengthMeters ? Number(jvState.landLengthMeters) : null,
+          secondaryStreetWidth: jvState.secondaryStreetWidth ? Number(jvState.secondaryStreetWidth) : null,
+          correctionMeters: jvState.correctionMeters !== "" ? Number(jvState.correctionMeters) : null,
+          landShape: jvState.landShape || null,
+          plotPosition: jvState.plotPosition || null,
+          landSlope: jvState.landSlope || null,
+          hasSoilTest: jvState.hasSoilTest,
+          permitStatus: jvState.permitStatus || null,
+          zoningCode: jvState.zoningCode || null,
+          permittedFloors: jvState.permittedFloors ? Number(jvState.permittedFloors) : null,
+          permittedBasements: jvState.permittedBasements !== "" ? Number(jvState.permittedBasements) : null,
+          occupancyPercent: jvState.occupancyPercent ? Number(jvState.occupancyPercent) : null,
+          isWornTexture: jvState.isWornTexture,
+          canAggregate: jvState.canAggregate,
+          hasUtmMap: jvState.hasUtmMap,
+          constraints: jvState.constraints,
+          existingFloors: jvState.existingFloors !== "" ? Number(jvState.existingFloors) : null,
+          existingUnits: jvState.existingUnits !== "" ? Number(jvState.existingUnits) : null,
+          occupancyStatus: jvState.occupancyStatus || null,
+          utilities: jvState.utilities,
+          ownersCount: jvState.ownersCount ? Number(jvState.ownersCount) : null,
+          inheritanceStatus: jvState.inheritanceStatus || null,
+          legalIssues: jvState.legalIssues,
+          targetAmenities: jvState.targetAmenities,
+          documents: jvState.documents,
+          desiredDistricts: jvState.desiredDistricts,
+          minDesiredMeters: jvState.minDesiredMeters ? Number(jvState.minDesiredMeters) : null,
+          maxDesiredMeters: jvState.maxDesiredMeters ? Number(jvState.maxDesiredMeters) : null
         };
       }
 
@@ -392,7 +531,8 @@ export default function PropertySubmissionForm({
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || (isEditing ? "خطا در ویرایش فایل در سامانه." : "خطا در ثبت فایل در سامانه."));
+        const baseError = data.error || (isEditing ? "خطا در ویرایش فایل در سامانه." : "خطا در ثبت فایل در سامانه.");
+        throw new Error(data.detail ? `${baseError} (${data.detail})` : baseError);
       }
 
       setSuccessMsg(
@@ -408,7 +548,7 @@ export default function PropertySubmissionForm({
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "خطا در برقراری ارتباط با پایگاه داده.";
-      setErrorMsg(msg);
+      showError(msg);
     } finally {
       setSubmitting(false);
     }
@@ -464,9 +604,16 @@ export default function PropertySubmissionForm({
       )}
 
       {errorMsg && (
-        <div className="p-4 rounded-2xl bg-red-950/60 border border-red-500/40 text-red-300 text-xs flex items-center gap-2.5">
-          <AlertCircle className="w-5 h-5 shrink-0 text-red-400" />
-          <span>{errorMsg}</span>
+        <div
+          ref={errorBannerRef}
+          role="alert"
+          className="scroll-mt-28 p-4 rounded-2xl bg-red-950/75 border border-red-500/50 text-red-200 text-xs sm:text-sm leading-relaxed flex items-start gap-3 shadow-lg shadow-red-950/40 ring-2 ring-red-500/20"
+        >
+          <AlertTriangle className="w-5 h-5 shrink-0 text-amber-400 mt-0.5" />
+          <div className="space-y-1 flex-1">
+            <div className="font-black text-red-300 text-xs sm:text-sm">امکان ثبت آگهی وجود ندارد</div>
+            <div>{errorMsg}</div>
+          </div>
         </div>
       )}
 
@@ -508,7 +655,15 @@ export default function PropertySubmissionForm({
             <button
               type="button"
               key={item.id}
-              onClick={() => setDealType(item.id as "sale" | "rent" | "barter" | "partnership")}
+              onClick={() => {
+                const nextDeal = item.id as "sale" | "rent" | "barter" | "partnership";
+                setDealType(nextDeal);
+                if (nextDeal === "partnership" && !PARTNERSHIP_PROPERTY_TYPES.includes(propertyType as (typeof PARTNERSHIP_PROPERTY_TYPES)[number])) {
+                  setPropertyType(PARTNERSHIP_PROPERTY_TYPES[0]);
+                } else if (nextDeal !== "partnership" && PARTNERSHIP_PROPERTY_TYPES.includes(propertyType as (typeof PARTNERSHIP_PROPERTY_TYPES)[number])) {
+                  setPropertyType(PROPERTY_TYPE_OPTIONS[0]);
+                }
+              }}
               className={`p-3.5 rounded-2xl border text-right transition-all select-none ${
                 dealType === item.id
                   ? "bg-amber-500/20 border-amber-500 text-white shadow-lg shadow-amber-500/10 ring-2 ring-amber-500/50"
@@ -538,7 +693,11 @@ export default function PropertySubmissionForm({
             type="text"
             required
             placeholder={
-              isBuyer
+              isPartnershipMode
+                ? isDemandMode
+                  ? "مثال: متقاضی زمین کلنگی ۳۰۰ تا ۶۰۰ متری در منطقه ۲ و ۵ برای مشارکت"
+                  : "مثال: کلنگی ۳۲۰ متری دونبش با بر ۱۲ متر، پهنه R122 سعادت‌آباد"
+                : isBuyer
                 ? "مثال: نیازمند آپارتمان ۱۰۰ تا ۱۲۰ متری نوساز در سعادت‌آباد"
                 : "مثال: آپارتمان ۱۱۰ متری نوساز کلید نخورده، علامه شمالی سعادت‌آباد"
             }
@@ -563,7 +722,7 @@ export default function PropertySubmissionForm({
               onChange={(e) => setPropertyType(e.target.value)}
               className="w-full px-4 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-sm font-bold text-white focus:outline-none focus:border-amber-500"
             >
-              {PROPERTY_TYPE_OPTIONS.map((opt) => (
+              {effectivePropertyTypeOptions.map((opt) => (
                 <option key={opt} value={opt}>{opt}</option>
               ))}
             </select>
@@ -604,7 +763,31 @@ export default function PropertySubmissionForm({
           showMapPicker={!isDemandMode}
         />
 
-        {/* Specs: Meters, Bedrooms, Floor, Total Floors, Building Age */}
+        {/* Specs: Show apartment specs normally, or ONLY deed area for JV partnership supply */}
+        {isPartnershipMode ? (
+          !isDemandMode && (
+            <div className="max-w-xs">
+              <label className="block text-xs font-bold text-slate-300 mb-1.5">
+                مساحت کل زمین طبق سند (متر مربع) <span className="text-red-400">*</span>
+              </label>
+              <input
+                type="number"
+                required
+                min="1"
+                step="0.1"
+                placeholder="مثال: ۳۲۰"
+                value={meters}
+                onChange={(e) => setMeters(e.target.value)}
+                onInvalid={(e) => {
+                  e.preventDefault();
+                  e.currentTarget.setCustomValidity("وارد کردن مساحت طبق سند الزامی است");
+                }}
+                onInput={(e) => e.currentTarget.setCustomValidity("")}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs sm:text-sm font-bold focus:outline-none focus:border-amber-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+              />
+            </div>
+          )
+        ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
           <div>
             <label className="block text-xs font-bold text-slate-300 mb-1.5">
@@ -676,8 +859,60 @@ export default function PropertySubmissionForm({
             </select>
           </div>
         </div>
+        )}
       </div>
 
+      {/* Dedicated Comprehensive JV Partnership Sections */}
+      {isPartnershipMode ? (
+        <>
+          <PartnershipSubmissionSections
+            value={jvState}
+            onChange={patchJvState}
+            propertyType={propertyType}
+            totalMeters={meters}
+            totalPrice={totalPrice}
+            onTotalPriceChange={setTotalPrice}
+            isDemandMode={isDemandMode}
+            province={province}
+            city={city}
+          />
+
+          <div className="p-5 sm:p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
+            <label className="block text-sm font-black text-white">
+              تصاویر زمین / کلنگی و توضیحات تکمیلی
+            </label>
+            {!isDemandMode && (
+              <PropertyMediaUpload
+                images={images}
+                onChangeImages={setImages}
+                videoUrl={videoUrl}
+                onChangeVideoUrl={setVideoUrl}
+                hasVirtualTour={hasVirtualTour}
+                onChangeHasVirtualTour={setHasVirtualTour}
+                virtualTourData={virtualTourData}
+                onChangeVirtualTourData={setVirtualTourData}
+              />
+            )}
+            <div>
+              <label className="block text-xs font-bold text-slate-300 mb-1.5">
+                {isDemandMode ? "توضیحات تکمیلی درخواست مشارکت" : "توضیحات جامع درباره ملک و شرایط مشارکت"}
+              </label>
+              <textarea
+                rows={4}
+                placeholder={
+                  isDemandMode
+                    ? "شرایط خاص، نوع پروژه دلخواه، سوابق ساخت و نحوه همکاری مدنظر..."
+                    : "توضیحات تکمیلی درباره گذر، همسایگی‌ها، وضعیت پرونده شهرداری و شرایط ویژه قرارداد..."
+                }
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                className="w-full px-4 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-white text-xs sm:text-sm focus:outline-none focus:border-amber-500 placeholder-slate-500"
+              />
+            </div>
+          </div>
+        </>
+      ) : (
+      <>
       {/* Step 3: Financials / Terms according to Deal Type */}
       <div className="p-5 sm:p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
         <label className="block text-sm font-black text-white">
@@ -754,57 +989,6 @@ export default function PropertySubmissionForm({
               />
               <span className="text-xs text-slate-300">امکان تهاتر سر به سر (بدون رد و بدل شدن نقد) وجود دارد</span>
             </label>
-          </div>
-        )}
-
-        {dealType === "partnership" && (
-          <div className="p-4 rounded-2xl bg-slate-950/80 border border-blue-500/30 space-y-3.5">
-            <div className="flex items-center gap-2 text-xs font-bold text-blue-400">
-              <Building2 className="w-4 h-4" />
-              <span>شرایط پیشنهادی مشارکت در ساخت:</span>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div>
-                <label className="block text-xs text-slate-300 mb-1">درصد مالک</label>
-                <input
-                  type="number"
-                  placeholder="60"
-                  value={ownerShare}
-                  onChange={(e) => setOwnerShare(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-500"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-slate-300 mb-1">درصد سازنده</label>
-                <input
-                  type="number"
-                  placeholder="40"
-                  value={builderShare}
-                  onChange={(e) => setBuilderShare(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-500"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-slate-300 mb-1">مبلغ بلاعوض (تومان)</label>
-                <input
-                  type="text"
-                  placeholder="مثال: ۵۰۰,۰۰۰,۰۰۰"
-                  value={belaAvaz}
-                  onChange={(e) => setBelaAvaz(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-500"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-slate-300 mb-1">مدت پروژه (ماه)</label>
-                <input
-                  type="number"
-                  placeholder="24"
-                  value={projectDuration}
-                  onChange={(e) => setProjectDuration(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-500"
-                />
-              </div>
-            </div>
           </div>
         )}
       </div>
@@ -953,6 +1137,8 @@ export default function PropertySubmissionForm({
           />
         </div>
       </div>
+      </>
+      )}
 
       {/* Final Step: Contact Preferences & Call/Chat Availability Schedule */}
       <div className="p-5 sm:p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-5">
@@ -1197,7 +1383,18 @@ export default function PropertySubmissionForm({
       </div>
 
       {/* Submit Action */}
-      <div className="flex items-center justify-end gap-3 pt-2">
+      <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
+        {errorMsg && (
+          <button
+            type="button"
+            onClick={scrollToErrorBanner}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-xs font-bold transition-all cursor-pointer"
+            title="مشاهده دلیل خطا در بالای فرم"
+          >
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>خطا در ثبت — مشاهده دلیل</span>
+          </button>
+        )}
         {onCancel && (
           <button
             type="button"

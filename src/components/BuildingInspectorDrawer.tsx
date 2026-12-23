@@ -51,6 +51,7 @@ export interface MapListingDetail {
   unitsPerFloor?: number | string | null;
   age?: number | string | null;
   frontageMeters?: number | string | null;
+  streetWidth?: number | string | null;
   totalPrice?: number | string | null;
   pricePerMeter?: number | string | null;
   deposit?: number | string | null;
@@ -142,6 +143,7 @@ function ListingDrawerContent({
   const totalFloorsNum = parsePositiveNumber(listing.totalFloors);
   const unitsPerFloorNum = parsePositiveNumber(listing.unitsPerFloor);
   const frontageNum = parsePositiveNumber(listing.frontageMeters);
+  const streetWidthNum = parsePositiveNumber(listing.streetWidth);
   const hasAge =
     listing.age !== undefined &&
     listing.age !== null &&
@@ -204,6 +206,27 @@ function ListingDrawerContent({
       label: "طول بر",
       value: `${formatPersianNumber(frontageNum)} متر`,
       icon: <Ruler className="w-3.5 h-3.5 text-amber-400" />
+    });
+  }
+  if (streetWidthNum > 0) {
+    specItems.push({
+      label: "عرض گذر",
+      value: `${formatPersianNumber(streetWidthNum)} متر`,
+      icon: <Compass className="w-3.5 h-3.5 text-sky-400" />
+    });
+  }
+  if (isPartnership && listing.partnershipTerms?.netAreaMeters && listing.partnershipTerms.netAreaMeters > 0) {
+    specItems.push({
+      label: "پس از اصلاحی",
+      value: `${formatPersianNumber(listing.partnershipTerms.netAreaMeters)} متر`,
+      icon: <Maximize2 className="w-3.5 h-3.5 text-emerald-400" />
+    });
+  }
+  if (isPartnership && listing.partnershipTerms?.zoningCode) {
+    specItems.push({
+      label: "پهنه",
+      value: listing.partnershipTerms.zoningCode,
+      icon: <Building2 className="w-3.5 h-3.5 text-sky-400" />
     });
   }
 

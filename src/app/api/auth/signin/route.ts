@@ -15,6 +15,10 @@ import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { verifyAndConsumeCaptcha } from "@/lib/captcha";
 import { isCmsFeatureEnabled } from "@/lib/cms/siteConfigService";
 import { DEFAULT_CITY, DEFAULT_PROVINCE, normalizeIranMobile } from "@/data/iranLocations";
+import {
+  getAgentAgencyApprovalState,
+  isAgentRestrictedAsGuest
+} from "@/lib/agentStatus";
 
 // Precomputed valid bcrypt hash (cost 10) for constant-time comparison when user does not exist
 const DUMMY_PASSWORD_HASH = "$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
@@ -177,6 +181,9 @@ export async function POST(request: Request) {
         role: user.role,
         province,
         city,
+        hasPassword: Boolean((user as { hasPassword?: boolean }).hasPassword),
+        agencyApprovalState: getAgentAgencyApprovalState(user),
+        isRestrictedAsGuest: isAgentRestrictedAsGuest(user),
         buyerProfile: user.buyerProfile,
         sellerProfile: user.sellerProfile,
         developerProfile: user.developerProfile,

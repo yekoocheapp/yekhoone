@@ -28,6 +28,9 @@ export interface UserSessionProfile {
   province: string;
   city: string;
   isVerified?: boolean;
+  hasPassword?: boolean;
+  agencyApprovalState?: "independent" | "pending" | "approved" | "rejected" | "none" | string;
+  isRestrictedAsGuest?: boolean;
   createdAt?: string;
   buyerProfile?: Record<string, unknown> | null;
   sellerProfile?: Record<string, unknown> | null;
@@ -40,6 +43,7 @@ export interface UserSessionProfile {
     city?: string;
     province?: string;
     logo?: string | null;
+    isVerified?: boolean;
   } | null;
 }
 
@@ -54,10 +58,59 @@ export interface BarterTermsItem {
 export interface PartnershipTermsItem {
   ownerSharePercent: number;
   builderSharePercent: number;
-  belaAvazTomans?: string | null;
+  belaAvazTomans?: string | number | null;
+  belaAvazBasis?: "total" | "per_meter" | string | null;
+  housingDepositTomans?: string | null;
+  housingRentTomans?: string | null;
   projectDurationMonths?: number | null;
-  permitStatus?: string | null;
+  permitDurationMonths?: number | null;
   builderReputationNotes?: string | null;
+
+  landLengthMeters?: number | null;
+  secondaryStreetWidth?: number | null;
+  correctionMeters?: number | null;
+  netAreaMeters?: number | null;
+  landShape?: string | null;
+  plotPosition?: string | null;
+  landSlope?: string | null;
+  hasSoilTest?: boolean | null;
+
+  permitStatus?: string | null;
+  zoningCode?: string | null;
+  permittedFloors?: number | null;
+  permittedBasements?: number | null;
+  occupancyPercent?: number | null;
+  isWornTexture?: boolean | null;
+  canAggregate?: boolean | null;
+  hasUtmMap?: boolean | null;
+  constraintsJson?: string | null;
+  constraints?: string[];
+
+  existingFloors?: number | null;
+  existingUnits?: number | null;
+  occupancyStatus?: string | null;
+  utilitiesJson?: string | null;
+  utilities?: string[];
+
+  ownersCount?: number | null;
+  inheritanceStatus?: string | null;
+  legalIssuesJson?: string | null;
+  legalIssues?: string[];
+
+  documentsJson?: string | null;
+  documents?: Array<{
+    filename: string;
+    label: string;
+    kind: "dastoor_naghsh" | "utm_map" | "permit" | "other_doc";
+    mime: string;
+    size: number;
+  }>;
+  documentsCount?: number;
+
+  desiredDistrictsJson?: string | null;
+  desiredDistricts?: string[];
+  minDesiredMeters?: number | null;
+  maxDesiredMeters?: number | null;
 }
 
 export interface PropertyItem {
@@ -112,6 +165,9 @@ export interface PropertyItem {
   isBarter?: boolean;
   isPartnership?: boolean;
   isVerified?: boolean;
+  frontageMeters?: number | null;
+  streetWidth?: number | null;
+  densityPermit?: string | null;
   images: string[];
   coverImage?: string;
   tags?: string[];
@@ -162,8 +218,11 @@ export interface MapPinItem {
   meters: number;
   bedrooms: number;
   totalPrice?: string | null;
+  pricePerMeter?: string | null;
   deposit?: string | null;
   rent?: string | null;
+  frontageMeters?: number | null;
+  streetWidth?: number | null;
   isBarter: boolean;
   isPartnership: boolean;
   hasVirtualTour: boolean;
@@ -175,6 +234,63 @@ export interface MapPinItem {
   locationVisibility: string;
   locationRadiusMeters: number;
   createdAt: string;
+  partnershipTerms?: Partial<PartnershipTermsItem> | null;
+}
+
+export interface SavedSearchItem {
+  id: string;
+  title: string;
+  filters: {
+    province?: string;
+    city?: string;
+    district?: string;
+    districts?: string[];
+    dealType?: DealType;
+    propertyType?: string;
+    search?: string;
+    onlyVirtualTour?: boolean;
+    minMeters?: number;
+    maxMeters?: number;
+    minBedrooms?: number;
+  };
+  isAlertEnabled: boolean;
+  notifyChannels?: string[];
+  createdAt: string;
+}
+
+export interface PublicAgencySummary {
+  id: string;
+  name: string;
+  legalEntityName?: string | null;
+  logo?: string | null;
+  city?: string | null;
+  isVerified?: boolean;
+}
+
+export interface ActiveAgentSearchResult {
+  id: string;
+  fullName: string;
+  city: string;
+  specialtyDistrict: string;
+  agencyName: string | null;
+  maskedPhone: string;
+  isVerified: boolean;
+  isSameAgency: boolean;
+  hasOtherAgency: boolean;
+  hasPendingInvite: boolean;
+}
+
+export interface PendingAgencyJoinRequest {
+  id: string;
+  userId: string;
+  specialtyDistrict?: string | null;
+  createdAt?: string;
+  user: {
+    id: string;
+    fullName: string;
+    contact: string;
+    phone?: string | null;
+  };
 }
 
 export interface ChatConversationItem {

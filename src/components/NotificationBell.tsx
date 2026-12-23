@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
-import { Bell, Bookmark, MessageSquare, Share2, CheckCheck, Clock, ExternalLink } from "lucide-react";
+import { Bell, Bookmark, MessageSquare, Share2, CheckCheck, Clock, ExternalLink, UserPlus, CheckCircle2, AlertTriangle } from "lucide-react";
 import { useUser } from "@/context/UserContext";
 
 interface NotificationItem {
@@ -212,6 +212,12 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
                           ? "bg-slate-800 text-slate-400"
                           : item.type === "chat"
                           ? "bg-sky-500/20 text-sky-400 border border-sky-500/30"
+                          : item.type === "agency_agent_request" || item.type === "agency_invitation_received"
+                          ? "bg-purple-500/20 text-purple-300 border border-purple-500/30"
+                          : item.type === "agency_agent_approved"
+                          ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                          : item.type === "agency_agent_rejected" || item.type === "agency_agent_removed" || item.type === "agency_agent_left"
+                          ? "bg-rose-500/20 text-rose-300 border border-rose-500/30"
                           : "bg-amber-500/20 text-amber-400 border border-amber-500/30"
                       }`}
                     >
@@ -219,6 +225,12 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
                         <MessageSquare className="w-4 h-4" />
                       ) : item.type === "property_share" ? (
                         <Share2 className="w-4 h-4" />
+                      ) : item.type === "agency_agent_request" || item.type === "agency_invitation_received" ? (
+                        <UserPlus className="w-4 h-4" />
+                      ) : item.type === "agency_agent_approved" ? (
+                        <CheckCircle2 className="w-4 h-4" />
+                      ) : item.type === "agency_agent_rejected" || item.type === "agency_agent_removed" || item.type === "agency_agent_left" ? (
+                        <AlertTriangle className="w-4 h-4" />
                       ) : (
                         <Bookmark className="w-4 h-4 fill-current" />
                       )}
@@ -244,6 +256,26 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
                           <span>مشاهده و پاسخ در چت</span>
                           <ExternalLink className="w-3 h-3" />
                         </span>
+                      ) : item.type === "agency_agent_request" ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-purple-300">
+                          <span>بررسی و تأیید / رد مشاور</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </span>
+                      ) : item.type === "agency_invitation_received" ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-purple-300">
+                          <span>مشاهده و پاسخ به دعوت‌نامه</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </span>
+                      ) : item.type === "agency_agent_approved" || item.type === "agency_agent_rejected" || item.type === "agency_agent_removed" ? (
+                        <span className={`inline-flex items-center gap-1 text-[10px] font-bold ${item.type === "agency_agent_approved" ? "text-emerald-300" : "text-rose-300"}`}>
+                          <span>مشاهده وضعیت در پروفایل</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </span>
+                      ) : item.type === "agency_agent_left" ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-300">
+                          <span>مشاهده لیست مشاوران</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </span>
                       ) : item.propertyId ? (
                         <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-400">
                           <span>مشاهده آگهی</span>
@@ -257,6 +289,12 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
                 const targetHref =
                   item.type === "chat"
                     ? "/profile?tab=chat"
+                    : item.type === "agency_agent_request" || item.type === "agency_agent_left"
+                    ? "/profile?tab=agents"
+                    : item.type === "agency_invitation_received"
+                    ? "/profile/agent/affiliation"
+                    : item.type === "agency_agent_approved" || item.type === "agency_agent_rejected" || item.type === "agency_agent_removed"
+                    ? "/profile"
                     : item.propertyId
                     ? `/property/${item.propertyId}`
                     : null;

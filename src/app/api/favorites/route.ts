@@ -4,6 +4,10 @@ import { getCurrentUser } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { applyLocationPrivacy } from "@/lib/propertyPrivacy";
 import {
+  AGENT_GUEST_RESTRICTION_MESSAGE,
+  isAgentRestrictedAsGuest
+} from "@/lib/agentStatus";
+import {
   isPhoneAllowedByPreference,
   isWithinAllowedHours,
   normalizeContactPreference
@@ -52,7 +56,8 @@ export async function GET() {
       const pref = normalizeContactPreference(p.contactPreference);
       const canSeePhone =
         isOwnerOrAdmin ||
-        (isPhoneAllowedByPreference(pref) &&
+        (!isAgentRestrictedAsGuest(user) &&
+          isPhoneAllowedByPreference(pref) &&
           isWithinAllowedHours(p.callHoursAllDay, p.callStartHour, p.callEndHour));
       const safeLoc = applyLocationPrivacy(
         {
@@ -97,6 +102,10 @@ export async function POST(request: Request) {
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ error: "لطفاً ابتدا وارد حساب کاربری خود شوید." }, { status: 401 });
+    }
+
+    if (isAgentRestrictedAsGuest(user)) {
+      return NextResponse.json({ error: AGENT_GUEST_RESTRICTION_MESSAGE }, { status: 403 });
     }
 
     const favRate = checkRateLimit(`fav-post:${user.id}`, 60, 15 * 60 * 1000);

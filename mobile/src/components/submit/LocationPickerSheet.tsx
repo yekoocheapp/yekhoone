@@ -199,7 +199,11 @@ export function LocationPickerSheet({
         </View>
 
         {/* Content */}
-        <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+        >
           {stage === "province" ? (
             <View style={styles.chipGrid}>
               {filteredProvinces.map((prov) => {

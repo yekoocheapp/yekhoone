@@ -10,6 +10,11 @@ import {
 import { applyLocationPrivacy } from "@/lib/propertyPrivacy";
 import { sanitizeSafeMediaOrWebUrl } from "@/lib/urlSafety";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import {
+  AGENT_GUEST_RESTRICTION_MESSAGE,
+  isAgentRestrictedAsGuest
+} from "@/lib/agentStatus";
+import { sanitizePartnershipTermsForDb } from "@/lib/partnershipSpecs";
 
 const ALLOWED_DEAL_TYPES = ["sale", "rent", "barter", "partnership"];
 
@@ -250,6 +255,7 @@ export async function GET(
     const canSeePhone =
       isOwnerOrAdmin ||
       (Boolean(currentUser) &&
+        !isAgentRestrictedAsGuest(currentUser) &&
         isPhoneAllowedByPreference(pref) &&
         isWithinAllowedHours(
           property.callHoursAllDay,
@@ -286,7 +292,15 @@ export async function GET(
       isOwnerOrAdmin
     );
 
+    const canViewDocs = Boolean(currentUser) && !isAgentRestrictedAsGuest(currentUser);
     const { _count: _unusedCount, ...cleanProperty } = property;
+    let documentsCount = 0;
+    if (cleanProperty.partnershipTerms?.documentsJson) {
+      try {
+        const parsedDocs = JSON.parse(cleanProperty.partnershipTerms.documentsJson);
+        if (Array.isArray(parsedDocs)) documentsCount = parsedDocs.length;
+      } catch {}
+    }
     const formatted = {
       ...cleanProperty,
       province: propProvince,
@@ -300,6 +314,13 @@ export async function GET(
         ? {
             ...property.agency,
             phone: canSeePhone ? property.agency.phone : ""
+          }
+        : null,
+      partnershipTerms: cleanProperty.partnershipTerms
+        ? {
+            ...cleanProperty.partnershipTerms,
+            documentsJson: canViewDocs ? cleanProperty.partnershipTerms.documentsJson : null,
+            documentsCount
           }
         : null,
       contactPreference: pref,
@@ -392,6 +413,13 @@ export async function PUT(
       );
     }
 
+    if (isAgentRestrictedAsGuest(user)) {
+      return NextResponse.json(
+        { error: AGENT_GUEST_RESTRICTION_MESSAGE },
+        { status: 403 }
+      );
+    }
+
     const body = await request.json();
     const {
       title,
@@ -445,7 +473,10 @@ export async function PUT(
       chatStartHour,
       chatEndHour,
       barterTerms,
-      partnershipTerms
+      partnershipTerms,
+      frontageMeters,
+      streetWidth,
+      densityPermit
     } = body;
 
     // Field-level validations
@@ -535,6 +566,17 @@ export async function PUT(
     if (heatingSystem !== undefined) updateData.heatingSystem = heatingSystem ? String(heatingSystem) : null;
     if (flooring !== undefined) updateData.flooring = flooring ? String(flooring) : null;
     if (deedStatus !== undefined) updateData.deedStatus = deedStatus ? String(deedStatus) : null;
+    if (frontageMeters !== undefined) {
+      const f = Number(frontageMeters);
+      updateData.frontageMeters = Number.isFinite(f) && f > 0 ? f : null;
+    }
+    if (streetWidth !== undefined) {
+      const sw = Number(streetWidth);
+      updateData.streetWidth = Number.isFinite(sw) && sw > 0 ? sw : null;
+    }
+    if (densityPermit !== undefined) {
+      updateData.densityPermit = densityPermit ? String(densityPermit).trim().slice(0, 200) : null;
+    }
     if (deposit !== undefined) updateData.deposit = deposit ? String(deposit) : null;
     if (rent !== undefined) updateData.rent = rent ? String(rent) : null;
     if (totalPrice !== undefined) updateData.totalPrice = totalPrice ? String(totalPrice) : null;
@@ -629,25 +671,18 @@ export async function PUT(
 
       // Handle PartnershipTerms sync
       if (isPartnership && partnershipTerms) {
+        const effectiveMeters = Number(meters !== undefined ? meters : property.meters) || 0;
+        const sanitizedJv = sanitizePartnershipTermsForDb(
+          partnershipTerms as Record<string, unknown>,
+          effectiveMeters
+        );
         await tx.partnershipTerms.upsert({
           where: { propertyId: propId },
           create: {
             propertyId: propId,
-            ownerSharePercent: Number(partnershipTerms.ownerSharePercent) || 60,
-            builderSharePercent: Number(partnershipTerms.builderSharePercent) || 40,
-            belaAvazTomans: partnershipTerms.belaAvazTomans ? String(partnershipTerms.belaAvazTomans) : null,
-            projectDurationMonths: Number(partnershipTerms.projectDurationMonths) || 24,
-            permitStatus: partnershipTerms.permitStatus ? String(partnershipTerms.permitStatus) : null,
-            builderReputationNotes: partnershipTerms.builderReputationNotes ? String(partnershipTerms.builderReputationNotes) : null
+            ...sanitizedJv
           },
-          update: {
-            ownerSharePercent: Number(partnershipTerms.ownerSharePercent) || 60,
-            builderSharePercent: Number(partnershipTerms.builderSharePercent) || 40,
-            belaAvazTomans: partnershipTerms.belaAvazTomans ? String(partnershipTerms.belaAvazTomans) : null,
-            projectDurationMonths: Number(partnershipTerms.projectDurationMonths) || 24,
-            permitStatus: partnershipTerms.permitStatus ? String(partnershipTerms.permitStatus) : null,
-            builderReputationNotes: partnershipTerms.builderReputationNotes ? String(partnershipTerms.builderReputationNotes) : null
-          }
+          update: sanitizedJv
         });
       } else if (!isPartnership) {
         await tx.partnershipTerms.deleteMany({ where: { propertyId: propId } });
@@ -672,8 +707,24 @@ export async function PUT(
     });
   } catch (error: unknown) {
     console.error("PUT Property Error:", error);
+    const errObj = error as { name?: string; code?: string; message?: string };
+    const message = typeof errObj?.message === "string" ? errObj.message : "";
+    const isDev = process.env.NODE_ENV === "development";
+
+    if (errObj?.name === "PrismaClientValidationError" && /Unknown argument/i.test(message)) {
+      return NextResponse.json(
+        {
+          error: "سرور هنوز با نسخه جدید پایگاه‌داده هماهنگ نشده است. لطفاً سرور (npm run dev) را یک‌بار متوقف و دوباره اجرا کنید.",
+          ...(isDev ? { detail: message.split("\n").find((l) => l.includes("Unknown argument"))?.trim() || message.slice(0, 240) } : {})
+        },
+        { status: 500 }
+      );
+    }
     return NextResponse.json(
-      { error: "خطایی هنگام ویرایش فایل ملکی رخ داد." },
+      {
+        error: "خطایی هنگام ویرایش فایل ملکی رخ داد.",
+        ...(isDev && message ? { detail: `${errObj?.code || errObj?.name || "Error"}: ${message.split("\n").filter(Boolean).slice(-2).join(" ").slice(0, 240)}` } : {})
+      },
       { status: 500 }
     );
   }
@@ -725,6 +776,13 @@ export async function DELETE(
     if (!isOwner && !isAgencyManager && !isAdmin) {
       return NextResponse.json(
         { error: "شما مجاز به حذف این فایل ملکی نیستید." },
+        { status: 403 }
+      );
+    }
+
+    if (isAgentRestrictedAsGuest(user)) {
+      return NextResponse.json(
+        { error: AGENT_GUEST_RESTRICTION_MESSAGE },
         { status: 403 }
       );
     }

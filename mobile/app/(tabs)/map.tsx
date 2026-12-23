@@ -37,7 +37,9 @@ import {
 } from "lucide-react-native";
 import {
   findProvinceShared,
+  formatPriceCommas,
   formatPropertyPriceLabel,
+  getEffectivePricePerMeter,
   toPersianDigits,
   type MapPinItem,
   type PolygonPoint,
@@ -556,8 +558,26 @@ export default function AtlasMapScreen() {
                 </Text>
                 <Text style={styles.deckMeta} numberOfLines={1}>
                   {item.district} · {toPersianDigits(item.meters)} متر
+                  {item.isPartnership ? (
+                    <>
+                      {item.frontageMeters ? ` · بر ${toPersianDigits(item.frontageMeters)}م` : ""}
+                      {item.streetWidth ? ` · گذر ${toPersianDigits(item.streetWidth)}م` : ""}
+                      {item.partnershipTerms?.netAreaMeters
+                        ? ` · خالص ${toPersianDigits(item.partnershipTerms.netAreaMeters)}م`
+                        : ""}
+                      {item.partnershipTerms?.zoningCode ? ` · ${item.partnershipTerms.zoningCode}` : ""}
+                    </>
+                  ) : null}
                 </Text>
-                <Text style={styles.deckPrice}>{formatPropertyPriceLabel(item)}</Text>
+                <Text style={styles.deckPrice}>
+                  {formatPropertyPriceLabel(item)}
+                  {!item.isPartnership && item.type !== "rent" && item.postKind !== "buyer_request"
+                    ? (() => {
+                        const ppm = getEffectivePricePerMeter(item.totalPrice, item.meters, item.pricePerMeter);
+                        return ppm > 0 ? `  (متری ${formatPriceCommas(ppm)})` : "";
+                      })()
+                    : ""}
+                </Text>
               </View>
             </Pressable>
           )}

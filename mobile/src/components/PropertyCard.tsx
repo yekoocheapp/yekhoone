@@ -4,15 +4,21 @@ import { Image } from "expo-image";
 import {
   BedDouble,
   Bookmark,
+  Check,
   CheckCircle2,
+  Compass,
   Eye,
   MapPin,
   Maximize2,
+  Ruler,
 } from "lucide-react-native";
 import {
+  formatBelaAvazLabel,
+  formatPriceCommas,
   formatPropertyPriceLabel,
   formatRelativeTimeFa,
   getDealTypeLabelFa,
+  getEffectivePricePerMeter,
   toPersianDigits,
   type PropertyItem,
 } from "@yekhoone/shared";
@@ -37,6 +43,12 @@ export function PropertyCard({
   );
   const priceLabel = formatPropertyPriceLabel(item);
   const dealLabel = getDealTypeLabelFa(item.type, item.postKind);
+  const isPartnership = item.isPartnership || item.type === "partnership";
+  const isBuyerDemand = item.postKind === "buyer_request";
+  const ppm =
+    !isBuyerDemand && item.type !== "rent" && !isPartnership
+      ? getEffectivePricePerMeter(item.totalPrice, item.meters, item.pricePerMeter)
+      : 0;
 
   const badgeColor =
     item.postKind === "buyer_request"
@@ -113,19 +125,68 @@ export function PropertyCard({
             <Maximize2 size={12} color={COLORS.textMuted} />
             <Text style={styles.specText}>{toPersianDigits(item.meters)} متر</Text>
           </View>
-          {item.bedrooms > 0 && (
-            <View style={styles.specChip}>
-              <BedDouble size={12} color={COLORS.textMuted} />
-              <Text style={styles.specText}>{toPersianDigits(item.bedrooms)} خواب</Text>
-            </View>
+          {isPartnership ? (
+            <>
+              {item.frontageMeters ? (
+                <View style={styles.specChip}>
+                  <Ruler size={12} color={COLORS.emeraldLight} />
+                  <Text style={styles.specText}>بر {toPersianDigits(item.frontageMeters)}م</Text>
+                </View>
+              ) : item.partnershipTerms?.zoningCode ? (
+                <View style={styles.specChip}>
+                  <Text style={styles.specText}>پهنه {item.partnershipTerms.zoningCode}</Text>
+                </View>
+              ) : null}
+              {item.streetWidth ? (
+                <View style={styles.specChip}>
+                  <Compass size={12} color={COLORS.amberLight} />
+                  <Text style={styles.specText}>گذر {toPersianDigits(item.streetWidth)}م</Text>
+                </View>
+              ) : item.partnershipTerms?.isWornTexture ? (
+                <View style={styles.specChip}>
+                  <Text style={[styles.specText, { color: COLORS.emeraldLight }]}>بافت فرسوده</Text>
+                </View>
+              ) : null}
+            </>
+          ) : (
+            item.bedrooms > 0 && (
+              <View style={styles.specChip}>
+                <BedDouble size={12} color={COLORS.textMuted} />
+                <Text style={styles.specText}>{toPersianDigits(item.bedrooms)} خواب</Text>
+              </View>
+            )
           )}
           <View style={styles.specChip}>
             <Text style={styles.specText}>{item.propertyType}</Text>
           </View>
         </View>
 
+        {item.agency?.name ? (
+          <View style={styles.agencyLine}>
+            <Text style={styles.agencyName} numberOfLines={1}>
+              {item.agency.name}
+            </Text>
+            {item.agency.isVerified ? (
+              <View style={styles.blueTick}>
+                <Check size={9} color="#ffffff" strokeWidth={3.5} />
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+
         <View style={styles.footer}>
-          <Text style={styles.price}>{priceLabel}</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.price}>{priceLabel}</Text>
+            {isPartnership && item.partnershipTerms?.belaAvazTomans !== undefined ? (
+              <Text style={styles.subPrice}>
+                بلاعوض: {formatBelaAvazLabel(item.partnershipTerms.belaAvazTomans, item.partnershipTerms.belaAvazBasis)}
+              </Text>
+            ) : ppm > 0 ? (
+              <Text style={styles.subPrice}>
+                متری {formatPriceCommas(ppm)} تومان
+              </Text>
+            ) : null}
+          </View>
           <Text style={styles.moreLink}>مشاهده ←</Text>
         </View>
       </View>
@@ -288,6 +349,30 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.black,
     fontSize: 15,
     color: COLORS.amberLight,
+  },
+  subPrice: {
+    fontFamily: FONTS.bold,
+    fontSize: 10.5,
+    color: COLORS.textMuted,
+    marginTop: 2,
+  },
+  agencyLine: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  agencyName: {
+    fontFamily: FONTS.bold,
+    fontSize: 11,
+    color: COLORS.textMuted,
+  },
+  blueTick: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: "#38bdf8",
+    alignItems: "center",
+    justifyContent: "center",
   },
   moreLink: {
     fontFamily: FONTS.bold,

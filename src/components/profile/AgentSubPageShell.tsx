@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, RefreshCw } from "lucide-react";
 import { useUser } from "@/context/UserContext";
 import AgentDashboardView, { AgentTab } from "@/components/profile/AgentDashboardView";
+import PendingAgencyGateCard from "@/components/profile/PendingAgencyGateCard";
 
 interface AgentSubPageShellProps {
   tab: Exclude<AgentTab, "listings">;
@@ -62,7 +63,11 @@ export default function AgentSubPageShell({ tab, title, subtitle }: AgentSubPage
       </header>
 
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8">
-        <AgentDashboardView initialTab={tab} standaloneMode />
+        {currentRole === "agent" && baseUser?.isRestrictedAsGuest ? (
+          <PendingAgencyGateCard />
+        ) : (
+          <AgentDashboardView initialTab={tab} standaloneMode />
+        )}
       </main>
     </div>
   );

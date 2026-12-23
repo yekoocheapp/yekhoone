@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Alert,
   FlatList,
@@ -13,7 +13,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Location from "expo-location";
 import * as Haptics from "expo-haptics";
 import { ArrowRight, MapPin, Send } from "lucide-react-native";
-import { formatRelativeTimeFa } from "@yekhoone/shared";
+import { formatRelativeTimeFa, type ChatMessageItem } from "@yekhoone/shared";
 import { apiClient } from "../../src/services/api";
 import { useApp } from "../../src/context/AppContext";
 import { useKeyboardInset } from "../../src/hooks/useKeyboardInset";
@@ -26,7 +26,8 @@ export default function ChatRoomScreen() {
   const { user } = useApp();
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
-  const { keyboardInset } = useKeyboardInset({ includesSafeAreaBottom: true });
+  const flatListRef = useRef<FlatList<ChatMessageItem>>(null);
+  const { keyboardInset, isKeyboardVisible } = useKeyboardInset({ includesSafeAreaBottom: true });
 
   const { data } = useQuery({
     queryKey: ["chat-messages", id],
@@ -36,6 +37,14 @@ export default function ChatRoomScreen() {
   });
 
   const messages = data?.messages || [];
+
+  useEffect(() => {
+    if (messages.length === 0) return;
+    const t = setTimeout(() => {
+      flatListRef.current?.scrollToEnd({ animated: true });
+    }, 100);
+    return () => clearTimeout(t);
+  }, [isKeyboardVisible, messages.length]);
 
   const handleSend = async () => {
     if (!text.trim() || !id || sending) return;
@@ -89,9 +98,17 @@ export default function ChatRoomScreen() {
 
       <View style={styles.flex}>
         <FlatList
+          ref={flatListRef}
           data={messages}
           keyExtractor={(m) => m.id}
           contentContainerStyle={styles.list}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          onContentSizeChange={() => {
+            if (messages.length > 0) {
+              flatListRef.current?.scrollToEnd({ animated: true });
+            }
+          }}
           renderItem={({ item }) => {
             const mine = item.senderId === user?.id;
             return (
@@ -122,8 +139,14 @@ export default function ChatRoomScreen() {
           <TextInput
             value={text}
             onChangeText={setText}
+            onFocus={() => {
+              setTimeout(() => {
+                flatListRef.current?.scrollToEnd({ animated: true });
+              }, 120);
+            }}
             placeholder="پیام خود را بنویسید..."
             placeholderTextColor={COLORS.textMuted}
+            multiline
             style={styles.input}
           />
           <Pressable onPress={handleSend} disabled={sending} style={styles.sendBtn}>
@@ -181,7 +204,7 @@ const styles = StyleSheet.create({
   bubbleTime: { fontFamily: FONTS.regular, fontSize: 9, color: COLORS.textMuted },
   composer: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-end",
     gap: 8,
     padding: 10,
     backgroundColor: COLORS.surface,
@@ -200,16 +223,19 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    height: 42,
+    minHeight: 42,
+    maxHeight: 110,
     backgroundColor: COLORS.bg,
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: RADIUS.md,
     paddingHorizontal: 12,
+    paddingVertical: 10,
     fontFamily: FONTS.regular,
     fontSize: 13,
     color: COLORS.textPrimary,
     textAlign: "right",
+    textAlignVertical: "center",
   },
   sendBtn: {
     width: 42,

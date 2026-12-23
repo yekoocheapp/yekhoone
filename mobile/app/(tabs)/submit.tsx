@@ -18,6 +18,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   ArrowRightLeft,
@@ -48,6 +49,7 @@ import {
   FLOORING_OPTIONS,
   HEATING_OPTIONS,
   ORIENTATION_OPTIONS,
+  PARTNERSHIP_PROPERTY_TYPES,
   PROPERTY_TYPE_OPTIONS,
   TEHRAN_DISTRICT_CENTERS,
   formatHourLabelFa,
@@ -71,6 +73,11 @@ import {
 } from "../../src/components/submit/SmartPriceAssistant";
 import { OptionPickerModal, type PickerOptionItem } from "../../src/components/submit/OptionPickerModal";
 import { MediaStudioSection } from "../../src/components/submit/MediaStudioSection";
+import {
+  PartnershipMobileSections,
+  createDefaultMobilePartnershipState,
+  type MobilePartnershipFormState,
+} from "../../src/components/submit/PartnershipMobileSections";
 
 const DRAFT_KEY = "YEKHOONE_SUBMIT_DRAFT_V2";
 
@@ -189,10 +196,17 @@ export default function SubmitPropertyScreen() {
   const [barterCashDelta, setBarterCashDelta] = useState("");
   const [barterDirectSwap, setBarterDirectSwap] = useState(false);
 
-  const [ownerShare, setOwnerShare] = useState(60);
-  const [builderShare, setBuilderShare] = useState(40);
-  const [belaAvaz, setBelaAvaz] = useState("");
-  const [projectDuration, setProjectDuration] = useState(24);
+  const [jvState, setJvState] = useState<MobilePartnershipFormState>(() =>
+    createDefaultMobilePartnershipState()
+  );
+  const isPartnershipMode = dealType === "partnership";
+  const isRestrictedGuest = Boolean(user?.isRestrictedAsGuest);
+  const availablePropertyTypes: ReadonlyArray<string> = isPartnershipMode
+    ? PARTNERSHIP_PROPERTY_TYPES
+    : PROPERTY_TYPE_OPTIONS;
+  const patchJv = (patch: Partial<MobilePartnershipFormState>) => {
+    setJvState((prev) => ({ ...prev, ...patch }));
+  };
 
   const [amenities, setAmenities] = useState<Record<AmenityKey, boolean>>({
     hasParking: true,
@@ -260,6 +274,9 @@ export default function SubmitPropertyScreen() {
         if (typeof d.rent === "string") setRent(d.rent);
         if (typeof d.description === "string") setDescription(d.description);
         if (Array.isArray(d.images)) setImages(d.images.filter((x): x is string => typeof x === "string"));
+        if (d.jvState && typeof d.jvState === "object") {
+          setJvState((prev) => ({ ...prev, ...(d.jvState as Partial<MobilePartnershipFormState>) }));
+        }
       })
       .catch(() => undefined);
   }, []);
@@ -282,9 +299,10 @@ export default function SubmitPropertyScreen() {
         rent,
         description,
         images,
+        jvState,
       })
     ).catch(() => undefined);
-  }, [dealType, propertyType, title, province, city, district, address, meters, totalPrice, deposit, rent, description, images]);
+  }, [dealType, propertyType, title, province, city, district, address, meters, totalPrice, deposit, rent, description, images, jvState]);
 
   const parsedMeters = useMemo(() => Number(meters) || 0, [meters]);
 
@@ -329,17 +347,34 @@ export default function SubmitPropertyScreen() {
         return;
       }
     } else if (step === 2) {
-      if (!Number.isFinite(parsedMeters) || parsedMeters <= 0 || parsedMeters > 500000) {
+      const effectiveMeters =
+        isPartnershipMode && isDemandMode
+          ? Number(jvState.minDesiredMeters) || Number(jvState.maxDesiredMeters) || parsedMeters || 100
+          : parsedMeters;
+      if (!Number.isFinite(effectiveMeters) || effectiveMeters <= 0 || effectiveMeters > 500000) {
         Alert.alert("متراژ معتبر", "لطفاً متراژ صحیح (بین ۱ تا ۵۰۰,۰۰۰ متر) را وارد کنید.");
         return;
       }
-      if (bedrooms < 0 || bedrooms > 100) {
-        Alert.alert("تعداد خواب", "تعداد خواب باید بین ۰ تا ۱۰۰ باشد.");
-        return;
-      }
-      if (totalFloors < 1 || totalFloors > 200) {
-        Alert.alert("کل طبقات", "تعداد کل طبقات باید حداقل ۱ باشد.");
-        return;
+      if (!isPartnershipMode) {
+        if (bedrooms < 0 || bedrooms > 100) {
+          Alert.alert("تعداد خواب", "تعداد خواب باید بین ۰ تا ۱۰۰ باشد.");
+          return;
+        }
+        if (totalFloors < 1 || totalFloors > 200) {
+          Alert.alert("کل طبقات", "تعداد کل طبقات باید حداقل ۱ باشد.");
+          return;
+        }
+      } else {
+        const oShare = Number(jvState.ownerSharePercent);
+        const bShare = Number(jvState.builderSharePercent);
+        if (!Number.isFinite(oShare) || oShare < 1 || oShare > 99 || !Number.isFinite(bShare) || bShare < 1 || bShare > 99) {
+          Alert.alert("درصد سهم طرفین", "درصد سهم مالک و سازنده باید هر دو بین ۱ تا ۹۹ باشند.");
+          return;
+        }
+        if (oShare + bShare !== 100) {
+          Alert.alert("درصد سهم طرفین", "مجموع درصد سهم مالک و سازنده باید دقیقاً ۱۰۰٪ باشد.");
+          return;
+        }
       }
       if ((dealType === "sale" || dealType === "barter") && !totalPrice.trim()) {
         Alert.alert("مبلغ ملک", "لطفاً قیمت کل (یا گزینه توافقی) را مشخص کنید.");
@@ -357,8 +392,26 @@ export default function SubmitPropertyScreen() {
   };
 
   const handleSubmit = async () => {
+    if (isRestrictedGuest) {
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => undefined);
+      Alert.alert(
+        "محدودیت حساب مهمان",
+        "تا زمانی که دپارتمان املاک انتخاب‌شده درخواست عضویت شما را تأیید نکند، امکان ثبت آگهی ندارید. می‌توانید از تب پروفایل به‌عنوان مشاور شخصی مستقل ادامه دهید.",
+        [
+          { text: "متوجه شدم", style: "cancel" },
+          { text: "رفتن به پروفایل", onPress: () => router.push("/(tabs)/profile") },
+        ]
+      );
+      return;
+    }
+
     setSubmitting(true);
     try {
+      const effectiveSubmitMeters =
+        isPartnershipMode && isDemandMode
+          ? Number(jvState.minDesiredMeters) || Number(jvState.maxDesiredMeters) || parsedMeters || 100
+          : parsedMeters;
       const resolvedAddress =
         address.trim() ||
         (locationVisibility === "exact"
@@ -373,20 +426,20 @@ export default function SubmitPropertyScreen() {
         city,
         district: district.trim() || city,
         address: resolvedAddress,
-        meters: parsedMeters,
-        bedrooms,
-        floor,
-        totalFloors,
-        age: Number(age) || 0,
+        meters: effectiveSubmitMeters,
+        bedrooms: isPartnershipMode ? 0 : bedrooms,
+        floor: isPartnershipMode ? 0 : floor,
+        totalFloors: isPartnershipMode ? 1 : totalFloors,
+        age: isPartnershipMode ? Math.max(0, Number(jvState.age) || 0) : Number(age) || 0,
         totalPrice: dealType === "sale" || dealType === "barter" ? totalPrice : null,
         deposit: dealType === "rent" ? deposit : null,
         rent: dealType === "rent" ? rent : null,
         ...amenities,
-        orientation,
+        orientation: isPartnershipMode ? jvState.orientation || orientation : orientation,
         coolingSystem,
         heatingSystem,
         flooring,
-        deedStatus,
+        deedStatus: isPartnershipMode ? jvState.deedStatus || deedStatus : deedStatus,
         description: description.trim(),
         images: isDemandMode ? [] : images,
         videoUrl: !isDemandMode && videoUrl.trim() ? videoUrl.trim() : null,
@@ -420,13 +473,47 @@ export default function SubmitPropertyScreen() {
 
       if (dealType === "partnership") {
         payload.isPartnership = true;
+        payload.totalPrice = totalPrice || null;
+        payload.frontageMeters = jvState.frontageMeters ? Number(jvState.frontageMeters) : null;
+        payload.streetWidth = jvState.streetWidth ? Number(jvState.streetWidth) : null;
+        payload.densityPermit = jvState.densityPermit.trim() || null;
         payload.partnershipTerms = {
-          ownerSharePercent: ownerShare,
-          builderSharePercent: builderShare,
-          belaAvazTomans: belaAvaz.trim() || null,
-          projectDurationMonths: projectDuration,
-          permitStatus: "دستور نقشه اخذ شده",
-          builderReputationNotes: null,
+          ownerSharePercent: Number(jvState.ownerSharePercent) || 60,
+          builderSharePercent: Number(jvState.builderSharePercent) || 40,
+          belaAvazTomans: jvState.belaAvazTomans.trim() || null,
+          belaAvazBasis: jvState.belaAvazBasis,
+          housingDepositTomans: jvState.housingDepositTomans.trim() || null,
+          housingRentTomans: jvState.housingRentTomans.trim() || null,
+          projectDurationMonths: Number(jvState.projectDurationMonths) || 24,
+          permitDurationMonths: jvState.permitDurationMonths ? Number(jvState.permitDurationMonths) : null,
+          builderReputationNotes: jvState.builderReputationNotes.trim() || null,
+          landLengthMeters: jvState.landLengthMeters ? Number(jvState.landLengthMeters) : null,
+          secondaryStreetWidth: jvState.secondaryStreetWidth ? Number(jvState.secondaryStreetWidth) : null,
+          correctionMeters: jvState.correctionMeters !== "" ? Number(jvState.correctionMeters) : null,
+          landShape: jvState.landShape || null,
+          plotPosition: jvState.plotPosition || null,
+          landSlope: jvState.landSlope || null,
+          hasSoilTest: jvState.hasSoilTest,
+          permitStatus: jvState.permitStatus || null,
+          zoningCode: jvState.zoningCode || null,
+          permittedFloors: jvState.permittedFloors ? Number(jvState.permittedFloors) : null,
+          permittedBasements: jvState.permittedBasements !== "" ? Number(jvState.permittedBasements) : null,
+          occupancyPercent: jvState.occupancyPercent ? Number(jvState.occupancyPercent) : null,
+          isWornTexture: jvState.isWornTexture,
+          canAggregate: jvState.canAggregate,
+          hasUtmMap: jvState.hasUtmMap,
+          constraints: jvState.constraints,
+          existingFloors: jvState.existingFloors !== "" ? Number(jvState.existingFloors) : null,
+          existingUnits: jvState.existingUnits !== "" ? Number(jvState.existingUnits) : null,
+          occupancyStatus: jvState.occupancyStatus || null,
+          utilities: jvState.utilities,
+          ownersCount: jvState.ownersCount ? Number(jvState.ownersCount) : null,
+          inheritanceStatus: jvState.inheritanceStatus || null,
+          legalIssues: jvState.legalIssues,
+          documents: jvState.documents,
+          desiredDistricts: jvState.desiredDistricts,
+          minDesiredMeters: jvState.minDesiredMeters ? Number(jvState.minDesiredMeters) : null,
+          maxDesiredMeters: jvState.maxDesiredMeters ? Number(jvState.maxDesiredMeters) : null,
         };
       }
 
@@ -619,6 +706,26 @@ export default function SubmitPropertyScreen() {
         ]}
         keyboardShouldPersistTaps="handled"
       >
+        {isRestrictedGuest ? (
+          <View style={styles.guestRestrictionCard}>
+            <View style={styles.guestRestrictionHead}>
+              <AlertTriangle size={18} color={COLORS.amberLight} />
+              <Text style={styles.guestRestrictionTitle}>حساب شما موقتاً در حالت مهمان است</Text>
+            </View>
+            <Text style={styles.guestRestrictionText}>
+              {user?.agencyApprovalState === "rejected"
+                ? "درخواست عضویت شما توسط دپارتمان املاک تأیید نشد. برای ثبت آگهی از تب پروفایل به‌عنوان مشاور شخصی مستقل ادامه دهید."
+                : "تا زمانی که دپارتمان املاک انتخاب‌شده درخواست عضویت شما را تأیید نکند، امکان ثبت آگهی ندارید. می‌توانید از پروفایل به‌عنوان مشاور شخصی مستقل ادامه دهید."}
+            </Text>
+            <Pressable
+              onPress={() => router.push("/(tabs)/profile")}
+              style={styles.guestRestrictionBtn}
+            >
+              <Text style={styles.guestRestrictionBtnText}>مدیریت عضویت در پروفایل</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
         {/* ==================== STEP 1: IDENTITY & DEAL TYPE ==================== */}
         {step === 0 ? (
           <View style={styles.cardStack}>
@@ -674,6 +781,13 @@ export default function SubmitPropertyScreen() {
                       onPress={() => {
                         Haptics.selectionAsync().catch(() => undefined);
                         setDealType(d.id);
+                        if (d.id === "partnership") {
+                          if (!PARTNERSHIP_PROPERTY_TYPES.includes(propertyType as (typeof PARTNERSHIP_PROPERTY_TYPES)[number])) {
+                            setPropertyType(PARTNERSHIP_PROPERTY_TYPES[0]);
+                          }
+                        } else if (!PROPERTY_TYPE_OPTIONS.includes(propertyType as (typeof PROPERTY_TYPE_OPTIONS)[number])) {
+                          setPropertyType(PROPERTY_TYPE_OPTIONS[0]);
+                        }
                       }}
                       style={[styles.dealCard, active && styles.dealCardActive]}
                     >
@@ -688,7 +802,7 @@ export default function SubmitPropertyScreen() {
             <View style={styles.sectionCard}>
               <Text style={styles.sectionHeading}>۲. نوع کاربری ملک</Text>
               <View style={styles.chipsWrap}>
-                {PROPERTY_TYPE_OPTIONS.map((pt) => {
+                {availablePropertyTypes.map((pt) => {
                   const active = propertyType === pt;
                   return (
                     <Pressable
@@ -829,6 +943,54 @@ export default function SubmitPropertyScreen() {
         {/* ==================== STEP 3: SPECS, SMART PRICE, AMENITIES & ENGINEERING ==================== */}
         {step === 2 ? (
           <View style={styles.cardStack}>
+            {isPartnershipMode ? (
+              <>
+                {!isDemandMode ? (
+                  <View
+                    onLayout={registerSectionY("meters")}
+                    style={[
+                      styles.sectionCard,
+                      focusedField?.key === "meters" && styles.sectionCardFocused,
+                    ]}
+                  >
+                    <Text style={styles.sectionHeading}>مساحت زمین / ملک طبق سند</Text>
+                    <View style={styles.metersBox}>
+                      <Text style={styles.fieldLabel}>مساحت سند (مترمربع) *</Text>
+                      <View style={styles.metersInputWrap}>
+                        <TextInput
+                          value={meters}
+                          onChangeText={(raw) =>
+                            setMeters(normalizeDigits(raw).replace(/[^0-9.]/g, "").slice(0, 8))
+                          }
+                          onFocus={() => focusAndScroll("meters", "مساحت سند")}
+                          placeholder="مثلاً: 300"
+                          placeholderTextColor={COLORS.textMuted}
+                          keyboardType="decimal-pad"
+                          style={styles.metersInput}
+                        />
+                        <Text style={styles.unitTag}>متر</Text>
+                      </View>
+                    </View>
+                  </View>
+                ) : null}
+
+                <View onLayout={registerSectionY("jv")}>
+                  <PartnershipMobileSections
+                    isDemandMode={isDemandMode}
+                    propertyType={propertyType}
+                    province={province}
+                    city={city}
+                    meters={meters}
+                    totalPrice={totalPrice}
+                    onTotalPriceChange={setTotalPrice}
+                    value={jvState}
+                    onChange={patchJv}
+                    onInputFocus={(k, lbl) => focusAndScroll(k, lbl, k === "jv-bottom")}
+                  />
+                </View>
+              </>
+            ) : (
+              <>
             <View
               onLayout={registerSectionY("meters")}
               style={[
@@ -966,54 +1128,6 @@ export default function SubmitPropertyScreen() {
                   </View>
                 </View>
               ) : null}
-
-              {dealType === "partnership" ? (
-                <View style={styles.subDealBox}>
-                  <View style={styles.subDealHeader}>
-                    <Building2 size={15} color={COLORS.skyLight} />
-                    <Text style={[styles.subDealTitle, { color: COLORS.skyLight }]}>
-                      شرایط مشارکت در ساخت
-                    </Text>
-                  </View>
-                  <View style={styles.stepperGrid}>
-                    <StepperCounter
-                      label="سهم مالک (%)"
-                      value={ownerShare}
-                      min={1}
-                      max={99}
-                      onChange={(next) => {
-                        setOwnerShare(next);
-                        setBuilderShare(100 - next);
-                      }}
-                    />
-                    <StepperCounter
-                      label="سهم سازنده (%)"
-                      value={builderShare}
-                      min={1}
-                      max={99}
-                      onChange={(next) => {
-                        setBuilderShare(next);
-                        setOwnerShare(100 - next);
-                      }}
-                    />
-                    <StepperCounter
-                      label="مدت پروژه (ماه)"
-                      value={projectDuration}
-                      min={1}
-                      max={120}
-                      onChange={setProjectDuration}
-                    />
-                  </View>
-                  <SmartPriceAssistant
-                    label="مبلغ بلاعوض پیشنهادی"
-                    value={belaAvaz}
-                    onChange={setBelaAvaz}
-                    placeholder="500,000,000"
-                    allowAgreement={false}
-                    onInputFocus={() => focusAndScroll("price", "مبلغ بلاعوض مشارکت")}
-                  />
-                </View>
-              ) : null}
             </View>
 
             {/* ALL 9 AMENITIES */}
@@ -1067,6 +1181,8 @@ export default function SubmitPropertyScreen() {
                 </Pressable>
               ))}
             </View>
+              </>
+            )}
           </View>
         ) : null}
 
@@ -1242,7 +1358,7 @@ export default function SubmitPropertyScreen() {
                     {dealType === "rent"
                       ? `رهن: ${deposit || "توافقی"} / اجاره: ${rent || "توافقی"}`
                       : dealType === "partnership"
-                        ? `مشارکت (${toPersianDigits(ownerShare)}٪ مالک / ${toPersianDigits(builderShare)}٪ سازنده)`
+                        ? `مشارکت (${toPersianDigits(jvState.ownerSharePercent || 60)}٪ مالک / ${toPersianDigits(jvState.builderSharePercent || 40)}٪ سازنده)`
                         : totalPrice === "توافقی"
                           ? "قیمت توافقی"
                           : totalPrice
@@ -1342,7 +1458,11 @@ export default function SubmitPropertyScreen() {
                 <ActivityIndicator size="small" color="#020617" />
               ) : (
                 <>
-                  <CheckCircle2 size={17} color="#020617" />
+                  {isRestrictedGuest ? (
+                    <AlertTriangle size={17} color="#020617" />
+                  ) : (
+                    <CheckCircle2 size={17} color="#020617" />
+                  )}
                   <Text style={styles.nextBtnText}>
                     {isDemandMode ? "ثبت نهایی آگهی درخواست" : "ثبت نهایی و انتشار در یه خونه"}
                   </Text>
@@ -1889,4 +2009,24 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: COLORS.bg,
   },
+  guestRestrictionCard: {
+    backgroundColor: "rgba(127, 29, 29, 0.45)",
+    borderWidth: 1,
+    borderColor: "rgba(244, 63, 94, 0.45)",
+    borderRadius: RADIUS.lg,
+    padding: 14,
+    gap: 8,
+    marginBottom: 4,
+  },
+  guestRestrictionHead: { flexDirection: "row", alignItems: "center", gap: 8 },
+  guestRestrictionTitle: { fontFamily: FONTS.black, fontSize: 13.5, color: "#fecdd3" },
+  guestRestrictionText: { fontFamily: FONTS.regular, fontSize: 12, color: "#ffe4e6", lineHeight: 19 },
+  guestRestrictionBtn: {
+    alignSelf: "flex-start",
+    backgroundColor: COLORS.amber,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: RADIUS.sm,
+  },
+  guestRestrictionBtnText: { fontFamily: FONTS.black, fontSize: 11.5, color: "#020617" },
 });

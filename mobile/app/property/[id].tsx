@@ -25,6 +25,7 @@ import {
   Building2,
   Calculator,
   Calendar,
+  Check,
   CheckCircle2,
   Clock,
   Compass,
@@ -48,11 +49,13 @@ import {
 } from "lucide-react-native";
 import {
   AMENITY_ITEMS,
+  formatBelaAvazLabel,
   formatHourLabelFa,
   formatPriceCommas,
   formatPropertyPriceLabel,
   formatRelativeTimeFa,
   getDealTypeLabelFa,
+  getEffectivePricePerMeter,
   normalizeDigits,
   numberToPersianWords,
   toPersianDigits,
@@ -66,6 +69,7 @@ import { Panorama360Modal } from "../../src/components/submit/Panorama360Modal";
 import { PropertyGalleryLightboxModal } from "../../src/components/property/PropertyGalleryLightboxModal";
 import { PropertyLocationCard } from "../../src/components/property/PropertyLocationCard";
 import { PropertyVideoModal } from "../../src/components/property/PropertyVideoModal";
+import { PartnershipDossierCard } from "../../src/components/property/PartnershipDossierCard";
 import { COLORS, FONTS, RADIUS, SPACING } from "../../src/theme/tokens";
 
 const { width: SCREEN_W } = Dimensions.get("window");
@@ -164,6 +168,17 @@ export default function PropertyDetailScreen() {
       router.push("/auth");
       return;
     }
+    if (user.isRestrictedAsGuest) {
+      Alert.alert(
+        "دسترسی محدود به مهمان",
+        "تا زمان تأیید عضویت شما توسط دپارتمان املاک، امکان شروع چت ندارید. می‌توانید از پروفایل به‌عنوان مشاور مستقل ادامه دهید.",
+        [
+          { text: "متوجه شدم", style: "cancel" },
+          { text: "مدیریت حساب", onPress: () => router.push("/(tabs)/profile") },
+        ]
+      );
+      return;
+    }
     try {
       setChatStarting(true);
       const res = await apiClient.startConversation(property.id);
@@ -182,6 +197,17 @@ export default function PropertyDetailScreen() {
         { text: "انصراف", style: "cancel" },
         { text: "ورود / ثبت‌نام", onPress: () => router.push("/auth") },
       ]);
+      return;
+    }
+    if (user.isRestrictedAsGuest) {
+      Alert.alert(
+        "دسترسی محدود به مهمان",
+        "تا زمان تأیید عضویت شما توسط دپارتمان املاک، امکان مشاهده شماره تماس وجود ندارد. می‌توانید از پروفایل به‌عنوان مشاور مستقل ادامه دهید.",
+        [
+          { text: "متوجه شدم", style: "cancel" },
+          { text: "مدیریت حساب", onPress: () => router.push("/(tabs)/profile") },
+        ]
+      );
       return;
     }
     const availablePhone =
@@ -232,18 +258,18 @@ export default function PropertyDetailScreen() {
   const fav = isFavorite(property.id);
 
   const isDemand = property.postKind === "buyer_request";
+  const isPartnership = property.type === "partnership" || Boolean(property.isPartnership);
+  const canViewDocs = Boolean(user && !user.isRestrictedAsGuest);
   const hasTourAction = Boolean(property.hasVirtualTour);
   const contactPref = (property.contactPreference || "both") as "both" | "phone_only" | "chat_only";
 
   // Valuation math
   const numericTotalPrice = parseNumericTomans(property.totalPrice);
-  const explicitPerMeter = parseNumericTomans(property.pricePerMeter);
-  const perMeterAmount =
-    explicitPerMeter > 0
-      ? explicitPerMeter
-      : numericTotalPrice > 0 && property.meters > 0
-        ? Math.round(numericTotalPrice / property.meters)
-        : 0;
+  const perMeterAmount = getEffectivePricePerMeter(
+    property.totalPrice,
+    property.meters,
+    property.pricePerMeter
+  );
 
   const baseDeposit = parseNumericTomans(property.deposit);
   const baseRent = parseNumericTomans(property.rent);
@@ -667,15 +693,27 @@ export default function PropertyDetailScreen() {
               </View>
 
               <View style={styles.specialRows}>
-                {property.partnershipTerms.belaAvazTomans ? (
+                <Text style={styles.specialRowText}>
+                  • مبلغ بلاعوض: {formatBelaAvazLabel(property.partnershipTerms.belaAvazTomans, property.partnershipTerms.belaAvazBasis)}
+                </Text>
+                {property.partnershipTerms.housingDepositTomans ? (
                   <Text style={styles.specialRowText}>
-                    • مبلغ بلاعوض: {numberToPersianWords(property.partnershipTerms.belaAvazTomans)} (
-                    {formatPriceCommas(property.partnershipTerms.belaAvazTomans)} تومان)
+                    • ودیعه اسکان موقت: {formatPriceCommas(property.partnershipTerms.housingDepositTomans)} تومان
+                  </Text>
+                ) : null}
+                {property.partnershipTerms.housingRentTomans ? (
+                  <Text style={styles.specialRowText}>
+                    • اجاره ماهانه اسکان موقت: {formatPriceCommas(property.partnershipTerms.housingRentTomans)} تومان
                   </Text>
                 ) : null}
                 {property.partnershipTerms.projectDurationMonths ? (
                   <Text style={styles.specialRowText}>
                     • مدت زمان ساخت: {toPersianDigits(property.partnershipTerms.projectDurationMonths)} ماه
+                  </Text>
+                ) : null}
+                {property.partnershipTerms.permitDurationMonths ? (
+                  <Text style={styles.specialRowText}>
+                    • مهلت اخذ جواز: {toPersianDigits(property.partnershipTerms.permitDurationMonths)} ماه
                   </Text>
                 ) : null}
                 {property.partnershipTerms.permitStatus ? (
@@ -741,6 +779,17 @@ export default function PropertyDetailScreen() {
             </View>
           ) : null}
 
+          {/* 5-7. PARTNERSHIP DOSSIER vs APARTMENT SPECS & AMENITIES */}
+          {isPartnership ? (
+            <PartnershipDossierCard
+              property={property}
+              canViewDocuments={canViewDocs}
+              isRestrictedGuest={Boolean(user?.isRestrictedAsGuest)}
+              onPressAuth={() => router.push("/auth")}
+              onPressProfile={() => router.push("/(tabs)/profile")}
+            />
+          ) : (
+            <>
           {/* 5. ARCHITECTURAL SPECS BENTO GRID (6 CORE TILES) */}
           <View style={styles.sectionBlock}>
             <Text style={styles.sectionTitle}>مشخصات اصلی و شناسنامه بنا</Text>
@@ -844,6 +893,8 @@ export default function PropertyDetailScreen() {
               ))}
             </View>
           </View>
+            </>
+          )}
 
           {/* 8. FULL DESCRIPTION & TAGS */}
           <View style={styles.dossierCard}>
@@ -886,7 +937,11 @@ export default function PropertyDetailScreen() {
               <View style={styles.publisherMeta}>
                 <View style={styles.publisherNameRow}>
                   <Text style={styles.publisherName}>{publisherName}</Text>
-                  {property.agency?.isVerified || property.isVerified ? (
+                  {property.agency?.isVerified ? (
+                    <View style={styles.blueTickBadge}>
+                      <Check size={10} color="#ffffff" strokeWidth={3.5} />
+                    </View>
+                  ) : property.isVerified ? (
                     <ShieldCheck size={14} color={COLORS.emeraldLight} />
                   ) : null}
                 </View>
@@ -954,7 +1009,7 @@ export default function PropertyDetailScreen() {
             ]}
           >
             <Phone size={17} color="#020617" />
-            <Text style={styles.callCtaText}>تماس تلفنی</Text>
+            <Text style={styles.callCtaText}>تماس با آگهی‌دهنده</Text>
           </Pressable>
         ) : null}
 
@@ -1497,4 +1552,12 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   chatCtaText: { fontFamily: FONTS.black, fontSize: 14, color: "#020617" },
+  blueTickBadge: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: "#38bdf8",
+    alignItems: "center",
+    justifyContent: "center",
+  },
 });

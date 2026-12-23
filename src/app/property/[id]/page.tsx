@@ -7,6 +7,7 @@ import { useParams, useRouter } from "next/navigation";
 import LocationMapPicker from "@/components/LocationMapPicker";
 import NavigationAppLinks from "@/components/NavigationAppLinks";
 import PropertyShareModal from "@/components/PropertyShareModal";
+import PartnershipDetailsSection from "@/components/PartnershipDetailsSection";
 import { formatRelativePostedTime } from "@/lib/relativeTime";
 import {
   formatPersianNumber,
@@ -636,7 +637,15 @@ export default function PropertyDetailPage() {
               </div>
             )}
 
-            {/* Quick Specs Cards */}
+            {/* Quick Specs Cards (Partnership JV shows dedicated technical dossier instead of apartment fields) */}
+            {property.type === "partnership" || property.isPartnership ? (
+              <PartnershipDetailsSection
+                property={property}
+                canViewDocuments={Boolean(baseUser && currentRole !== "guest" && !baseUser.isRestrictedAsGuest)}
+                isRestrictedGuest={Boolean(baseUser?.isRestrictedAsGuest)}
+              />
+            ) : (
+            <>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 text-center">
                 <Maximize2 className="w-6 h-6 text-amber-400 mx-auto mb-1.5" />
@@ -817,6 +826,8 @@ export default function PropertyDetailPage() {
                 )}
               </div>
             </div>
+            </>
+            )}
 
             {/* Location Map & Navigation Apps (Neshan, Balad, Google Maps, Waze) */}
             <div className="bg-slate-900/80 border border-slate-800 rounded-3xl p-6 space-y-5">
@@ -1022,6 +1033,18 @@ export default function PropertyDetailPage() {
                     </div>
                     {property.partnershipTerms && (
                       <div className="p-3 rounded-2xl bg-emerald-950/40 border border-emerald-500/40 space-y-2 text-xs">
+                        {property.partnershipTerms.housingDepositTomans && (
+                          <div className="flex justify-between text-slate-300">
+                            <span>قرض‌الحسنه اسکان:</span>
+                            <span className="text-white font-bold">{formatPersianNumber(property.partnershipTerms.housingDepositTomans)} تومان</span>
+                          </div>
+                        )}
+                        {property.partnershipTerms.housingRentTomans && (
+                          <div className="flex justify-between text-slate-300">
+                            <span>اجاره ماهانه اسکان:</span>
+                            <span className="text-white font-bold">{formatPersianNumber(property.partnershipTerms.housingRentTomans)} تومان</span>
+                          </div>
+                        )}
                         {property.partnershipTerms.projectDurationMonths && (
                           <div className="flex justify-between text-slate-300">
                             <span>مدت زمان اجرا:</span>
@@ -1207,6 +1230,25 @@ export default function PropertyDetailPage() {
                             className="flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-gradient-to-l from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-xs sm:text-sm shadow-lg shadow-amber-500/20 transition-all"
                           >
                             <span>ورود یا ثبت‌نام برای تماس و چت</span>
+                          </Link>
+                        </div>
+                      ) : baseUser?.isRestrictedAsGuest ? (
+                        /* Pending / Rejected Agency Agent Guest Gate */
+                        <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/35 space-y-3 text-center">
+                          <div className="flex items-center justify-center gap-1.5 text-rose-300 text-xs font-black">
+                            <Lock className="w-4 h-4 shrink-0" />
+                            <span>حساب شما در حالت مهمان است</span>
+                          </div>
+                          <p className="text-[11px] text-slate-300 leading-relaxed">
+                            {baseUser.agencyApprovalState === "rejected"
+                              ? "درخواست عضویت شما توسط دپارتمان املاک تأیید نشد. برای مشاهده شماره تماس و چت، در پروفایل خود به‌عنوان مشاور شخصی مستقل فعال شوید."
+                              : "تا زمانی که دپارتمان املاک انتخاب‌شده عضویت شما را تأیید نکند، امکان مشاهده شماره تماس و چت ندارید. می‌توانید منتظر تأیید بمانید یا به‌عنوان مشاور شخصی ادامه دهید."}
+                          </p>
+                          <Link
+                            href="/profile"
+                            className="flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-gradient-to-l from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-xs sm:text-sm shadow-lg shadow-amber-500/20 transition-all"
+                          >
+                            <span>مدیریت وضعیت در پروفایل</span>
                           </Link>
                         </div>
                       ) : (

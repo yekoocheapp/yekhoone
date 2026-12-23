@@ -3,6 +3,10 @@ import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { DEFAULT_CITY, DEFAULT_PROVINCE } from "@/data/iranLocations";
 import { getPermissionsForAdminRole, resolveAdminRole } from "@/lib/cms/permissions";
+import {
+  getAgentAgencyApprovalState,
+  isAgentRestrictedAsGuest
+} from "@/lib/agentStatus";
 
 export async function GET() {
   try {
@@ -48,6 +52,9 @@ export async function GET() {
         province,
         city,
         isVerified: user.isVerified,
+        hasPassword: Boolean((user as { hasPassword?: boolean }).hasPassword),
+        agencyApprovalState: getAgentAgencyApprovalState(user),
+        isRestrictedAsGuest: isAgentRestrictedAsGuest(user),
         createdAt: user.createdAt,
         buyerProfile: user.buyerProfile,
         sellerProfile: user.sellerProfile,

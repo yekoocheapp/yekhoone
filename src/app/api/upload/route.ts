@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rate-limit";
 import {
+  AGENT_GUEST_RESTRICTION_MESSAGE,
+  isAgentRestrictedAsGuest
+} from "@/lib/agentStatus";
+import {
   detectMagicFileType,
   generateSecureFilename,
   safeResolveInside
@@ -20,6 +24,10 @@ export async function POST(request: Request) {
         { error: "برای آپلود فایل، لطفاً ابتدا وارد حساب کاربری خود شوید." },
         { status: 401 }
       );
+    }
+
+    if (isAgentRestrictedAsGuest(user)) {
+      return NextResponse.json({ error: AGENT_GUEST_RESTRICTION_MESSAGE }, { status: 403 });
     }
 
     // Per-user sliding window rate limit: 30 uploads per 15 minutes

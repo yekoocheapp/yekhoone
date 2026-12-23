@@ -102,6 +102,8 @@ export function CityPickerModal({
             data={filteredProvinces}
             keyExtractor={(item) => item.name}
             style={styles.provList}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             renderItem={({ item }) => {
               const isSelected = item.name === selectedProv;
               return (
@@ -121,6 +123,8 @@ export function CityPickerModal({
             data={currentProvinceObj.majorCities}
             keyExtractor={(c) => c}
             style={styles.cityList}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             renderItem={({ item: cityName }) => {
               const isCurrent =
                 currentProvinceObj.name === activeProvince && cityName === activeCity;

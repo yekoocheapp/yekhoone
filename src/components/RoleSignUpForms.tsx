@@ -1,7 +1,20 @@
 "use client";
 
 import React, { useState } from "react";
+import dynamic from "next/dynamic";
 import { useUser } from "@/context/UserContext";
+
+const AgencyCoveragePicker = dynamic(
+  () => import("@/components/AgencyCoveragePicker"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="p-4 rounded-2xl border border-slate-800 bg-slate-950/70 text-xs text-slate-400">
+        در حال بارگذاری انتخابگر هوشمند مناطق و نقشه...
+      </div>
+    )
+  }
+);
 import { UserRole } from "@/data/users";
 import {
   User,
@@ -24,21 +37,6 @@ interface RoleSignUpFormsProps {
   className?: string;
 }
 
-const TEHRAN_DISTRICTS = [
-  "سعادت‌آباد",
-  "شهرک غرب",
-  "نیاوران",
-  "پونک",
-  "مرزداران",
-  "صادقیه",
-  "زعفرانیه",
-  "ولنجک",
-  "پاسداران",
-  "قیطریه",
-  "الهیه",
-  "فرمانیه"
-];
-
 const BUYER_BUDGETS = [
   "تا ۵ میلیارد تومان",
   "۵ تا ۱۰ میلیارد تومان",
@@ -52,7 +50,7 @@ export default function RoleSignUpForms({
   onSuccess,
   className = ""
 }: RoleSignUpFormsProps) {
-  const { signUpBuyer, signUpSeller, signUpAgent, signUpAgency } = useUser();
+  const { signUpBuyer, signUpSeller, signUpAgent, signUpAgency, activeProvince, activeCity } = useUser();
   const [selectedRole, setSelectedRole] = useState<"buyer" | "seller" | "agent" | "agency">(
     initialRole === "guest" || initialRole === "member" ? "buyer" : (initialRole as "buyer" | "seller" | "agent" | "agency")
   );
@@ -89,14 +87,6 @@ export default function RoleSignUpForms({
   const [agencyOfficePhone, setAgencyOfficePhone] = useState("");
   const [agencyMobilePhone, setAgencyMobilePhone] = useState("");
   const [agencyAddress, setAgencyAddress] = useState("");
-
-  const handleToggleDistrict = (dist: string) => {
-    if (buyerDistricts.includes(dist)) {
-      setBuyerDistricts(buyerDistricts.filter((d) => d !== dist));
-    } else {
-      setBuyerDistricts([...buyerDistricts, dist]);
-    }
-  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -440,30 +430,17 @@ export default function RoleSignUpForms({
               </div>
             </div>
 
-            {/* Desired Districts in Tehran */}
+            {/* Desired Districts (Smart Dual-Mode Picker: All 22 Districts + Map) */}
             <div>
               <label className="block text-xs font-bold text-slate-300 mb-1.5">
-                مناطق مدنظر در تهران (چند انتخاب همزمان)
+                مناطق و محله‌های مدنظر (انتخاب از لیست هوشمند یا نقشه)
               </label>
-              <div className="flex flex-wrap gap-2">
-                {TEHRAN_DISTRICTS.map((dist) => {
-                  const isSelected = buyerDistricts.includes(dist);
-                  return (
-                    <button
-                      key={dist}
-                      type="button"
-                      onClick={() => handleToggleDistrict(dist)}
-                      className={`py-1.5 px-3 rounded-xl text-xs border transition-all ${
-                        isSelected
-                          ? "bg-emerald-500/20 text-emerald-300 border-emerald-500 font-bold"
-                          : "bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200"
-                      }`}
-                    >
-                      {dist} {isSelected ? "✓" : "+"}
-                    </button>
-                  );
-                })}
-              </div>
+              <AgencyCoveragePicker
+                province={activeProvince}
+                city={activeCity}
+                value={buyerDistricts}
+                onChange={setBuyerDistricts}
+              />
             </div>
 
             <button
@@ -619,23 +596,7 @@ export default function RoleSignUpForms({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1.5">
-                  شناسه صنفی / کد پروانه مشاور
-                </label>
-                <div className="relative">
-                  <FileText className="w-4 h-4 text-slate-500 absolute right-3.5 top-3" />
-                  <input
-                    type="text"
-                    placeholder="مثال: ۹۸۳۴۲۱"
-                    value={agentLicense}
-                    onChange={(e) => setAgentLicense(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl pr-10 pl-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 font-mono"
-                  />
-                </div>
-              </div>
-
+            <div className="grid grid-cols-1 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-300 mb-1.5">آژانس املاک همکار</label>
                 <div className="relative">

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import crypto from "node:crypto";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { isCmsFeatureEnabled } from "@/lib/cms/siteConfigService";
@@ -18,6 +19,11 @@ import { dispatchPropertyAlerts } from "@/lib/messenger";
 import { applyLocationPrivacy } from "@/lib/propertyPrivacy";
 import { sanitizeSafeMediaOrWebUrl } from "@/lib/urlSafety";
 import { checkRateLimit } from "@/lib/rate-limit";
+import {
+  AGENT_GUEST_RESTRICTION_MESSAGE,
+  isAgentRestrictedAsGuest
+} from "@/lib/agentStatus";
+import { sanitizePartnershipTermsForDb } from "@/lib/partnershipSpecs";
 
 const ALLOWED_CREATOR_ROLES = ["buyer", "seller", "developer", "agent", "agency", "admin"];
 const ALLOWED_DEAL_TYPES = ["sale", "rent", "barter", "partnership"];
@@ -231,8 +237,10 @@ export async function GET(request: Request) {
       const canSeePhone =
         isOwnerOrAdmin ||
         (Boolean(currentUser) &&
+          !isAgentRestrictedAsGuest(currentUser) &&
           isPhoneAllowedByPreference(pref) &&
           isWithinAllowedHours(p.callHoursAllDay, p.callStartHour, p.callEndHour));
+      const canViewDocs = Boolean(currentUser) && !isAgentRestrictedAsGuest(currentUser);
 
       const safeLocation = applyLocationPrivacy(
         {
@@ -275,6 +283,12 @@ export async function GET(request: Request) {
         virtualTour,
         videoUrl: p.videoTourUrl,
         coordinates: safeLocation.coordinates,
+        partnershipTerms: restProp.partnershipTerms
+          ? {
+              ...restProp.partnershipTerms,
+              documentsJson: canViewDocs ? restProp.partnershipTerms.documentsJson : null
+            }
+          : null,
         viewsCount: p.viewsCount || 0,
         favoritesCount: _count?.favorites || 0,
         reportsCount: reportCountMap.get(String(p.id)) || 0
@@ -321,6 +335,13 @@ export async function POST(request: Request) {
     if (!ALLOWED_CREATOR_ROLES.includes(user.role)) {
       return NextResponse.json(
         { error: "حساب‌های کاربری متقاضی مسکن مجاز به ثبت مستقیم فایل نیستند. لطفاً نقش کاربری خود را به مالک یا مشاور تغییر دهید." },
+        { status: 403 }
+      );
+    }
+
+    if (isAgentRestrictedAsGuest(user)) {
+      return NextResponse.json(
+        { error: AGENT_GUEST_RESTRICTION_MESSAGE },
         { status: 403 }
       );
     }
@@ -384,6 +405,9 @@ export async function POST(request: Request) {
       chatEndHour = 22,
       barterTerms,
       partnershipTerms,
+      frontageMeters,
+      streetWidth,
+      densityPermit,
       postKind
     } = body;
 
@@ -445,7 +469,12 @@ export async function POST(request: Request) {
       }
     }
 
-    const slug = `${trimmedTitle.toLowerCase().replace(/[\s\W]+/g, "-")}-${Date.now().toString().slice(-4)}`;
+    const slugBase = trimmedTitle
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 60);
+    const slug = `${slugBase || "property"}-${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
     const isBarter = type === "barter" || Boolean(barterTerms);
     const isPartnership = type === "partnership" || Boolean(partnershipTerms);
 
@@ -591,6 +620,15 @@ export async function POST(request: Request) {
           chatEndHour: Math.min(23, Math.max(0, Math.floor(Number(chatEndHour ?? 22)))),
           isBarter,
           isPartnership,
+          frontageMeters:
+            frontageMeters !== undefined && frontageMeters !== null && frontageMeters !== "" && Number(frontageMeters) > 0
+              ? Number(frontageMeters)
+              : null,
+          streetWidth:
+            streetWidth !== undefined && streetWidth !== null && streetWidth !== "" && Number(streetWidth) > 0
+              ? Number(streetWidth)
+              : null,
+          densityPermit: densityPermit ? String(densityPermit).trim().slice(0, 200) : null,
           postKind: resolvedPostKind,
           userId: user.id,
           agencyId: user.agencyId || null,
@@ -625,15 +663,14 @@ export async function POST(request: Request) {
       }
 
       if (isPartnership && partnershipTerms) {
+        const sanitizedJv = sanitizePartnershipTermsForDb(
+          partnershipTerms as Record<string, unknown>,
+          parsedMeters
+        );
         await tx.partnershipTerms.create({
           data: {
             propertyId: createdProperty.id,
-            ownerSharePercent: Number(partnershipTerms.ownerSharePercent) || 60,
-            builderSharePercent: Number(partnershipTerms.builderSharePercent) || 40,
-            belaAvazTomans: partnershipTerms.belaAvazTomans ? String(partnershipTerms.belaAvazTomans) : null,
-            projectDurationMonths: Number(partnershipTerms.projectDurationMonths) || 24,
-            permitStatus: partnershipTerms.permitStatus ? String(partnershipTerms.permitStatus) : null,
-            builderReputationNotes: partnershipTerms.builderReputationNotes ? String(partnershipTerms.builderReputationNotes) : null
+            ...sanitizedJv
           }
         });
       }
@@ -673,8 +710,39 @@ export async function POST(request: Request) {
     });
   } catch (error: unknown) {
     console.error("POST Property Error:", error);
+    const errObj = error as { name?: string; code?: string; message?: string };
+    const message = typeof errObj?.message === "string" ? errObj.message : "";
+    const isDev = process.env.NODE_ENV === "development";
+
+    if (errObj?.code === "P2002") {
+      return NextResponse.json(
+        { error: "یک آگهی مشابه با همین مشخصات قبلاً ثبت شده است؛ لطفاً عنوان را تغییر دهید یا دوباره تلاش کنید." },
+        { status: 409 }
+      );
+    }
+    if (errObj?.name === "PrismaClientValidationError" && /Unknown argument/i.test(message)) {
+      return NextResponse.json(
+        {
+          error: "سرور هنوز با نسخه جدید پایگاه‌داده هماهنگ نشده است. لطفاً سرور (npm run dev) را یک‌بار متوقف و دوباره اجرا کنید.",
+          ...(isDev ? { detail: message.split("\n").find((l) => l.includes("Unknown argument"))?.trim() || message.slice(0, 240) } : {})
+        },
+        { status: 500 }
+      );
+    }
+    if (errObj?.code === "P2022" || /no such column/i.test(message)) {
+      return NextResponse.json(
+        {
+          error: "ستون‌های جدید پایگاه‌داده هنوز همگام‌سازی نشده‌اند (prisma db push).",
+          ...(isDev ? { detail: message.slice(0, 240) } : {})
+        },
+        { status: 500 }
+      );
+    }
     return NextResponse.json(
-      { error: "خطایی هنگام ثبت فایل ملکی رخ داد." },
+      {
+        error: "خطایی هنگام ثبت فایل ملکی رخ داد.",
+        ...(isDev && message ? { detail: `${errObj?.code || errObj?.name || "Error"}: ${message.split("\n").filter(Boolean).slice(-2).join(" ").slice(0, 240)}` } : {})
+      },
       { status: 500 }
     );
   }
