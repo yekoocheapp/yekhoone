@@ -42,7 +42,7 @@ const INLINE_SAFE_MIMES = new Set([
 ]);
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ filename: string }> }
 ) {
   try {
@@ -106,16 +106,93 @@ export async function GET(
     const mime = meta?.mime || EXT_TO_MIME[ext] || "application/octet-stream";
     const disposition = INLINE_SAFE_MIMES.has(mime) ? "inline" : "attachment";
     const safeDownloadName = (meta?.originalName || filename).replace(/["\r\n\\]/g, "_");
+    const totalLength = fileBuffer.byteLength;
+
+    const baseHeaders: Record<string, string> = {
+      "Content-Type": mime,
+      "Content-Disposition": `${disposition}; filename="${encodeURIComponent(safeDownloadName)}"`,
+      "Accept-Ranges": "bytes",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+      "Cache-Control": "private, max-age=3600"
+    };
+
+    const rangeHeader = request.headers.get("range");
+    if (rangeHeader) {
+      const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+      if (!match) {
+        return new NextResponse(null, {
+          status: 416,
+          headers: {
+            "Content-Range": `bytes */${totalLength}`,
+            "Accept-Ranges": "bytes"
+          }
+        });
+      }
+
+      const [, startRaw, endRaw] = match;
+      let start: number;
+      let end: number;
+
+      if (startRaw === "" && endRaw === "") {
+        return new NextResponse(null, {
+          status: 416,
+          headers: {
+            "Content-Range": `bytes */${totalLength}`,
+            "Accept-Ranges": "bytes"
+          }
+        });
+      } else if (startRaw === "") {
+        // Suffix byte range: bytes=-500
+        const suffixLen = Number.parseInt(endRaw, 10);
+        if (!Number.isFinite(suffixLen) || suffixLen <= 0) {
+          return new NextResponse(null, {
+            status: 416,
+            headers: {
+              "Content-Range": `bytes */${totalLength}`,
+              "Accept-Ranges": "bytes"
+            }
+          });
+        }
+        start = Math.max(0, totalLength - suffixLen);
+        end = totalLength - 1;
+      } else {
+        start = Number.parseInt(startRaw, 10);
+        end = endRaw === "" ? totalLength - 1 : Math.min(totalLength - 1, Number.parseInt(endRaw, 10));
+      }
+
+      if (
+        !Number.isFinite(start) ||
+        !Number.isFinite(end) ||
+        start < 0 ||
+        start > end ||
+        start >= totalLength
+      ) {
+        return new NextResponse(null, {
+          status: 416,
+          headers: {
+            "Content-Range": `bytes */${totalLength}`,
+            "Accept-Ranges": "bytes"
+          }
+        });
+      }
+
+      const chunk = fileBuffer.subarray(start, end + 1);
+      return new NextResponse(new Uint8Array(chunk), {
+        status: 206,
+        headers: {
+          ...baseHeaders,
+          "Content-Range": `bytes ${start}-${end}/${totalLength}`,
+          "Content-Length": String(chunk.byteLength)
+        }
+      });
+    }
 
     return new NextResponse(new Uint8Array(fileBuffer), {
       status: 200,
       headers: {
-        "Content-Type": mime,
-        "Content-Length": String(fileBuffer.byteLength),
-        "Content-Disposition": `${disposition}; filename="${encodeURIComponent(safeDownloadName)}"`,
-        "X-Content-Type-Options": "nosniff",
-        "Content-Security-Policy": "default-src 'none'; sandbox",
-        "Cache-Control": "private, max-age=3600"
+        ...baseHeaders,
+        "Content-Length": String(totalLength)
       }
     });
   } catch (error) {

@@ -41,7 +41,7 @@ export function DeleteMessageConfirmModal({
   return (
     <div
       dir="rtl"
-      className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150"
+      className="fixed inset-0 z-[110] pointer-events-auto flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150"
     >
       <div className="fixed inset-0" onClick={onCancel} />
 

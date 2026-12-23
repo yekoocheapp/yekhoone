@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Alert,
   Pressable,
@@ -13,7 +13,6 @@ import {
 import { useRouter } from "expo-router";
 import { FlashList } from "@shopify/flash-list";
 import { useQuery } from "@tanstack/react-query";
-import { BottomSheetModal } from "@gorhom/bottom-sheet";
 import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
 import {
@@ -30,23 +29,31 @@ import {
   Search,
   SlidersHorizontal,
   Sparkles,
-  Trash2,
   Users,
   X,
 } from "lucide-react-native";
 import {
+  EMPTY_UNIVERSAL_FILTER,
+  MAP_PIN_LEGEND,
+  buildActiveFilterChips,
+  compactUniversalFilter,
+  countActiveUniversalFilters,
   formatPropertyPriceLabel,
+  getEffectiveDealTypes,
+  matchesUniversalPropertyFilter,
+  sortUniversalProperties,
   toPersianDigits,
   type DealType,
-  type PropertyCategory,
   type PropertyItem,
+  type SavedSearchItem,
+  type UniversalPropertyFilter,
 } from "@yekhoone/shared";
 import { useApp } from "../../src/context/AppContext";
 import { apiClient } from "../../src/services/api";
 import { PropertyCard } from "../../src/components/PropertyCard";
 import { CityPickerModal } from "../../src/components/CityPickerModal";
 import { LocationPickerSheet } from "../../src/components/submit/LocationPickerSheet";
-import { AppBottomSheet } from "../../src/components/ui/AppBottomSheet";
+import { FilterStudioModal } from "../../src/components/FilterStudioModal";
 import { SkeletonFeed } from "../../src/components/ui/SkeletonCard";
 import { COLORS, FONTS, RADIUS, SPACING } from "../../src/theme/tokens";
 
@@ -57,25 +64,35 @@ const DEAL_TABS: Array<{
   icon: React.ComponentType<{ size?: number; color?: string }>;
 }> = [
   { id: "all", label: "همه فایل‌ها", color: COLORS.amber, icon: Sparkles },
-  { id: "sale", label: "خرید و فروش", color: COLORS.amber, icon: Home },
-  { id: "rent", label: "رهن و اجاره", color: COLORS.sky, icon: KeyRound },
-  { id: "barter", label: "تهاتر و معاوضه", color: COLORS.skyLight, icon: Repeat },
-  { id: "partnership", label: "مشارکت در ساخت", color: COLORS.emerald, icon: Handshake },
-  { id: "demand", label: "درخواست متقاضی", color: COLORS.violet, icon: Users },
+  {
+    id: "sale",
+    label: "خرید و فروش",
+    color: MAP_PIN_LEGEND.find((m) => m.key === "sale")?.color || "#22c55e",
+    icon: Home,
+  },
+  {
+    id: "rent",
+    label: "رهن و اجاره",
+    color: MAP_PIN_LEGEND.find((m) => m.key === "rent")?.color || "#facc15",
+    icon: KeyRound,
+  },
+  {
+    id: "barter",
+    label: "تهاتر و معاوضه",
+    color: MAP_PIN_LEGEND.find((m) => m.key === "barter")?.color || "#ec4899",
+    icon: Repeat,
+  },
+  {
+    id: "partnership",
+    label: "مشارکت در ساخت",
+    color: MAP_PIN_LEGEND.find((m) => m.key === "partnership")?.color || "#a855f7",
+    icon: Handshake,
+  },
+  { id: "demand", label: "درخواست متقاضی", color: COLORS.sky, icon: Users },
 ];
-
-const CATEGORIES: PropertyCategory[] = ["همه", "آپارتمان", "ویلایی", "زمین", "باغ", "کلنگی"];
-const METER_PRESETS = [
-  { id: "all", label: "همه متراژها", min: 0, max: 999999 },
-  { id: "small", label: "تا ۸۵ متر", min: 0, max: 85 },
-  { id: "mid", label: "۸۵ تا ۱۵۰ متر", min: 85, max: 150 },
-  { id: "large", label: "۱۵۰ متر به بالا", min: 150, max: 999999 },
-];
-const BED_OPTIONS = [0, 1, 2, 3, 4];
 
 export default function HomeScreen() {
   const router = useRouter();
-  const filterSheetRef = useRef<BottomSheetModal>(null);
 
   const {
     user,
@@ -90,13 +107,9 @@ export default function HomeScreen() {
   const [cityModalOpen, setCityModalOpen] = useState(false);
   const [districtModalOpen, setDistrictModalOpen] = useState(false);
   const [selectedDistrict, setSelectedDistrict] = useState("");
-  const [dealType, setDealType] = useState<DealType>("all");
-  const [category, setCategory] = useState<PropertyCategory>("همه");
   const [searchQuery, setSearchQuery] = useState("");
-  const [onlyTour, setOnlyTour] = useState(false);
-  const [onlyVerified, setOnlyVerified] = useState(false);
-  const [meterPreset, setMeterPreset] = useState("all");
-  const [minBeds, setMinBeds] = useState(0);
+  const [filters, setFilters] = useState<UniversalPropertyFilter>(EMPTY_UNIVERSAL_FILTER);
+  const [filterStudioOpen, setFilterStudioOpen] = useState(false);
   const [gpsBusy, setGpsBusy] = useState(false);
 
   const { data, isLoading, isRefetching, refetch } = useQuery({
@@ -111,44 +124,40 @@ export default function HomeScreen() {
   });
   const savedSearches = savedSearchesData?.savedSearches || [];
 
-  const activeFilterCount = useMemo(() => {
-    let count = 0;
-    if (selectedDistrict) count++;
-    if (category !== "همه") count++;
-    if (onlyTour) count++;
-    if (onlyVerified) count++;
-    if (meterPreset !== "all") count++;
-    if (minBeds > 0) count++;
-    return count;
-  }, [selectedDistrict, category, onlyTour, onlyVerified, meterPreset, minBeds]);
+  const effectiveDeals = useMemo(() => getEffectiveDealTypes(filters), [filters]);
+  const activeDealTab: DealType =
+    effectiveDeals.length === 1 ? effectiveDeals[0] : "all";
+
+  const activeFilterCount = useMemo(
+    () =>
+      countActiveUniversalFilters(filters, {
+        ignoreDealType: false,
+        ignoreLocation: true,
+        ignoreSearch: true,
+      }) + (selectedDistrict ? 1 : 0),
+    [filters, selectedDistrict]
+  );
+
+  const activeFilterChips = useMemo(() => buildActiveFilterChips(filters), [filters]);
+
+  const effectiveFilters = useMemo<UniversalPropertyFilter>(
+    () => ({
+      ...filters,
+      search: searchQuery.trim() || filters.search || undefined,
+    }),
+    [filters, searchQuery]
+  );
 
   const filtered = useMemo<PropertyItem[]>(() => {
     const raw = data?.properties || [];
-    const q = searchQuery.trim().toLowerCase();
-    const preset = METER_PRESETS.find((p) => p.id === meterPreset) || METER_PRESETS[0];
-
-    return raw.filter((item) => {
-      if (dealType === "demand" && item.postKind !== "buyer_request") return false;
-      if (dealType === "barter" && !item.isBarter && item.type !== "barter") return false;
-      if (dealType === "partnership" && !item.isPartnership && item.type !== "partnership") {
-        return false;
-      }
-      if ((dealType === "sale" || dealType === "rent") && item.type !== dealType) return false;
-      if (category !== "همه" && item.propertyType !== category) return false;
+    const matched = raw.filter((item) => {
       if (selectedDistrict && !`${item.district} ${item.address || ""}`.includes(selectedDistrict)) {
         return false;
       }
-      if (onlyTour && !item.hasVirtualTour) return false;
-      if (onlyVerified && !item.isVerified) return false;
-      if (item.meters < preset.min || item.meters > preset.max) return false;
-      if (minBeds > 0 && item.bedrooms < minBeds) return false;
-      if (q) {
-        const hay = `${item.title} ${item.district} ${item.address || ""} ${item.description || ""}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
+      return matchesUniversalPropertyFilter(item, effectiveFilters);
     });
-  }, [data?.properties, dealType, category, selectedDistrict, onlyTour, onlyVerified, meterPreset, minBeds, searchQuery]);
+    return sortUniversalProperties(matched, filters.sortBy || "algorithmic");
+  }, [data?.properties, selectedDistrict, effectiveFilters, filters.sortBy]);
 
   const featuredSpotlight = useMemo(() => {
     const raw = data?.properties || [];
@@ -179,16 +188,14 @@ export default function HomeScreen() {
       await apiClient.request("/api/saved-searches", {
         method: "POST",
         body: JSON.stringify({
-          title: `${selectedDistrict || activeCity} — ${DEAL_TABS.find((t) => t.id === dealType)?.label || "همه"}`,
+          title: `${selectedDistrict || activeCity} — ${DEAL_TABS.find((t) => t.id === activeDealTab)?.label || "همه"}`,
           filters: {
+            ...compactUniversalFilter(filters),
             province: activeProvince,
             city: activeCity,
             district: selectedDistrict || undefined,
-            dealType,
-            propertyType: category === "همه" ? undefined : category,
-            search: searchQuery.trim() || undefined,
-            onlyVirtualTour: onlyTour || undefined,
-            minBedrooms: minBeds > 0 ? minBeds : undefined,
+            dealType: activeDealTab,
+            search: searchQuery.trim() || filters.search || undefined,
           },
         }),
       });
@@ -200,14 +207,38 @@ export default function HomeScreen() {
     }
   };
 
+  const handleApplySavedSearch = (s: SavedSearchItem) => {
+    const f = (s.filters || {}) as Record<string, unknown>;
+    if (typeof f.province === "string" && typeof f.city === "string") {
+      void setLocation(f.province, f.city);
+    }
+    setSelectedDistrict(
+      (typeof f.district === "string" && f.district !== "همه" ? f.district : "") ||
+        (Array.isArray(f.districts) && typeof f.districts[0] === "string" ? f.districts[0] : "")
+    );
+    setSearchQuery(typeof f.search === "string" ? f.search : "");
+    const nextFilters = { ...f } as UniversalPropertyFilter & Record<string, unknown>;
+    delete nextFilters.province;
+    delete nextFilters.city;
+    delete nextFilters.district;
+    delete nextFilters.districts;
+    delete nextFilters.municipalDistrict;
+    delete nextFilters.search;
+    setFilters(nextFilters as UniversalPropertyFilter);
+  };
+
+  const handleDeleteSavedSearch = async (id: string) => {
+    try {
+      await apiClient.deleteSavedSearch(id);
+      void refetchSavedSearches();
+    } catch {
+      Alert.alert("خطا", "حذف فیلتر ذخیره‌شده ناموفق بود.");
+    }
+  };
+
   const resetFilters = () => {
-    setDealType("all");
     setSelectedDistrict("");
-    setCategory("همه");
-    setOnlyTour(false);
-    setOnlyVerified(false);
-    setMeterPreset("all");
-    setMinBeds(0);
+    setFilters(EMPTY_UNIVERSAL_FILTER);
     setSearchQuery("");
   };
 
@@ -269,9 +300,10 @@ export default function HomeScreen() {
         <Pressable
           onPress={() => {
             Haptics.selectionAsync().catch(() => undefined);
-            filterSheetRef.current?.present();
+            setFilterStudioOpen(true);
           }}
           style={[styles.filterBtn, activeFilterCount > 0 && styles.filterBtnActive]}
+          accessibilityLabel="استودیو فیلترهای پیشرفته"
         >
           <SlidersHorizontal
             size={16}
@@ -296,14 +328,29 @@ export default function HomeScreen() {
         contentContainerStyle={styles.dealRail}
       >
         {DEAL_TABS.map((tab) => {
-          const active = dealType === tab.id;
+          const active =
+            tab.id === "all"
+              ? effectiveDeals.length === 0
+              : effectiveDeals.includes(tab.id);
           const IconComp = tab.icon;
           return (
             <Pressable
               key={tab.id}
               onPress={() => {
                 Haptics.selectionAsync().catch(() => undefined);
-                setDealType(tab.id);
+                if (tab.id === "all") {
+                  setFilters((prev) => ({ ...prev, dealType: "all", dealTypes: undefined }));
+                } else {
+                  const targetDeal = tab.id;
+                  setFilters((prev) => ({
+                    ...prev,
+                    dealType: "all",
+                    dealTypes:
+                      effectiveDeals.length === 1 && effectiveDeals[0] === targetDeal
+                        ? undefined
+                        : [targetDeal],
+                  }));
+                }
               }}
               style={[
                 styles.dealChip,
@@ -318,6 +365,38 @@ export default function HomeScreen() {
           );
         })}
       </ScrollView>
+
+      {/* Active Filter Chips Strip */}
+      {activeFilterChips.length > 0 ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.activeChipsRail}
+        >
+          {activeFilterChips.map((chip) => (
+            <Pressable
+              key={chip.id}
+              onPress={() => {
+                Haptics.selectionAsync().catch(() => undefined);
+                setFilters((prev) => chip.clear(prev));
+              }}
+              style={styles.activeChip}
+            >
+              <Text style={styles.activeChipText}>{chip.label}</Text>
+              <X size={12} color={COLORS.textMuted} />
+            </Pressable>
+          ))}
+          <Pressable
+            onPress={() => {
+              Haptics.selectionAsync().catch(() => undefined);
+              resetFilters();
+            }}
+            style={styles.clearAllChip}
+          >
+            <Text style={styles.clearAllChipText}>حذف همه</Text>
+          </Pressable>
+        </ScrollView>
+      ) : null}
 
       {/* Curated Horizontal Spotlight Carousel */}
       {featuredSpotlight.length > 0 && searchQuery.trim() === "" && activeFilterCount === 0 ? (
@@ -440,160 +519,22 @@ export default function HomeScreen() {
         />
       )}
 
-      {/* Native Gesture Bottom Sheet for Advanced Filters */}
-      <AppBottomSheet
-        ref={filterSheetRef}
-        title="فیلترهای پیشرفته ملک"
-        subtitle={`تنظیم دقیق جست‌وجو برای ${activeCity}`}
-        snapPoints={["62%", "85%"]}
-      >
-        <View style={styles.sheetGroup}>
-          <Text style={styles.sheetLabel}>نوع ملک</Text>
-          <View style={styles.wrapRow}>
-            {CATEGORIES.map((cat) => {
-              const active = category === cat;
-              return (
-                <Pressable
-                  key={cat}
-                  onPress={() => setCategory(cat)}
-                  style={[styles.sheetChip, active && styles.sheetChipActive]}
-                >
-                  <Text style={[styles.sheetChipText, active && styles.sheetChipTextActive]}>
-                    {cat}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-
-        <View style={styles.sheetGroup}>
-          <Text style={styles.sheetLabel}>بازه متراژ</Text>
-          <View style={styles.wrapRow}>
-            {METER_PRESETS.map((p) => {
-              const active = meterPreset === p.id;
-              return (
-                <Pressable
-                  key={p.id}
-                  onPress={() => setMeterPreset(p.id)}
-                  style={[styles.sheetChip, active && styles.sheetChipActive]}
-                >
-                  <Text style={[styles.sheetChipText, active && styles.sheetChipTextActive]}>
-                    {p.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-
-        <View style={styles.sheetGroup}>
-          <Text style={styles.sheetLabel}>حداقل تعداد خواب</Text>
-          <View style={styles.wrapRow}>
-            {BED_OPTIONS.map((b) => {
-              const active = minBeds === b;
-              return (
-                <Pressable
-                  key={b}
-                  onPress={() => setMinBeds(b)}
-                  style={[styles.sheetChip, active && styles.sheetChipActive]}
-                >
-                  <Text style={[styles.sheetChipText, active && styles.sheetChipTextActive]}>
-                    {b === 0 ? "فرقی ندارد" : `${toPersianDigits(b)}+ خواب`}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-
-        <View style={styles.sheetGroup}>
-          <Text style={styles.sheetLabel}>امکانات ویژه</Text>
-          <View style={styles.wrapRow}>
-            <Pressable
-              onPress={() => setOnlyTour((v) => !v)}
-              style={[styles.sheetChip, onlyTour && styles.sheetChipActive]}
-            >
-              <Text style={[styles.sheetChipText, onlyTour && styles.sheetChipTextActive]}>
-                فقط دارای تور ۳۶۰°
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setOnlyVerified((v) => !v)}
-              style={[styles.sheetChip, onlyVerified && styles.sheetChipActive]}
-            >
-              <Text style={[styles.sheetChipText, onlyVerified && styles.sheetChipTextActive]}>
-                فقط کارشناسی‌شده
-              </Text>
-            </Pressable>
-          </View>
-        </View>
-
-        {user && savedSearches.length > 0 ? (
-          <View style={styles.sheetGroup}>
-            <Text style={styles.sheetLabel}>فیلترهای ذخیره‌شده من</Text>
-            <View style={styles.savedList}>
-              {savedSearches.map((s) => (
-                <View key={s.id} style={styles.savedRow}>
-                  <Pressable
-                    onPress={() => {
-                      const f = s.filters || {};
-                      if (f.province && f.city) {
-                        void setLocation(f.province, f.city);
-                      }
-                      setSelectedDistrict(f.district || f.districts?.[0] || "");
-                      setDealType((f.dealType as DealType) || "all");
-                      setCategory((f.propertyType as PropertyCategory) || "همه");
-                      setSearchQuery(f.search || "");
-                      setOnlyTour(Boolean(f.onlyVirtualTour));
-                      setMinBeds(Number(f.minBedrooms) || 0);
-                      filterSheetRef.current?.dismiss();
-                    }}
-                    style={{ flex: 1 }}
-                  >
-                    <Text style={styles.savedTitle} numberOfLines={1}>
-                      {s.title}
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={async () => {
-                      try {
-                        await apiClient.deleteSavedSearch(s.id);
-                        void refetchSavedSearches();
-                      } catch {
-                        Alert.alert("خطا", "حذف فیلتر ذخیره‌شده ناموفق بود.");
-                      }
-                    }}
-                    style={styles.savedDelBtn}
-                  >
-                    <Trash2 size={14} color={COLORS.rose} />
-                  </Pressable>
-                </View>
-              ))}
-            </View>
-          </View>
-        ) : null}
-
-        <View style={styles.sheetFooter}>
-          <Pressable
-            onPress={() => {
-              resetFilters();
-              filterSheetRef.current?.dismiss();
-            }}
-            style={styles.sheetResetBtn}
-          >
-            <Text style={styles.sheetResetText}>حذف همه</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => filterSheetRef.current?.dismiss()}
-            style={styles.sheetApplyBtn}
-          >
-            <Text style={styles.sheetApplyText}>
-              نمایش {toPersianDigits(filtered.length)} فایل
-            </Text>
-          </Pressable>
-        </View>
-      </AppBottomSheet>
+      {/* Full Universal Filter Studio Modal */}
+      <FilterStudioModal
+        visible={filterStudioOpen}
+        onClose={() => setFilterStudioOpen(false)}
+        value={filters}
+        onChange={setFilters}
+        onReset={resetFilters}
+        matchCount={filtered.length}
+        mode="home"
+        activeCity={activeCity}
+        savedSearches={user ? savedSearches : undefined}
+        onApplySavedSearch={handleApplySavedSearch}
+        onDeleteSavedSearch={(id) => {
+          void handleDeleteSavedSearch(id);
+        }}
+      />
 
       <CityPickerModal
         visible={cityModalOpen}
@@ -929,5 +870,40 @@ const styles = StyleSheet.create({
     padding: 5,
     borderRadius: 8,
     backgroundColor: COLORS.surfaceElevated,
+  },
+  activeChipsRail: {
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.xs,
+    gap: 6,
+    alignItems: "center",
+  },
+  activeChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.full,
+  },
+  activeChipText: {
+    fontFamily: FONTS.bold,
+    fontSize: 11,
+    color: COLORS.textPrimary,
+  },
+  clearAllChip: {
+    backgroundColor: "rgba(30, 12, 20, 0.9)",
+    borderWidth: 1,
+    borderColor: "rgba(244, 63, 94, 0.6)",
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.full,
+  },
+  clearAllChipText: {
+    fontFamily: FONTS.bold,
+    fontSize: 11,
+    color: COLORS.rose,
   },
 });

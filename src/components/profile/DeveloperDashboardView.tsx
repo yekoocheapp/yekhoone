@@ -13,6 +13,7 @@ import {
   Building2,
   PlusCircle,
   MessageSquare,
+  Radio,
   BarChart3,
   Bookmark,
   ShieldCheck,
@@ -33,6 +34,7 @@ import {
 } from "lucide-react";
 import { formatPersianNumber } from "@/data/properties";
 import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
+import MessengerAlertsPanel from "@/components/MessengerAlertsPanel";
 import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
 import BookmarkedPropertiesPanel from "@/components/profile/BookmarkedPropertiesPanel";
 
@@ -40,6 +42,7 @@ export type DeveloperTab =
   | "projects"
   | "portfolio"
   | "chat"
+  | "alerts"
   | "analytics"
   | "favorites"
   | "legal";
@@ -383,6 +386,7 @@ export default function DeveloperDashboardView({
           { id: "projects" as DeveloperTab, label: "پروژه‌ها و فایل‌های فروش", icon: Building2 },
           { id: "portfolio" as DeveloperTab, label: "پورتفولیو و رزومه ساخت", icon: Layers },
           { id: "chat" as DeveloperTab, label: "گفتگوها و چت", icon: MessageSquare },
+          { id: "alerts" as DeveloperTab, label: "ربات‌ها و گوش‌به‌زنگ", icon: Radio },
           { id: "analytics" as DeveloperTab, label: "آمار بازدید", icon: BarChart3 },
           { id: "favorites" as DeveloperTab, label: "نشان‌شده‌ها", icon: Bookmark },
           { id: "legal" as DeveloperTab, label: "هویت حقوقی و پروانه انبوه‌سازی", icon: Award }
@@ -687,6 +691,9 @@ export default function DeveloperDashboardView({
 
       {/* TAB 3: Chat Inbox */}
       {activeTab === "chat" && <ChatInboxPanel />}
+
+      {/* TAB: Messenger Bots & Alerts */}
+      {activeTab === "alerts" && <MessengerAlertsPanel />}
 
       {/* TAB 4: Views Analytics */}
       {activeTab === "analytics" && <ViewsAnalyticsPanel />}

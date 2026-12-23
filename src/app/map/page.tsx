@@ -1,41 +1,50 @@
 "use client";
 
-import React, { useState, useEffect, Suspense } from "react";
+import React, { useState, useEffect, useMemo, useRef, Suspense } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import Tehran3DMap from "@/components/Tehran3DMap";
 import BuildingInspectorDrawer, { type MapListingDetail } from "@/components/BuildingInspectorDrawer";
 import CityLocationModal from "@/components/CityLocationModal";
+import PropertyFilterStudioModal from "@/components/PropertyFilterStudioModal";
+import ActiveFilterChipsBar from "@/components/ActiveFilterChipsBar";
 import { useUser } from "@/context/UserContext";
 import { getCityCenter } from "@/data/iranLocations";
-import { formatPersianNumber, parsePositiveNumber } from "@/data/properties";
+import { parsePositiveNumber } from "@/data/properties";
 import {
-  TehranBuilding,
-  TEHRAN_DISTRICTS
-} from "@/data/buildings";
+  EMPTY_UNIVERSAL_FILTER,
+  MAP_PIN_LEGEND,
+  countActiveUniversalFilters,
+  getEffectiveDealTypes,
+  getMapPinMeta,
+  matchesUniversalPropertyFilter,
+  toPersianDigits,
+  type FilterableDealType,
+  type FilterableUniversalProperty,
+  type UniversalPropertyFilter,
+} from "@yekhoone/shared";
+import { TehranBuilding } from "@/data/buildings";
 import {
   Search,
-  Building2,
   MapPin,
-  Sparkles,
   ArrowRight,
-  Filter,
-  CheckCircle2,
+  SlidersHorizontal,
   X,
-  PlusCircle,
-  ShieldCheck,
-  Compass,
   Layers,
   ChevronLeft,
-  ChevronDown,
-  UserCheck,
-  Eye,
-  Key,
-  Ruler,
-  User,
-  Video
+  Loader2,
+  Navigation
 } from "lucide-react";
+
+interface GeocodePlaceResult {
+  id: string;
+  label: string;
+  subtitle: string;
+  lat: number;
+  lng: number;
+  type: string;
+}
 
 function MapPageContent() {
   const searchParams = useSearchParams();
@@ -44,13 +53,21 @@ function MapPageContent() {
   const [buildingsList, setBuildingsList] = useState<TehranBuilding[]>([]);
   const [listingsByBuildingId, setListingsByBuildingId] = useState<Record<string, MapListingDetail>>({});
   const [selectedBuilding, setSelectedBuilding] = useState<TehranBuilding | null>(null);
-  const [activeDistrictId, setActiveDistrictId] = useState<string>("saadat-abad");
-  const [districtDropdownOpen, setDistrictDropdownOpen] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
-  const [filterOnlyActive, setFilterOnlyActive] = useState<boolean>(false);
-
-  // Role toggle state kept strictly for map view preference
-  const [userRole, setUserRole] = useState<"home_seeker" | "seller_agent">("home_seeker");
+  const [searchOpen, setSearchOpen] = useState<boolean>(false);
+  const [geoResults, setGeoResults] = useState<GeocodePlaceResult[]>([]);
+  const [geoLoading, setGeoLoading] = useState<boolean>(false);
+  const [focusLocation, setFocusLocation] = useState<{
+    lat: number;
+    lng: number;
+    label?: string;
+    zoom?: number;
+    nonce: number;
+  } | null>(null);
+  const searchBoxRef = useRef<HTMLDivElement>(null);
+  const [mapFilters, setMapFilters] = useState<UniversalPropertyFilter>(EMPTY_UNIVERSAL_FILTER);
+  const [filterStudioOpen, setFilterStudioOpen] = useState<boolean>(false);
+  const [rawFilterMap, setRawFilterMap] = useState<Record<string, FilterableUniversalProperty>>({});
 
   // Load real database properties onto the 2D map scoped to activeProvince & activeCity
   useEffect(() => {
@@ -62,18 +79,29 @@ function MapPageContent() {
       .then((res) => res.json())
       .then((data) => {
         if (!mounted || !data?.success || !Array.isArray(data.properties)) return;
-        const rawProperties = data.properties as Array<Partial<MapListingDetail> & { id: number | string; title: string }>;
+        const rawProperties = data.properties as Array<
+          Partial<MapListingDetail> &
+            FilterableUniversalProperty & { id: number | string; title: string }
+        >;
         const nextListingsMap: Record<string, MapListingDetail> = {};
+        const nextFilterMap: Record<string, FilterableUniversalProperty> = {};
         const mapped: TehranBuilding[] = rawProperties
           .filter(
-            (p): p is Partial<MapListingDetail> & { id: number | string; title: string; coordinates: { lat: number; lng: number } } =>
-              p.locationVisibility !== "hidden" &&
+            (p): p is Partial<MapListingDetail> &
+              FilterableUniversalProperty & {
+                id: number | string;
+                title: string;
+                coordinates: { lat: number; lng: number };
+              } =>
+              p.locationVisibility === "exact" &&
               Boolean(p.coordinates) &&
               typeof p.coordinates?.lat === "number" &&
-              typeof p.coordinates?.lng === "number"
+              typeof p.coordinates?.lng === "number" &&
+              !(p.coordinates.lat === 0 && p.coordinates.lng === 0)
           )
           .map((p) => {
             const buildingId = `prop-bldg-${p.id}`;
+            nextFilterMap[buildingId] = p;
             const realListing: MapListingDetail = {
               id: p.id,
               title: p.title,
@@ -165,6 +193,9 @@ function MapPageContent() {
               },
               worldPosition: { x: 0, z: 0 },
               dimensions: { width: frontageNum, depth: 0, height: totalFloors * 3.5 },
+              listingType: p.type ?? null,
+              isBarter: Boolean(p.isBarter),
+              isPartnership: Boolean(p.isPartnership),
               floors: [
                 {
                   floorNumber: floorNum || 0,
@@ -189,6 +220,7 @@ function MapPageContent() {
             };
           });
         setListingsByBuildingId(nextListingsMap);
+        setRawFilterMap(nextFilterMap);
         setBuildingsList(mapped);
 
         const propertyIdParam = searchParams.get("propertyId");
@@ -208,37 +240,145 @@ function MapPageContent() {
     };
   }, [searchParams, activeProvince, activeCity]);
 
-  // Search filtered buildings
-  const searchResults =
-    searchQuery.trim() === ""
-      ? []
-      : buildingsList.filter((b) => {
-          const q = searchQuery.toLowerCase();
-          return (
-            b.name.toLowerCase().includes(q) ||
-            b.district.toLowerCase().includes(q) ||
-            b.street.toLowerCase().includes(q) ||
-            b.plaque.toLowerCase().includes(q)
-          );
+  // Real debounced location/street/neighborhood search via /api/geocode/search
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setGeoLoading(true);
+      try {
+        const params = new URLSearchParams({
+          q,
+          city: activeCity || "",
+          province: activeProvince || "",
         });
+        const res = await fetch(`/api/geocode/search?${params.toString()}`, {
+          signal: controller.signal,
+        });
+        const data = await res.json();
+        if (data?.success && Array.isArray(data.results)) {
+          setGeoResults(data.results as GeocodePlaceResult[]);
+        } else {
+          setGeoResults([]);
+        }
+      } catch (err) {
+        if ((err as Error)?.name !== "AbortError") {
+          setGeoResults([]);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setGeoLoading(false);
+        }
+      }
+    }, 350);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchQuery, activeCity, activeProvince]);
+
+  // Close search dropdown on outside click
+  useEffect(() => {
+    const onMouseDown = (e: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+        setSearchOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    return () => document.removeEventListener("mousedown", onMouseDown);
+  }, []);
+
+  const activeFilterCount = useMemo(
+    () => countActiveUniversalFilters(mapFilters),
+    [mapFilters]
+  );
+
+  // Keep map dots filtered strictly by mapFilters (never hide dots when searching a street/place)
+  const filteredBuildingsList = useMemo(
+    () =>
+      buildingsList.filter((b) => {
+        const raw = rawFilterMap[b.id];
+        if (!raw) return true;
+        return matchesUniversalPropertyFilter(raw, mapFilters);
+      }),
+    [buildingsList, rawFilterMap, mapFilters]
+  );
+
+  const handleToggleDealType = (deal: FilterableDealType) => {
+    setMapFilters((prev) => {
+      const curr = getEffectiveDealTypes(prev);
+      const next = curr.includes(deal) ? curr.filter((d) => d !== deal) : [...curr, deal];
+      return {
+        ...prev,
+        dealType: "all",
+        dealTypes: next.length > 0 ? next : undefined,
+      };
+    });
+  };
+
+  // Search filtered exact listings
+  const listingResults = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return filteredBuildingsList.filter(
+      (b) =>
+        b.name.toLowerCase().includes(q) ||
+        b.district.toLowerCase().includes(q) ||
+        b.street.toLowerCase().includes(q) ||
+        b.plaque.toLowerCase().includes(q)
+    );
+  }, [filteredBuildingsList, searchQuery]);
 
   const handleSelectBuildingFromSearch = (building: TehranBuilding) => {
     setSelectedBuilding(building);
+    setSearchOpen(false);
     setSearchQuery("");
+    setGeoResults([]);
+  };
+
+  const handleSelectPlaceFromSearch = (place: GeocodePlaceResult) => {
+    setSelectedBuilding(null);
+    setFocusLocation({
+      lat: place.lat,
+      lng: place.lng,
+      label: place.label,
+      zoom: 15.5,
+      nonce: Date.now(),
+    });
+    setSearchOpen(false);
+    setSearchQuery(place.label);
+  };
+
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Escape") {
+      setSearchOpen(false);
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (listingResults.length > 0) {
+        handleSelectBuildingFromSearch(listingResults[0]);
+      } else if (geoResults.length > 0) {
+        handleSelectPlaceFromSearch(geoResults[0]);
+      }
+    }
   };
 
   const handleSelectBuildingFromMap = (bldg: TehranBuilding | null) => {
     setSelectedBuilding(bldg);
   };
 
-  const currentDistrict = TEHRAN_DISTRICTS.find((d) => d.id === activeDistrictId) || TEHRAN_DISTRICTS[0];
-
   return (
     <div className="relative w-screen h-screen bg-slate-950 text-slate-100 flex flex-col overflow-hidden font-sans select-none">
       {/* ==================== TOP NAVIGATION OVERLAY ==================== */}
       <header className="absolute top-0 inset-x-0 z-30 pointer-events-none p-2.5 sm:p-4 transition-all duration-300 opacity-100 translate-y-0">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 sm:gap-3">
-          {/* Right Section: Logo, Home, and District Selector Dropdown */}
+          {/* Right Section: Logo, Home, and City Switcher */}
           <div className="flex items-center gap-2 pointer-events-auto shrink-0">
             <Link
               href="/"
@@ -271,167 +411,174 @@ function MapPageContent() {
               <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
               <span className="max-w-[90px] sm:max-w-none truncate">{activeCity}</span>
             </button>
-
-            {/* Compact District Selector Dropdown (Tehran quick districts) */}
-            {activeCity === "تهران" && (
-            <div className="relative">
-              <button
-                onClick={() => setDistrictDropdownOpen((prev) => !prev)}
-                className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-2xl bg-slate-950/90 hover:bg-slate-900 border border-slate-800 hover:border-amber-500/40 text-slate-200 hover:text-white transition-all backdrop-blur-md shadow-xl text-xs font-bold"
-                title="تغییر محله نقشه تهران"
-              >
-                <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span className="max-w-[75px] sm:max-w-none truncate">{currentDistrict.name}</span>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 text-slate-400 transition-transform ${
-                    districtDropdownOpen ? "rotate-180" : ""
-                  }`}
-                />
-              </button>
-
-              {districtDropdownOpen && (
-                <>
-                  <div
-                    className="fixed inset-0 z-40"
-                    onClick={() => setDistrictDropdownOpen(false)}
-                  />
-                  <div className="absolute top-full mt-2 right-0 w-48 sm:w-52 bg-slate-950/95 backdrop-blur-xl border border-slate-800 rounded-2xl shadow-2xl p-1.5 z-50 flex flex-col gap-1 max-h-64 overflow-y-auto">
-                    <div className="px-2.5 py-1 text-[10px] font-bold text-slate-500">
-                      انتخاب محله تهران
-                    </div>
-                    {TEHRAN_DISTRICTS.map((dist) => (
-                      <button
-                        key={dist.id}
-                        onClick={() => {
-                          setActiveDistrictId(dist.id);
-                          setSelectedBuilding(null);
-                          setDistrictDropdownOpen(false);
-                        }}
-                        className={`w-full text-right px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-between ${
-                          activeDistrictId === dist.id
-                            ? "bg-amber-500 text-slate-950 font-black shadow-md shadow-amber-500/20"
-                            : "text-slate-300 hover:text-white hover:bg-slate-900"
-                        }`}
-                      >
-                        <span>{dist.name}</span>
-                        {activeDistrictId === dist.id && (
-                          <CheckCircle2 className="w-3.5 h-3.5 text-slate-950" />
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-            )}
           </div>
 
-          {/* Left Section: Role Switcher & Search */}
+          {/* Left Section: Real Location & Listing Search + Filter Studio */}
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 pointer-events-auto min-w-0">
             {/* Search Box */}
-            <div className="relative">
-              <div className="flex items-center bg-slate-950/90 backdrop-blur-md rounded-2xl border border-slate-800 px-2.5 sm:px-3 py-1.5 sm:py-2 shadow-xl w-32 sm:w-44 md:w-56 focus-within:w-44 sm:focus-within:w-56 md:focus-within:w-64 focus-within:border-amber-500/50 transition-all">
-                <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-400 shrink-0 ml-1.5" />
+            <div ref={searchBoxRef} className="relative">
+              <div className="flex items-center bg-slate-950/90 backdrop-blur-md rounded-2xl border border-slate-800 px-2.5 sm:px-3 py-1.5 sm:py-2 shadow-xl w-44 sm:w-64 md:w-80 focus-within:border-amber-500/60 transition-all">
+                {geoLoading ? (
+                  <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0 ml-1.5 animate-spin" />
+                ) : (
+                  <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-400 shrink-0 ml-1.5" />
+                )}
                 <input
                   type="text"
-                  placeholder="جستجوی پلاک یا کوچه..."
+                  placeholder={`جستجوی خیابان، محله یا ملک در ${activeCity}...`}
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="bg-transparent text-xs text-white placeholder-slate-500 focus:outline-none w-full"
+                  onFocus={() => setSearchOpen(true)}
+                  onKeyDown={handleSearchKeyDown}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setSearchQuery(next);
+                    setSearchOpen(true);
+                    if (next.trim().length < 2) {
+                      setGeoResults([]);
+                      setGeoLoading(false);
+                    }
+                  }}
+                  className="bg-transparent text-xs text-white placeholder-slate-400 focus:outline-none w-full"
                 />
                 {searchQuery && (
-                  <button onClick={() => setSearchQuery("")} className="text-slate-400 hover:text-white">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery("");
+                      setGeoResults([]);
+                      setGeoLoading(false);
+                      setSearchOpen(false);
+                    }}
+                    className="text-slate-400 hover:text-white cursor-pointer"
+                    aria-label="پاک کردن جستجو"
+                  >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 )}
               </div>
 
-              {/* Search Autocomplete Dropdown */}
-              {searchResults.length > 0 && (
-                <div className="absolute top-full left-0 sm:right-0 mt-2 w-72 sm:w-80 bg-slate-950/95 backdrop-blur-2xl border border-slate-800 rounded-2xl shadow-2xl p-2 z-50 max-h-72 overflow-y-auto space-y-1">
-                  <div className="px-2 py-1 text-[11px] font-bold text-slate-400">
-                    ساختمان‌های منطبق در تهران:
-                  </div>
-                  {searchResults.map((b) => (
-                    <button
-                      key={b.id}
-                      onClick={() => handleSelectBuildingFromSearch(b)}
-                      className="w-full text-right p-2.5 rounded-xl hover:bg-slate-900 border border-transparent hover:border-slate-800 transition-colors flex items-center justify-between gap-2 group"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-xs font-bold text-white group-hover:text-amber-400 truncate">
-                            {b.name}
-                          </span>
-                          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-800 text-slate-400">
-                            {b.district}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-slate-400 truncate mt-0.5">
-                          {b.street} • {b.plaque}
-                          {b.floors[0]?.units[0]?.meters
-                            ? ` • ${formatPersianNumber(b.floors[0].units[0].meters)} متر`
-                            : ""}
-                        </p>
+              {/* Combined Real Search Dropdown (Listings + Geocoded Places) */}
+              {searchOpen && searchQuery.trim().length >= 2 && (
+                <div className="absolute top-full left-0 mt-2 w-72 sm:w-96 bg-slate-950/95 backdrop-blur-2xl border border-slate-700/80 rounded-2xl shadow-2xl p-2 z-50 max-h-80 overflow-y-auto space-y-2">
+                  {listingResults.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="px-2 py-1 text-[10px] font-bold text-slate-400">
+                        آگهی‌های ثبت‌شده روی نقشه:
                       </div>
-                      <ChevronLeft className="w-4 h-4 text-slate-600 group-hover:text-amber-400 shrink-0" />
-                    </button>
-                  ))}
+                      {listingResults.map((b) => {
+                        const meta = getMapPinMeta({
+                          type: b.listingType,
+                          isPartnership: b.isPartnership,
+                          isBarter: b.isBarter,
+                        });
+                        const legend = MAP_PIN_LEGEND.find((m) => m.key === meta.key);
+                        return (
+                          <button
+                            key={b.id}
+                            type="button"
+                            onClick={() => handleSelectBuildingFromSearch(b)}
+                            className="w-full text-right p-2 rounded-xl hover:bg-slate-900 border border-transparent hover:border-slate-800 transition-colors flex items-center justify-between gap-2 group cursor-pointer"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/80"
+                                style={{ backgroundColor: legend?.color || meta.color }}
+                              />
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-xs font-bold text-white group-hover:text-amber-400 truncate">
+                                    {b.name}
+                                  </span>
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-800 text-slate-300 shrink-0">
+                                    {meta.label}
+                                  </span>
+                                </div>
+                                <p className="text-[10px] text-slate-400 truncate mt-0.5">
+                                  {b.district}
+                                  {b.floors[0]?.units[0]?.meters
+                                    ? ` • ${toPersianDigits(b.floors[0].units[0].meters)} متر`
+                                    : ""}
+                                </p>
+                              </div>
+                            </div>
+                            <ChevronLeft className="w-4 h-4 text-slate-500 group-hover:text-amber-400 shrink-0" />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="space-y-1">
+                    <div className="px-2 py-1 text-[10px] font-bold text-slate-400 flex items-center justify-between">
+                      <span>محله‌ها، خیابان‌ها و مکان‌ها در {activeCity}:</span>
+                      {geoLoading ? <Loader2 className="w-3 h-3 text-amber-400 animate-spin" /> : null}
+                    </div>
+                    {geoResults.map((place) => (
+                      <button
+                        key={place.id}
+                        type="button"
+                        onClick={() => handleSelectPlaceFromSearch(place)}
+                        className="w-full text-right p-2 rounded-xl hover:bg-slate-900 border border-transparent hover:border-slate-800 transition-colors flex items-center justify-between gap-2 group cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="w-7 h-7 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
+                            <Navigation className="w-3.5 h-3.5" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-white group-hover:text-amber-300 truncate">
+                              {place.label}
+                            </div>
+                            {place.subtitle ? (
+                              <p className="text-[10px] text-slate-400 truncate mt-0.5">
+                                {place.subtitle}
+                              </p>
+                            ) : null}
+                          </div>
+                        </div>
+                        <ChevronLeft className="w-4 h-4 text-slate-500 group-hover:text-amber-400 shrink-0" />
+                      </button>
+                    ))}
+                    {!geoLoading && listingResults.length === 0 && geoResults.length === 0 && (
+                      <div className="px-3 py-4 text-center text-[11px] text-slate-400">
+                        مکانی با عنوان «{searchQuery.trim()}» پیدا نشد.
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
 
-            {/* Strict Role Switcher: Home Seeker vs Seller/Agent */}
-            <div className="flex items-center bg-slate-950/90 backdrop-blur-md p-1 rounded-2xl border border-slate-800 shadow-xl">
-              <button
-                onClick={() => setUserRole("home_seeker")}
-                className={`px-2 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1 sm:gap-1.5 ${
-                  userRole === "home_seeker"
-                    ? "bg-slate-800 text-white shadow-sm border border-slate-700"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-                title="حالت بازدید و جستجوی ملک برای متقاضیان مسکن"
-              >
-                <Eye className="w-3.5 h-3.5 text-amber-400" />
-                <span className="hidden sm:inline">متقاضی مسکن</span>
-                <span className="sm:hidden">متقاضی</span>
-              </button>
-
-              <button
-                onClick={() => setUserRole("seller_agent")}
-                className={`px-2 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1 sm:gap-1.5 ${
-                  userRole === "seller_agent"
-                    ? "bg-amber-500 text-slate-950 shadow-md font-black shadow-amber-500/20"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-                title="حالت مشاور املاک و مالک جهت تعیین بر ساختمان و قیمت‌گذاری واحدها"
-              >
-                <Key className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">مالک و مشاور</span>
-                <span className="sm:hidden">مشاور</span>
-              </button>
-            </div>
-
-            {/* Direct Links to Neshasst & Profile */}
-            <Link
-              href="/neshasst"
-              className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-2xl bg-red-600/20 hover:bg-red-600 border border-red-500/40 text-red-400 hover:text-white transition-all text-xs font-bold flex items-center gap-1 shadow-lg shrink-0"
-              title="اتاق نشست آنلاین (۴ نفره)"
+            {/* Advanced Filter Studio Trigger */}
+            <button
+              type="button"
+              onClick={() => setFilterStudioOpen(true)}
+              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-2xl border backdrop-blur-md shadow-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
+                activeFilterCount > 0
+                  ? "bg-amber-500 border-amber-400 text-slate-950 font-black"
+                  : "bg-slate-950/90 hover:bg-slate-900 border-slate-800 hover:border-amber-500/50 text-amber-300"
+              }`}
+              title="استودیو فیلتر جامع نقشه"
             >
-              <Video className="w-3.5 h-3.5 animate-pulse" />
-              <span className="hidden lg:inline">نشست</span>
-            </Link>
-
-            <Link
-              href="/profile"
-              className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-2xl bg-slate-950/90 hover:bg-slate-900 border border-slate-800 text-amber-400 hover:text-white transition-all text-xs font-bold flex items-center gap-1 shadow-lg shrink-0"
-              title="پروفایل کاربری من"
-            >
-              <User className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">پروفایل</span>
-            </Link>
+              <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">فیلترها</span>
+              {activeFilterCount > 0 ? (
+                <span className="px-1.5 py-0.2 rounded-full bg-slate-950 text-amber-300 text-[10px] font-black">
+                  {toPersianDigits(activeFilterCount)}
+                </span>
+              ) : null}
+            </button>
           </div>
         </div>
+        {activeFilterCount > 0 && (
+          <div className="max-w-7xl mx-auto mt-2 pointer-events-auto">
+            <ActiveFilterChipsBar
+              value={mapFilters}
+              onChange={setMapFilters}
+              onResetAll={() => setMapFilters(EMPTY_UNIVERSAL_FILTER)}
+              compact
+            />
+          </div>
+        )}
       </header>
 
       {/* ==================== 2D CADASTRAL MAP ==================== */}
@@ -439,10 +586,11 @@ function MapPageContent() {
         <Tehran3DMap
           onSelectBuilding={handleSelectBuildingFromMap}
           selectedBuildingId={selectedBuilding?.id}
-          activeDistrictId={activeCity === "تهران" ? activeDistrictId : undefined}
           centerCoords={getCityCenter(activeProvince, activeCity)}
-          buildings={buildingsList}
-          userRole={userRole}
+          focusLocation={focusLocation}
+          buildings={filteredBuildingsList}
+          activeDealTypes={getEffectiveDealTypes(mapFilters)}
+          onToggleDealType={handleToggleDealType}
         />
       </main>
 
@@ -450,6 +598,17 @@ function MapPageContent() {
       <BuildingInspectorDrawer
         listing={selectedBuilding ? listingsByBuildingId[selectedBuilding.id] || null : null}
         onClose={() => setSelectedBuilding(null)}
+      />
+
+      <PropertyFilterStudioModal
+        isOpen={filterStudioOpen}
+        onClose={() => setFilterStudioOpen(false)}
+        value={mapFilters}
+        onChange={setMapFilters}
+        onReset={() => setMapFilters(EMPTY_UNIVERSAL_FILTER)}
+        matchCount={filteredBuildingsList.length}
+        mode="map"
+        activeCity={activeCity}
       />
 
       <CityLocationModal

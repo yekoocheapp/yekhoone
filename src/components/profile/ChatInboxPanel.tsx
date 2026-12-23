@@ -10,7 +10,9 @@ import {
   ExternalLink,
   AlertCircle,
   Search,
-  Bell
+  Bell,
+  ArrowRight,
+  X
 } from "lucide-react";
 import { formatPersianNumber } from "@/data/properties";
 import ChatMessageBubble, {
@@ -27,6 +29,7 @@ import {
   PendingDeleteItem,
   UndoDeleteToastBar
 } from "@/components/chat/ChatMessageActionOverlays";
+import ChatHistoryPostsPanel from "@/components/profile/ChatHistoryPostsPanel";
 
 interface ConversationSummary {
   id: string;
@@ -76,12 +79,34 @@ interface ActiveConversationDetail {
   chatAllowedNow: boolean;
 }
 
+export interface ChatInboxPanelProps {
+  initialConversationId?: string | null;
+  fullScreen?: boolean;
+}
+
 const UNDO_DELETE_MS = 5000;
 
-export default function ChatInboxPanel() {
+export default function ChatInboxPanel({
+  initialConversationId = null,
+  fullScreen = false
+}: ChatInboxPanelProps = {}) {
+  if (!fullScreen) {
+    return <ChatHistoryPostsPanel />;
+  }
+  return <FullScreenChatInbox initialConversationId={initialConversationId} fullScreen />;
+}
+
+function FullScreenChatInbox({
+  initialConversationId = null,
+  fullScreen = true
+}: ChatInboxPanelProps) {
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [loadingList, setLoadingList] = useState<boolean>(true);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(initialConversationId);
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [mobileShowThread, setMobileShowThread] = useState<boolean>(
+    Boolean(initialConversationId)
+  );
   const [activeConv, setActiveConv] = useState<ActiveConversationDetail | null>(null);
   const [messages, setMessages] = useState<RichChatMessage[]>([]);
   const [loadingMsgs, setLoadingMsgs] = useState<boolean>(false);
@@ -92,12 +117,14 @@ export default function ChatInboxPanel() {
   const [savingEdit, setSavingEdit] = useState<boolean>(false);
   const [confirmDeleteMsg, setConfirmDeleteMsg] = useState<RichChatMessage | null>(null);
   const [pendingDelete, setPendingDelete] = useState<PendingDeleteItem | null>(null);
+  const [deletingIds, setDeletingIds] = useState<Set<string>>(new Set());
 
   const pendingDeleteRef = useRef<{
     item: PendingDeleteItem;
     convId: string;
     timer: ReturnType<typeof setTimeout>;
   } | null>(null);
+  const deletingTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const notifyTyping = useCallback((convId: string, isTyping: boolean) => {
@@ -158,7 +185,12 @@ export default function ChatInboxPanel() {
         setActiveConv(data.conversation || null);
         const pendingId = pendingDeleteRef.current?.item.message.id;
         const incoming: RichChatMessage[] = Array.isArray(data.messages) ? data.messages : [];
-        setMessages(pendingId ? incoming.filter((m) => m.id !== pendingId) : incoming);
+        const isAnimatingPending = pendingId ? Boolean(deletingTimersRef.current[pendingId]) : false;
+        setMessages(
+          pendingId && !isAnimatingPending
+            ? incoming.filter((m) => m.id !== pendingId)
+            : incoming
+        );
         setConversations((prev) =>
           prev.map((c) => (c.id === convId ? { ...c, unreadCount: 0 } : c))
         );
@@ -168,6 +200,15 @@ export default function ChatInboxPanel() {
       if (!silent) setLoadingMsgs(false);
     }
   }, []);
+
+  const [prevInitialId, setPrevInitialId] = useState<string | null>(initialConversationId);
+  if (initialConversationId !== prevInitialId) {
+    setPrevInitialId(initialConversationId);
+    if (initialConversationId) {
+      setSelectedId(initialConversationId);
+      setMobileShowThread(true);
+    }
+  }
 
   const [prevSelectedId, setPrevSelectedId] = useState<string | null>(selectedId);
   if (selectedId !== prevSelectedId) {
@@ -209,7 +250,9 @@ export default function ChatInboxPanel() {
   }, [selectedId, fetchThread, notifyTyping]);
 
   useEffect(() => {
+    const timers = deletingTimersRef.current;
     return () => {
+      Object.values(timers).forEach((t) => clearTimeout(t));
       flushPendingDelete();
     };
   }, [flushPendingDelete]);
@@ -223,6 +266,7 @@ export default function ChatInboxPanel() {
       flushPendingDelete();
       setSelectedId(convId);
     }
+    setMobileShowThread(true);
   };
 
   const handleSendPayload = async (payload: OutgoingChatPayload): Promise<boolean> => {
@@ -288,7 +332,25 @@ export default function ChatInboxPanel() {
 
     flushPendingDelete();
 
-    setMessages((prev) => prev.filter((m) => m.id !== message.id));
+    // Start Telegram Thanos Snap dust disintegration effect
+    setDeletingIds((prev) => {
+      const next = new Set(prev);
+      next.add(message.id);
+      return next;
+    });
+
+    if (deletingTimersRef.current[message.id]) {
+      clearTimeout(deletingTimersRef.current[message.id]);
+    }
+    deletingTimersRef.current[message.id] = setTimeout(() => {
+      delete deletingTimersRef.current[message.id];
+      setMessages((prev) => prev.filter((m) => m.id !== message.id));
+      setDeletingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(message.id);
+        return next;
+      });
+    }, 960);
 
     const item: PendingDeleteItem = {
       message,
@@ -316,6 +378,16 @@ export default function ChatInboxPanel() {
     pendingDeleteRef.current = null;
     setPendingDelete(null);
 
+    if (deletingTimersRef.current[restored.id]) {
+      clearTimeout(deletingTimersRef.current[restored.id]);
+      delete deletingTimersRef.current[restored.id];
+    }
+    setDeletingIds((prev) => {
+      const next = new Set(prev);
+      next.delete(restored.id);
+      return next;
+    });
+
     setMessages((prev) => {
       if (prev.some((m) => m.id === restored.id)) return prev;
       return [...prev, restored].sort(
@@ -325,43 +397,72 @@ export default function ChatInboxPanel() {
   };
 
   const totalUnread = conversations.reduce((acc, c) => acc + c.unreadCount, 0);
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredConversations = normalizedQuery
+    ? conversations.filter((conv) => {
+        const name = (conv.otherParty.fullName || "").toLowerCase();
+        const title = (conv.property.title || "").toLowerCase();
+        const district = (conv.property.district || "").toLowerCase();
+        return (
+          name.includes(normalizedQuery) ||
+          title.includes(normalizedQuery) ||
+          district.includes(normalizedQuery)
+        );
+      })
+    : conversations;
 
   return (
-    <div className="space-y-5 animate-fadeIn">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-5 sm:p-6 rounded-3xl bg-slate-900/60 border border-slate-800">
-        <div>
-          <h3 className="text-base font-black text-white flex items-center gap-2">
-            <MessageSquare className="w-5 h-5 text-sky-400" />
-            <span>صندوق گفتگوها و چت آنلاین</span>
-            {totalUnread > 0 && (
-              <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs font-black">
-                {formatPersianNumber(totalUnread)} پیام جدید
-              </span>
-            )}
-          </h3>
-          <p className="text-xs text-slate-400 mt-1">
-            امکان گفتگوی زنده، ارسال پیام صوتی، فایل، لوکیشن و ایموجی؛ در صورت آفلاین بودن طرف مقابل پیام در اعلان‌های او ثبت می‌شود.
-          </p>
-        </div>
+    <div
+      className={
+        fullScreen
+          ? "flex-1 min-h-0 flex flex-col gap-3 animate-fadeIn"
+          : "space-y-5 animate-fadeIn"
+      }
+    >
+      {/* Header (hidden in fullScreen mode to maximize Telegram-Web chat height) */}
+      {!fullScreen && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-5 sm:p-6 rounded-3xl bg-slate-900/60 border border-slate-800">
+          <div>
+            <h3 className="text-base font-black text-white flex items-center gap-2">
+              <MessageSquare className="w-5 h-5 text-sky-400" />
+              <span>صندوق گفتگوها و چت آنلاین</span>
+              {totalUnread > 0 && (
+                <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs font-black">
+                  {formatPersianNumber(totalUnread)} پیام جدید
+                </span>
+              )}
+            </h3>
+            <p className="text-xs text-slate-400 mt-1">
+              امکان گفتگوی زنده، ارسال پیام صوتی، فایل، لوکیشن و ایموجی؛ در صورت آفلاین بودن طرف مقابل پیام در اعلان‌های او ثبت می‌شود.
+            </p>
+          </div>
 
-        <button
-          type="button"
-          onClick={fetchConversations}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700/70 self-start sm:self-auto cursor-pointer"
-        >
-          <RefreshCw className="w-3.5 h-3.5 text-amber-400" />
-          <span>به‌روزرسانی</span>
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={fetchConversations}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700/70 self-start sm:self-auto cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5 text-amber-400" />
+            <span>به‌روزرسانی</span>
+          </button>
+        </div>
+      )}
 
       {loadingList ? (
-        <div className="py-16 text-center rounded-3xl bg-slate-900/40 border border-slate-800 space-y-3">
+        <div
+          className={`py-16 text-center rounded-3xl bg-slate-900/40 border border-slate-800 space-y-3 ${
+            fullScreen ? "flex-1 flex flex-col items-center justify-center" : ""
+          }`}
+        >
           <RefreshCw className="w-7 h-7 text-amber-400 animate-spin mx-auto" />
           <p className="text-xs text-slate-400">در حال دریافت گفتگوها...</p>
         </div>
       ) : conversations.length === 0 ? (
-        <div className="text-center py-16 px-4 rounded-3xl bg-slate-900/40 border border-dashed border-slate-800 space-y-4 max-w-lg mx-auto">
+        <div
+          className={`text-center py-16 px-4 rounded-3xl bg-slate-900/40 border border-dashed border-slate-800 space-y-4 max-w-lg mx-auto ${
+            fullScreen ? "my-auto" : ""
+          }`}
+        >
           <div className="w-16 h-16 rounded-2xl bg-slate-800/80 border border-slate-700 flex items-center justify-center mx-auto text-slate-500">
             <MessageSquare className="w-8 h-8" />
           </div>
@@ -380,85 +481,160 @@ export default function ChatInboxPanel() {
           </Link>
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 min-h-[560px]">
+        <div
+          className={`grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 ${
+            fullScreen ? "flex-1 min-h-0 h-full" : "min-h-[560px]"
+          }`}
+        >
           {/* Conversations List */}
-          <div className="lg:col-span-4 rounded-3xl bg-slate-900/70 border border-slate-800 overflow-hidden flex flex-col max-h-[600px]">
-            <div className="px-4 py-3 border-b border-slate-800 bg-slate-950/60 text-xs font-black text-slate-300">
-              گفتگوهای فعال ({formatPersianNumber(conversations.length)})
-            </div>
-            <div className="flex-1 overflow-y-auto divide-y divide-slate-800/70">
-              {conversations.map((conv) => {
-                const isSelected = conv.id === selectedId;
-                const isOnline = Boolean(conv.otherParty.isOnline);
-                return (
+          <div
+            className={`lg:col-span-4 rounded-3xl bg-slate-900/70 border border-slate-800 overflow-hidden flex flex-col ${
+              fullScreen
+                ? `${mobileShowThread ? "hidden lg:flex" : "flex"} h-full min-h-0`
+                : "max-h-[600px]"
+            }`}
+          >
+            <div className="p-3 border-b border-slate-800 bg-slate-950/60 space-y-2.5 shrink-0">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-black text-slate-200">
+                  <span>گفتگوهای فعال ({formatPersianNumber(conversations.length)})</span>
+                  {totalUnread > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black">
+                      {formatPersianNumber(totalUnread)}
+                    </span>
+                  )}
+                </div>
+                {fullScreen && (
                   <button
-                    key={conv.id}
                     type="button"
-                    onClick={() => handleSelectConversation(conv.id)}
-                    className={`w-full text-right p-3.5 transition-colors flex items-start gap-3 cursor-pointer ${
-                      isSelected
-                        ? "bg-amber-500/10 border-r-2 border-r-amber-400"
-                        : "hover:bg-slate-800/50"
-                    }`}
+                    onClick={fetchConversations}
+                    title="به‌روزرسانی گفتگوها"
+                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-400 transition-colors cursor-pointer"
                   >
-                    <div className="relative w-12 h-12 rounded-xl overflow-hidden bg-slate-950 border border-slate-800 shrink-0">
-                      <Image
-                        src={conv.property.coverImage}
-                        alt={conv.property.title}
-                        fill
-                        className="object-cover"
-                      />
-                      <span
-                        title={isOnline ? "آنلاین" : formatLastSeenFa(conv.otherParty.lastSeenAt)}
-                        className={`absolute bottom-1 right-1 w-2.5 h-2.5 rounded-full border-2 border-slate-950 ${
-                          isOnline ? "bg-emerald-400 animate-pulse" : "bg-slate-500"
-                        }`}
-                      />
-                    </div>
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-black text-white truncate">
-                          {conv.otherParty.fullName}
-                        </span>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <span
-                            className={`text-[10px] font-bold ${
-                              isOnline ? "text-emerald-400" : "text-slate-500"
-                            }`}
-                          >
-                            {isOnline ? "آنلاین" : "آفلاین"}
-                          </span>
-                          {conv.unreadCount > 0 && (
-                            <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black">
-                              {formatPersianNumber(conv.unreadCount)}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <p className="text-[11px] font-semibold text-amber-300/90 truncate">
-                        {conv.property.title}
-                      </p>
-                      <p className="text-[11px] text-slate-400 truncate">
-                        {conv.lastMessage?.body || "گفتگو ایجاد شد"}
-                      </p>
-                      {!isOnline && conv.otherParty.lastSeenAt && (
-                        <p className="text-[10px] text-slate-500 truncate">
-                          {formatLastSeenFa(conv.otherParty.lastSeenAt)}
-                        </p>
-                      )}
-                    </div>
+                    <RefreshCw className="w-3.5 h-3.5" />
                   </button>
-                );
-              })}
+                )}
+              </div>
+
+              {/* Search Bar */}
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="جستجو در نام، آگهی یا محله..."
+                  className="w-full h-9 pr-9 pl-8 rounded-xl bg-slate-900 border border-slate-800 focus:border-amber-500/60 focus:outline-none text-xs text-slate-100 placeholder:text-slate-500 transition-colors"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    aria-label="پاک کردن جستجو"
+                    className="p-1 text-slate-500 hover:text-slate-200 absolute left-2 top-1/2 -translate-y-1/2 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-slate-800/70">
+              {filteredConversations.length === 0 ? (
+                <div className="py-10 px-4 text-center text-xs text-slate-500">
+                  گفتگویی با عبارت «{searchQuery}» یافت نشد.
+                </div>
+              ) : (
+                filteredConversations.map((conv) => {
+                  const isSelected = conv.id === selectedId;
+                  const isOnline = Boolean(conv.otherParty.isOnline);
+                  return (
+                    <button
+                      key={conv.id}
+                      type="button"
+                      onClick={() => handleSelectConversation(conv.id)}
+                      className={`w-full text-right p-3.5 transition-colors flex items-start gap-3 cursor-pointer ${
+                        isSelected
+                          ? "bg-amber-500/10 border-r-2 border-r-amber-400"
+                          : "hover:bg-slate-800/50"
+                      }`}
+                    >
+                      <div className="relative w-12 h-12 rounded-xl overflow-hidden bg-slate-950 border border-slate-800 shrink-0">
+                        <Image
+                          src={conv.property.coverImage}
+                          alt={conv.property.title}
+                          fill
+                          className="object-cover"
+                        />
+                        <span
+                          title={isOnline ? "آنلاین" : formatLastSeenFa(conv.otherParty.lastSeenAt)}
+                          className={`absolute bottom-1 right-1 w-2.5 h-2.5 rounded-full border-2 border-slate-950 ${
+                            isOnline ? "bg-emerald-400 animate-pulse" : "bg-slate-500"
+                          }`}
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-black text-white truncate">
+                            {conv.otherParty.fullName}
+                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span
+                              className={`text-[10px] font-bold ${
+                                isOnline ? "text-emerald-400" : "text-slate-500"
+                              }`}
+                            >
+                              {isOnline ? "آنلاین" : "آفلاین"}
+                            </span>
+                            {conv.unreadCount > 0 && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black">
+                                {formatPersianNumber(conv.unreadCount)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <p className="text-[11px] font-semibold text-amber-300/90 truncate">
+                          {conv.property.title}
+                        </p>
+                        <p className="text-[11px] text-slate-400 truncate">
+                          {conv.lastMessage?.body || "گفتگو ایجاد شد"}
+                        </p>
+                        {!isOnline && conv.otherParty.lastSeenAt && (
+                          <p className="text-[10px] text-slate-500 truncate">
+                            {formatLastSeenFa(conv.otherParty.lastSeenAt)}
+                          </p>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })
+              )}
             </div>
           </div>
 
           {/* Active Conversation Thread */}
-          <div className="lg:col-span-8 rounded-3xl bg-slate-900/70 border border-slate-800 overflow-hidden flex flex-col max-h-[600px]">
+          <div
+            className={`lg:col-span-8 rounded-3xl bg-slate-900/70 border border-slate-800 overflow-hidden flex flex-col ${
+              fullScreen
+                ? `${mobileShowThread ? "flex" : "hidden lg:flex"} h-full min-h-0`
+                : "max-h-[600px]"
+            }`}
+          >
             {activeConv ? (
               <>
-                <div className="px-5 py-3.5 bg-slate-950/70 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                  <div className="min-w-0 space-y-1">
+                <div className="px-4 sm:px-5 py-3.5 bg-slate-950/70 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {fullScreen && (
+                      <button
+                        type="button"
+                        onClick={() => setMobileShowThread(false)}
+                        aria-label="بازگشت به لیست گفتگوها"
+                        className="lg:hidden p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 shrink-0 cursor-pointer"
+                      >
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    )}
+                    <div className="min-w-0 space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <h4 className="text-sm font-black text-white truncate">
                         {activeConv.otherParty.fullName}
@@ -502,6 +678,7 @@ export default function ChatInboxPanel() {
                       </span>
                     </div>
                   </div>
+                  </div>
 
                   <Link
                     href={`/property/${activeConv.propertyId}`}
@@ -536,6 +713,7 @@ export default function ChatInboxPanel() {
                       <ChatMessageBubble
                         key={m.id}
                         message={m}
+                        isDeleting={deletingIds.has(m.id)}
                         onStartEdit={(msg) => setEditingMessage(msg)}
                         onRequestDelete={(msg) => setConfirmDeleteMsg(msg)}
                       />

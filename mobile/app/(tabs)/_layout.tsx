@@ -10,8 +10,10 @@ import {
   User,
 } from "lucide-react-native";
 import { COLORS, FONTS } from "../../src/theme/tokens";
+import { useApp } from "../../src/context/AppContext";
 
 export default function TabsLayout() {
+  const { unreadChatCount } = useApp();
   return (
     <Tabs
       screenOptions={{
@@ -64,6 +66,22 @@ export default function TabsLayout() {
         options={{
           title: "چت",
           tabBarIcon: ({ color, size }) => <MessageSquare color={color} size={size - 2} />,
+          tabBarBadge:
+            unreadChatCount > 0
+              ? unreadChatCount > 99
+                ? "99+"
+                : unreadChatCount
+              : undefined,
+          tabBarBadgeStyle: {
+            backgroundColor: COLORS.rose,
+            color: "#ffffff",
+            fontFamily: FONTS.black,
+            fontSize: 10,
+            lineHeight: 16,
+            minWidth: 18,
+            height: 18,
+            borderRadius: 9,
+          },
         }}
       />
       <Tabs.Screen

@@ -6,6 +6,7 @@ import Link from "next/link";
 import AlgorithmShowcaseSection from "@/components/AlgorithmShowcaseSection";
 import HomeEcosystemShowcase from "@/components/HomeEcosystemShowcase";
 import NotificationBell from "@/components/NotificationBell";
+import ChatHeaderLink from "@/components/ChatHeaderLink";
 import PropertyChatModal from "@/components/PropertyChatModal";
 import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
 import CityLocationModal from "@/components/CityLocationModal";
@@ -14,6 +15,16 @@ import HeroCalligraphyTitle from "@/components/HeroCalligraphyTitle";
 import GlobalAnnouncementBar from "@/components/cms/GlobalAnnouncementBar";
 import NeighborhoodFilterPicker from "@/components/NeighborhoodFilterPicker";
 import SavedFiltersControl from "@/components/SavedFiltersControl";
+import PropertyFilterStudioModal from "@/components/PropertyFilterStudioModal";
+import ActiveFilterChipsBar from "@/components/ActiveFilterChipsBar";
+import {
+  EMPTY_UNIVERSAL_FILTER,
+  UNIVERSAL_SORT_OPTIONS,
+  compactUniversalFilter,
+  countActiveUniversalFilters,
+  sortUniversalProperties,
+  type UniversalPropertyFilter,
+} from "@yekhoone/shared";
 import { getProvinceHeroImage } from "@/data/iranLocations";
 import {
   type SavedFilterCriteria,
@@ -82,7 +93,8 @@ import {
   Bot,
   Link2,
   Mail,
-  Ruler
+  Ruler,
+  SlidersHorizontal
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
 import { useCmsConfig } from "@/context/CmsConfigContext";
@@ -226,6 +238,8 @@ export default function HomePage() {
   const [selectedMunicipalDistrict, setSelectedMunicipalDistrict] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [onlyVirtualTour, setOnlyVirtualTour] = useState<boolean>(false);
+  const [advancedFilters, setAdvancedFilters] = useState<UniversalPropertyFilter>(EMPTY_UNIVERSAL_FILTER);
+  const [filterStudioOpen, setFilterStudioOpen] = useState<boolean>(false);
   const [platformStats, setPlatformStats] = useState<{
     activeProperties: number | null;
     totalUsers: number | null;
@@ -237,7 +251,11 @@ export default function HomePage() {
   });
   const [sortBy, setSortBy] = useState<SavedFilterSortBy>("algorithmic");
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  const filterResetKey = `${dealType}|${selectedCategory}|${selectedDistricts.join(",")}|${selectedMunicipalDistrict ?? ""}|${searchQuery}|${onlyVirtualTour}|${sortBy}`;
+  const advancedFiltersKey = useMemo(
+    () => JSON.stringify(compactUniversalFilter(advancedFilters)),
+    [advancedFilters]
+  );
+  const filterResetKey = `${dealType}|${selectedCategory}|${selectedDistricts.join(",")}|${selectedMunicipalDistrict ?? ""}|${searchQuery}|${onlyVirtualTour}|${sortBy}|${advancedFiltersKey}`;
   const [pageState, setPageState] = useState<{ key: string; page: number }>({ key: "", page: 1 });
   const currentPage = pageState.key === filterResetKey ? pageState.page : 1;
   const setCurrentPage = (page: number) => setPageState({ key: filterResetKey, page });
@@ -279,6 +297,17 @@ export default function HomePage() {
         if (parsed.sortBy && parsed.sortBy !== "algorithmic") {
           setSortBy(parsed.sortBy);
         }
+        const restoredAdv = { ...compactUniversalFilter(parsed) };
+        delete restoredAdv.dealType;
+        delete restoredAdv.propertyType;
+        delete restoredAdv.districts;
+        delete restoredAdv.municipalDistrict;
+        delete restoredAdv.search;
+        delete restoredAdv.onlyVirtualTour;
+        delete restoredAdv.sortBy;
+        if (Object.keys(restoredAdv).length > 0) {
+          setAdvancedFilters(restoredAdv);
+        }
         if (
           parsed.province &&
           parsed.city &&
@@ -306,17 +335,25 @@ export default function HomePage() {
 
   const currentFilterCriteria = useMemo<SavedFilterCriteria>(
     () => ({
+      ...compactUniversalFilter(advancedFilters),
       province: activeProvince,
       city: activeCity,
       municipalDistrict: selectedMunicipalDistrict,
       districts: selectedDistricts,
-      dealType,
-      propertyType: selectedCategory,
+      dealType:
+        advancedFilters.dealTypes && advancedFilters.dealTypes.length > 0
+          ? "all"
+          : dealType,
+      propertyType:
+        advancedFilters.propertyTypes && advancedFilters.propertyTypes.length > 0
+          ? "همه"
+          : selectedCategory,
       search: searchQuery,
-      onlyVirtualTour,
-      sortBy
+      onlyVirtualTour: onlyVirtualTour || Boolean(advancedFilters.onlyVirtualTour),
+      sortBy,
     }),
     [
+      advancedFilters,
       activeProvince,
       activeCity,
       selectedMunicipalDistrict,
@@ -327,6 +364,61 @@ export default function HomePage() {
       onlyVirtualTour,
       sortBy
     ]
+  );
+
+  const studioFilterValue = useMemo<UniversalPropertyFilter>(
+    () => ({
+      ...advancedFilters,
+      dealType:
+        advancedFilters.dealTypes && advancedFilters.dealTypes.length > 0
+          ? "all"
+          : dealType,
+      propertyType:
+        advancedFilters.propertyTypes && advancedFilters.propertyTypes.length > 0
+          ? "همه"
+          : selectedCategory,
+      onlyVirtualTour: onlyVirtualTour || advancedFilters.onlyVirtualTour || undefined,
+      sortBy,
+    }),
+    [advancedFilters, dealType, selectedCategory, onlyVirtualTour, sortBy]
+  );
+
+  const handleStudioFilterChange = useCallback((next: UniversalPropertyFilter) => {
+    const cleaned = { ...next };
+    if (cleaned.dealTypes && cleaned.dealTypes.length > 0) {
+      setDealType("all");
+    } else if (cleaned.dealType !== undefined) {
+      setDealType(cleaned.dealType);
+      delete cleaned.dealType;
+    } else {
+      setDealType("all");
+    }
+    if (cleaned.propertyTypes && cleaned.propertyTypes.length > 0) {
+      setSelectedCategory("همه");
+    } else if (cleaned.propertyType !== undefined) {
+      setSelectedCategory(cleaned.propertyType || "همه");
+      delete cleaned.propertyType;
+    } else {
+      setSelectedCategory("همه");
+    }
+    setOnlyVirtualTour(Boolean(cleaned.onlyVirtualTour));
+    delete cleaned.onlyVirtualTour;
+    if (cleaned.sortBy) {
+      setSortBy(cleaned.sortBy);
+      delete cleaned.sortBy;
+    }
+    setAdvancedFilters(cleaned);
+    setCurrentPage(1);
+  }, []);
+
+  const advancedFilterCount = useMemo(
+    () =>
+      countActiveUniversalFilters(studioFilterValue, {
+        ignoreDealType: true,
+        ignoreLocation: true,
+        ignoreSearch: true,
+      }),
+    [studioFilterValue]
   );
 
   const hasActiveFilters = useMemo(
@@ -341,10 +433,26 @@ export default function HomePage() {
     setSelectedMunicipalDistrict(null);
     setSearchQuery("");
     setOnlyVirtualTour(false);
+    setAdvancedFilters(EMPTY_UNIVERSAL_FILTER);
     setSortBy("algorithmic");
     setActiveSavedFilterId(null);
     setCurrentPage(1);
   }, []);
+
+  const extractExtraFilters = (f: SavedFilterCriteria): UniversalPropertyFilter => {
+    const copy = { ...compactUniversalFilter(f) } as Record<string, unknown>;
+    delete copy.province;
+    delete copy.city;
+    delete copy.district;
+    delete copy.districts;
+    delete copy.municipalDistrict;
+    delete copy.dealType;
+    delete copy.propertyType;
+    delete copy.search;
+    delete copy.onlyVirtualTour;
+    delete copy.sortBy;
+    return copy as UniversalPropertyFilter;
+  };
 
   const handleApplySavedFilter = useCallback(
     (record: SavedFilterRecord) => {
@@ -360,6 +468,7 @@ export default function HomePage() {
       );
       setSearchQuery(f.search || "");
       setOnlyVirtualTour(Boolean(f.onlyVirtualTour));
+      setAdvancedFilters(extractExtraFilters(f));
       setSortBy(f.sortBy || "algorithmic");
       setActiveSavedFilterId(record.id);
       setCurrentPage(1);
@@ -376,6 +485,7 @@ export default function HomePage() {
     );
     setSearchQuery(next.search || "");
     setOnlyVirtualTour(Boolean(next.onlyVirtualTour));
+    setAdvancedFilters(extractExtraFilters(next));
     setSortBy(next.sortBy || "algorithmic");
     setCurrentPage(1);
   }, []);
@@ -412,44 +522,10 @@ export default function HomePage() {
     Math.ceil((ALGORITHMIC_BUMP_INTERVAL_MS - (nowMs % ALGORITHMIC_BUMP_INTERVAL_MS)) / 1000)
   );
 
-  const getComparablePrice = (item: Property): number => {
-    const raw: unknown = item.type === "rent" ? item.deposit : item.totalPrice ?? item.deposit;
-    if (typeof raw === "number" && Number.isFinite(raw)) return raw;
-    if (typeof raw === "string") {
-      const digits = raw.replace(/[^\d.]/g, "");
-      const parsed = Number(digits);
-      return Number.isFinite(parsed) ? parsed : 0;
-    }
-    return 0;
-  };
-
   const sortedProperties =
     sortBy === "algorithmic"
       ? applyRoundRobinRanking(filteredProperties, nowMs, properties)
-      : [...filteredProperties].sort((a, b) => {
-          if (sortBy === "price_asc") {
-            const pa = getComparablePrice(a) || Number.MAX_SAFE_INTEGER;
-            const pb = getComparablePrice(b) || Number.MAX_SAFE_INTEGER;
-            return pa - pb;
-          }
-          if (sortBy === "price_desc") {
-            return getComparablePrice(b) - getComparablePrice(a);
-          }
-          if (sortBy === "meters_desc") {
-            return (Number(b.meters) || 0) - (Number(a.meters) || 0);
-          }
-          if (sortBy === "meters_asc") {
-            return (Number(a.meters) || 0) - (Number(b.meters) || 0);
-          }
-          if (sortBy === "age_asc") {
-            return (Number(a.age) || 0) - (Number(b.age) || 0);
-          }
-          // newest
-          const ta = a.createdAt && a.createdAt.includes("T") ? new Date(a.createdAt).getTime() : 0;
-          const tb = b.createdAt && b.createdAt.includes("T") ? new Date(b.createdAt).getTime() : 0;
-          if (ta !== tb) return tb - ta;
-          return Number(b.id) - Number(a.id);
-        });
+      : sortUniversalProperties(filteredProperties, sortBy);
 
   const totalPages = Math.max(1, Math.ceil(sortedProperties.length / ITEMS_PER_PAGE));
   const safePage = Math.min(currentPage, totalPages);
@@ -638,6 +714,7 @@ export default function HomePage() {
                       : "آژانس"}
                   </span>
                 </Link>
+                <ChatHeaderLink />
                 <NotificationBell align="left" />
                 <button
                   type="button"
@@ -864,6 +941,25 @@ export default function HomePage() {
                   <span>فقط تور ۳۶۰°</span>
                 </button>
 
+                <button
+                  type="button"
+                  onClick={() => setFilterStudioOpen(true)}
+                  title="استودیو فیلترهای پیشرفته تمام مشخصات"
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl transition-all text-xs font-bold whitespace-nowrap cursor-pointer border ${
+                    advancedFilterCount > 0
+                      ? "bg-amber-500 text-slate-950 border-amber-400 shadow-md shadow-amber-500/20"
+                      : "bg-slate-950/70 hover:bg-slate-800/90 text-amber-300 border-amber-500/35"
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                  <span>فیلترهای پیشرفته</span>
+                  {advancedFilterCount > 0 ? (
+                    <span className="px-1.5 py-0.2 rounded-full bg-slate-950 text-amber-300 text-[10px] font-black">
+                      {toPersianDigits(advancedFilterCount)}
+                    </span>
+                  ) : null}
+                </button>
+
                 {(flags.enableSavedSearches || currentRole === "admin") && (
                   <button
                     type="button"
@@ -998,6 +1094,19 @@ export default function HomePage() {
                   </button>
                 )}
 
+                <ActiveFilterChipsBar
+                  value={advancedFilters}
+                  onChange={(next) => {
+                    setAdvancedFilters(next);
+                    setCurrentPage(1);
+                  }}
+                  onResetAll={() => {
+                    setAdvancedFilters(EMPTY_UNIVERSAL_FILTER);
+                    setCurrentPage(1);
+                  }}
+                  compact
+                />
+
                 <button
                   type="button"
                   onClick={handleResetAllFilters}
@@ -1087,20 +1196,14 @@ export default function HomePage() {
               <select
                 aria-label="مرتب‌سازی آگهی‌ها"
                 value={sortBy}
-                onChange={(e) =>
-                  setSortBy(
-                    e.target.value as "algorithmic" | "newest" | "price_asc" | "price_desc" | "meters_desc" | "meters_asc" | "age_asc"
-                  )
-                }
+                onChange={(e) => setSortBy(e.target.value as SavedFilterSortBy)}
                 className="bg-transparent text-white text-xs font-bold focus:outline-none cursor-pointer"
               >
-                <option value="algorithmic" className="bg-slate-900 text-white">عدالت شایسته‌محور (پیش‌فرض)</option>
-                <option value="newest" className="bg-slate-900 text-white">جدیدترین‌ها</option>
-                <option value="price_asc" className="bg-slate-900 text-white">ارزان‌ترین (کمترین قیمت)</option>
-                <option value="price_desc" className="bg-slate-900 text-white">گران‌ترین (بیشترین قیمت)</option>
-                <option value="meters_desc" className="bg-slate-900 text-white">بیشترین متراژ</option>
-                <option value="meters_asc" className="bg-slate-900 text-white">کمترین متراژ</option>
-                <option value="age_asc" className="bg-slate-900 text-white">نوسازترین (کمترین سن بنا)</option>
+                {UNIVERSAL_SORT_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value} className="bg-slate-900 text-white">
+                    {opt.label}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
@@ -2325,6 +2428,17 @@ export default function HomePage() {
           setActiveSavedFilterId(null);
           setCurrentPage(1);
         }}
+      />
+
+      <PropertyFilterStudioModal
+        isOpen={filterStudioOpen}
+        onClose={() => setFilterStudioOpen(false)}
+        value={studioFilterValue}
+        onChange={handleStudioFilterChange}
+        onReset={handleResetAllFilters}
+        matchCount={filteredProperties.length}
+        mode="home"
+        activeCity={activeCity}
       />
 
       <GuestCityOnboardingModal

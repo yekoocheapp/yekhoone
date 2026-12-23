@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { obfuscateApproximateCoords } from "@/lib/propertyPrivacy";
+import { parseSafePartnershipDocs } from "@yekhoone/shared";
 
 interface PolygonPoint {
   lat: number;
@@ -32,10 +32,17 @@ function isPointInPolygon(lat: number, lng: number, polygon: PolygonPoint[]): bo
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
-    const north = Number(searchParams.get("north"));
-    const south = Number(searchParams.get("south"));
-    const east = Number(searchParams.get("east"));
-    const west = Number(searchParams.get("west"));
+    const parseCoordParam = (key: string): number | null => {
+      const raw = searchParams.get(key);
+      if (raw === null || raw.trim() === "") return null;
+      const num = Number(raw);
+      return Number.isFinite(num) ? num : null;
+    };
+
+    const north = parseCoordParam("north");
+    const south = parseCoordParam("south");
+    const east = parseCoordParam("east");
+    const west = parseCoordParam("west");
     const province = searchParams.get("province")?.trim() || undefined;
     const city = searchParams.get("city")?.trim() || undefined;
     const dealType = searchParams.get("dealType")?.trim() || undefined;
@@ -58,16 +65,17 @@ export async function GET(request: Request) {
     }
 
     const hasValidBounds =
-      Number.isFinite(north) &&
-      Number.isFinite(south) &&
-      Number.isFinite(east) &&
-      Number.isFinite(west) &&
+      north !== null &&
+      south !== null &&
+      east !== null &&
+      west !== null &&
       north >= south &&
       east >= west;
 
+    // Show ONLY approved listings whose owner explicitly pinned an exact map location
     const where: Record<string, unknown> = {
       moderationStatus: "approved",
-      locationVisibility: { not: "hidden" },
+      locationVisibility: "exact",
     };
 
     if (hasValidBounds) {
@@ -109,12 +117,31 @@ export async function GET(request: Request) {
         postKind: true,
         meters: true,
         bedrooms: true,
+        floor: true,
+        totalFloors: true,
+        unitsPerFloor: true,
+        age: true,
+        orientation: true,
+        coolingSystem: true,
+        heatingSystem: true,
+        flooring: true,
+        deedStatus: true,
+        hasParking: true,
+        hasElevator: true,
+        hasStorage: true,
+        hasBalcony: true,
+        hasRoofGarden: true,
+        hasPoolSaunaJacuzzi: true,
+        hasFiberInternet: true,
+        hasCentralAntenna: true,
+        hasWaterPumpTank: true,
         totalPrice: true,
         pricePerMeter: true,
         deposit: true,
         rent: true,
         frontageMeters: true,
         streetWidth: true,
+        videoTourUrl: true,
         isBarter: true,
         isPartnership: true,
         hasVirtualTour: true,
@@ -124,25 +151,65 @@ export async function GET(request: Request) {
         lng: true,
         locationVisibility: true,
         locationRadiusMeters: true,
+        contactPreference: true,
+        agentRole: true,
+        agencyName: true,
+        viewsCount: true,
         createdAt: true,
+        agency: {
+          select: {
+            id: true,
+            name: true,
+            isVerified: true,
+          },
+        },
+        barterTerms: {
+          select: {
+            targetAsset: true,
+            targetAssetLabel: true,
+            cashDeltaTomans: true,
+            isDirectSwap: true,
+          },
+        },
         partnershipTerms: {
           select: {
             ownerSharePercent: true,
             builderSharePercent: true,
             belaAvazTomans: true,
             belaAvazBasis: true,
+            projectDurationMonths: true,
             netAreaMeters: true,
+            landShape: true,
+            plotPosition: true,
+            landSlope: true,
+            hasSoilTest: true,
+            permitStatus: true,
             zoningCode: true,
-            isWornTexture: true
-          }
-        }
+            permittedFloors: true,
+            isWornTexture: true,
+            canAggregate: true,
+            hasUtmMap: true,
+            occupancyStatus: true,
+            utilitiesJson: true,
+            inheritanceStatus: true,
+            legalIssuesJson: true,
+            documentsJson: true,
+          },
+        },
       },
     });
 
+    const exactValidRows = rows.filter(
+      (p) =>
+        Number.isFinite(p.lat) &&
+        Number.isFinite(p.lng) &&
+        !(p.lat === 0 && p.lng === 0)
+    );
+
     const filtered =
       polygon.length >= 3
-        ? rows.filter((p) => isPointInPolygon(p.lat, p.lng, polygon))
-        : rows;
+        ? exactValidRows.filter((p) => isPointInPolygon(p.lat, p.lng, polygon))
+        : exactValidRows;
 
     const items = filtered.map((p) => {
       let parsedImages: string[] = [];
@@ -152,17 +219,22 @@ export async function GET(request: Request) {
       } catch {
         parsedImages = [];
       }
-      const safeCoords =
-        p.locationVisibility === "exact"
-          ? { lat: p.lat, lng: p.lng }
-          : obfuscateApproximateCoords(p.id, p.lat, p.lng, p.locationRadiusMeters ?? 300);
+
+      const safePartnershipTerms = p.partnershipTerms
+        ? {
+            ...p.partnershipTerms,
+            documentsCount: parseSafePartnershipDocs(p.partnershipTerms.documentsJson).length,
+            documentsJson: undefined,
+          }
+        : null;
 
       return {
         ...p,
-        lat: safeCoords.lat,
-        lng: safeCoords.lng,
+        lat: p.lat,
+        lng: p.lng,
         images: parsedImages,
         coverImage: parsedImages[0] || "/property-default-cover.svg",
+        partnershipTerms: safePartnershipTerms,
       };
     });
 

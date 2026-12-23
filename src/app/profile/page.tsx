@@ -30,7 +30,6 @@ import {
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
 import CityLocationModal from "@/components/CityLocationModal";
-import MessengerAlertsPanel from "@/components/MessengerAlertsPanel";
 import BrandLogoUploader from "@/components/BrandLogoUploader";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import BuyerDashboardView from "@/components/profile/BuyerDashboardView";
@@ -64,7 +63,17 @@ export default function ProfilePage() {
   const { currentRole, setCurrentRole, baseUser, activeProvince, activeCity, locationReady, buyerProfile, logout } = useUser();
   const [cityModalOpen, setCityModalOpen] = useState(false);
   const requestedTab = useSyncExternalStore<string | null>(noopSubscribe, getClientRequestedTab, () => null);
+  const [notifTabOverride, setNotifTabOverride] = useState<string | null>(null);
+  const effectiveTab = notifTabOverride || requestedTab;
   const [roleSwitching, setRoleSwitching] = useState(false);
+
+  useEffect(() => {
+    const onOpenChatFromNotif = () => {
+      setNotifTabOverride("chat");
+    };
+    window.addEventListener("yekhoone:open-chat-from-notif", onOpenChatFromNotif);
+    return () => window.removeEventListener("yekhoone:open-chat-from-notif", onOpenChatFromNotif);
+  }, []);
 
   useEffect(() => {
     if (locationReady && (!baseUser || currentRole === "guest")) {
@@ -483,13 +492,27 @@ export default function ProfilePage() {
 
         {/* Role Dashboard Views */}
         {currentRole === "admin" ? (
-          <AdminDashboardView initialTab={requestedTab === "chat" ? "chat" : undefined} />
+          <AdminDashboardView
+            initialTab={
+              effectiveTab === "chat"
+                ? "chat"
+                : effectiveTab === "alerts"
+                ? "alerts"
+                : undefined
+            }
+          />
         ) : currentRole === "agent" ? (
           isPendingAgencyAgent ? (
             <PendingAgencyGateCard />
           ) : (
             <AgentDashboardView
-              initialTab={requestedTab === "chat" ? "chat" : undefined}
+              initialTab={
+                effectiveTab === "chat"
+                  ? "chat"
+                  : effectiveTab === "alerts"
+                  ? "alerts"
+                  : undefined
+              }
               onOpenSettings={() => {
                 setSelectedNewRole(toSwitchableRole(currentRole));
                 setRoleErrorMsg(null);
@@ -501,7 +524,13 @@ export default function ProfilePage() {
           )
         ) : currentRole === "seller" ? (
           <SellerDashboardView
-            initialTab={requestedTab === "chat" ? "chat" : undefined}
+            initialTab={
+              effectiveTab === "chat"
+                ? "chat"
+                : effectiveTab === "alerts"
+                ? "alerts"
+                : undefined
+            }
             onOpenSettings={() => {
               setSelectedNewRole(toSwitchableRole(currentRole));
               setRoleErrorMsg(null);
@@ -512,7 +541,13 @@ export default function ProfilePage() {
           />
         ) : currentRole === "developer" ? (
           <DeveloperDashboardView
-            initialTab={requestedTab === "chat" ? "chat" : undefined}
+            initialTab={
+              effectiveTab === "chat"
+                ? "chat"
+                : effectiveTab === "alerts"
+                ? "alerts"
+                : undefined
+            }
             onOpenSettings={() => {
               setSelectedNewRole(toSwitchableRole(currentRole));
               setRoleErrorMsg(null);
@@ -524,10 +559,12 @@ export default function ProfilePage() {
         ) : currentRole === "agency" ? (
           <AgencyDashboardView
             initialTab={
-              requestedTab === "agents"
+              effectiveTab === "agents"
                 ? "agents"
-                : requestedTab === "chat"
+                : effectiveTab === "chat"
                 ? "chat"
+                : effectiveTab === "alerts"
+                ? "alerts"
                 : undefined
             }
             onOpenSettings={() => {
@@ -539,11 +576,16 @@ export default function ProfilePage() {
             }}
           />
         ) : (
-          <BuyerDashboardView initialTab={requestedTab === "chat" ? "chat" : undefined} />
+          <BuyerDashboardView
+            initialTab={
+              effectiveTab === "chat"
+                ? "chat"
+                : effectiveTab === "alerts"
+                ? "alerts"
+                : undefined
+            }
+          />
         )}
-
-        {/* Omni-Channel Messenger Bots & Real-Time Property Alert Panel */}
-        {!isPendingAgencyAgent && <MessengerAlertsPanel />}
       </main>
 
       {/* ==================== SETTINGS MODAL: ROLE CHANGE & DANGER ZONE ==================== */}

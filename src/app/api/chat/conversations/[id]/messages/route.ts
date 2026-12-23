@@ -12,6 +12,7 @@ import {
   isWithinAllowedHours
 } from "@/lib/contactSchedule";
 import { isUserTyping, setUserTyping } from "@/lib/chatTypingStore";
+import { sendMobilePushNotification } from "@/lib/mobilePush";
 
 const ONLINE_THRESHOLD_MS = 90 * 1000;
 const ALLOWED_MESSAGE_TYPES = new Set(["text", "image", "document", "voice", "location"]);
@@ -389,7 +390,9 @@ export async function POST(
     `;
 
     await prisma.$executeRaw`
-      UPDATE ChatConversation SET updatedAt = ${nowIso} WHERE id = ${conv.id}
+      UPDATE ChatConversation
+      SET updatedAt = ${nowIso}, deletedForBuyer = 0, deletedForOwner = 0
+      WHERE id = ${conv.id}
     `;
 
     setUserTyping(conv.id, user.id, false);
@@ -407,6 +410,16 @@ export async function POST(
         INSERT INTO Notification (id, userId, type, title, message, propertyId, isRead, createdAt)
         VALUES (${ntfId}, ${recipientId}, 'chat', ${ntfTitle}, ${ntfMessage}, ${Number(conv.propertyId)}, 0, ${nowIso})
       `;
+      void sendMobilePushNotification(recipientId, {
+        title: ntfTitle,
+        body: preview,
+        data: {
+          type: "chat",
+          conversationId: conv.id,
+          propertyId: Number(conv.propertyId),
+          senderName: user.fullName,
+        },
+      });
     } catch (notifErr) {
       console.warn("Non-fatal chat notification error:", notifErr);
     }

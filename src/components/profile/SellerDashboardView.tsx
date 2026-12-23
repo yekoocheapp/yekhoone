@@ -12,6 +12,7 @@ import { TEHRAN_DISTRICT_CENTERS } from "@/components/LocationMapPicker";
 import BookmarkedPropertiesPanel from "@/components/profile/BookmarkedPropertiesPanel";
 import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
 import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
+import MessengerAlertsPanel from "@/components/MessengerAlertsPanel";
 import { UndoDeleteToast, type PendingUndoItem } from "@/components/UndoDeleteToast";
 import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
 import { formatRelativePostedTime } from "@/lib/relativeTime";
@@ -20,6 +21,7 @@ import {
   Bookmark,
   BarChart3,
   MessageSquare,
+  Radio,
   Home,
   ShieldCheck,
   CheckCircle2,
@@ -150,7 +152,7 @@ const PROPERTY_TYPE_OPTIONS = [
   "مغازه و تجاری"
 ];
 
-export type SellerTab = "properties" | "chat" | "analytics" | "favorites" | "proposals" | "neshasst" | "resume" | "settings";
+export type SellerTab = "properties" | "chat" | "alerts" | "analytics" | "favorites" | "proposals" | "neshasst" | "resume" | "settings";
 
 interface SellerDashboardViewProps {
   initialTab?: SellerTab;
@@ -808,6 +810,19 @@ export default function SellerDashboardView({
 
           <button
             type="button"
+            onClick={() => setActiveTab("alerts")}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
+              activeTab === "alerts"
+                ? "bg-gradient-to-l from-amber-500 to-amber-600 text-slate-950 shadow-md shadow-amber-500/20"
+                : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
+            }`}
+          >
+            <Radio className="w-4 h-4" />
+            <span>ربات‌ها و گوش‌به‌زنگ</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveTab("analytics")}
             className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
               activeTab === "analytics"
@@ -860,6 +875,9 @@ export default function SellerDashboardView({
 
       {/* TAB: Chat Inbox */}
       {activeTab === "chat" && <ChatInboxPanel />}
+
+      {/* TAB: Messenger Bots & Alerts */}
+      {activeTab === "alerts" && <MessengerAlertsPanel />}
 
       {/* TAB: Views Analytics */}
       {activeTab === "analytics" && <ViewsAnalyticsPanel />}

@@ -24,6 +24,7 @@ import PropertySubmissionForm from "@/components/PropertySubmissionForm";
 import BookmarkedPropertiesPanel from "@/components/profile/BookmarkedPropertiesPanel";
 import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
 import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
+import MessengerAlertsPanel from "@/components/MessengerAlertsPanel";
 import { UndoDeleteToast, type PendingUndoItem } from "@/components/UndoDeleteToast";
 import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
 import { formatRelativePostedTime } from "@/lib/relativeTime";
@@ -32,6 +33,7 @@ import {
   Bookmark,
   BarChart3,
   MessageSquare,
+  Radio,
   Phone,
   CheckCircle2,
   Save,
@@ -209,7 +211,7 @@ const PROPERTY_TYPE_OPTIONS = [
   "مغازه و تجاری"
 ];
 
-export type AgentTab = "listings" | "chat" | "analytics" | "favorites" | "affiliation" | "leads" | "neshasst" | "license";
+export type AgentTab = "listings" | "chat" | "alerts" | "analytics" | "favorites" | "affiliation" | "leads" | "neshasst" | "license";
 
 interface AgentDashboardViewProps {
   initialTab?: AgentTab;
@@ -865,6 +867,19 @@ export default function AgentDashboardView({
 
           <button
             type="button"
+            onClick={() => setActiveTab("alerts")}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
+              activeTab === "alerts"
+                ? "bg-gradient-to-l from-amber-500 to-amber-600 text-slate-950 shadow-md shadow-amber-500/20"
+                : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
+            }`}
+          >
+            <Radio className="w-4 h-4" />
+            <span>ربات‌ها و گوش‌به‌زنگ</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveTab("analytics")}
             className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
               activeTab === "analytics"
@@ -917,6 +932,9 @@ export default function AgentDashboardView({
 
       {/* TAB: Chat Inbox */}
       {activeTab === "chat" && <ChatInboxPanel />}
+
+      {/* TAB: Messenger Bots & Alerts */}
+      {activeTab === "alerts" && <MessengerAlertsPanel />}
 
       {/* TAB: Views Analytics */}
       {activeTab === "analytics" && <ViewsAnalyticsPanel />}

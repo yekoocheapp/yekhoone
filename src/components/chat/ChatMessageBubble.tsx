@@ -1,7 +1,8 @@
 "use client";
 
-import React from "react";
+import React, { useRef } from "react";
 import Link from "next/link";
+import WebThanosOverlay from "@/components/chat/WebThanosOverlay";
 import {
   Check,
   CheckCheck,
@@ -112,10 +113,12 @@ function formatDurationFa(sec?: number | null): string {
 
 export default function ChatMessageBubble({
   message,
+  isDeleting = false,
   onStartEdit,
   onRequestDelete
 }: {
   message: RichChatMessage;
+  isDeleting?: boolean;
   onStartEdit?: (message: RichChatMessage) => void;
   onRequestDelete?: (message: RichChatMessage) => void;
 }) {
@@ -123,12 +126,18 @@ export default function ChatMessageBubble({
   const type = m.messageType || "text";
   const canEdit = Boolean(m.isMine && type === "text" && onStartEdit);
   const canDelete = Boolean(onRequestDelete);
+  const bubbleRef = useRef<HTMLDivElement | null>(null);
 
   // In RTL (dir="rtl"):
   // - justify-end => LEFT side (پیغام‌دهنده / من)
   // - justify-start => RIGHT side (پیغام‌گیرنده / طرف مقابل)
   return (
-    <div className={`group flex items-end gap-1.5 ${m.isMine ? "justify-end" : "justify-start"}`}>
+    <div
+      dir="rtl"
+      className={`group flex items-end gap-1.5 ${m.isMine ? "justify-end" : "justify-start"} ${
+        isDeleting ? "yk-thanos-row" : ""
+      }`}
+    >
       {/* Hover Action Buttons placed neatly beside the bubble (Right of left-aligned sent bubbles) */}
       {m.isMine && (canEdit || canDelete) && (
         <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0 mb-1">
@@ -157,8 +166,14 @@ export default function ChatMessageBubble({
         </div>
       )}
 
+      <div className="relative max-w-[82%] sm:max-w-[76%]">
+        {isDeleting && (
+          <WebThanosOverlay targetRef={bubbleRef} isMine={m.isMine} />
+        )}
+
       <div
-        className={`max-w-[82%] sm:max-w-[76%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed shadow-sm space-y-2 ${
+        ref={bubbleRef}
+        className={`rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed shadow-sm space-y-2 ${
           m.isMine
             ? "bg-amber-500/15 border border-amber-500/35 text-amber-50 rounded-tl-sm"
             : "bg-slate-800/95 text-slate-100 border border-slate-700/80 rounded-tr-sm"
@@ -419,6 +434,7 @@ export default function ChatMessageBubble({
               </span>
             ))}
         </div>
+      </div>
       </div>
 
       {/* Hover Delete Button for Incoming Messages (Left of right-aligned incoming bubbles) */}

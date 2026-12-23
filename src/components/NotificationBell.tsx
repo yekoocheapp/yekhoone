@@ -288,7 +288,9 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
 
                 const targetHref =
                   item.type === "chat"
-                    ? "/profile?tab=chat"
+                    ? item.propertyId
+                      ? `/profile?tab=chat&openProperty=${item.propertyId}`
+                      : "/profile?tab=chat"
                     : item.type === "agency_agent_request" || item.type === "agency_agent_left"
                     ? "/profile?tab=agents"
                     : item.type === "agency_invitation_received"
@@ -306,6 +308,14 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
                     onClick={() => {
                       if (!item.isRead) handleMarkAsRead(item.id);
                       setOpen(false);
+                      if (item.type === "chat" && item.propertyId && typeof window !== "undefined") {
+                        (window as unknown as { __ykPendingNotifPropertyId?: number }).__ykPendingNotifPropertyId = item.propertyId;
+                        window.dispatchEvent(
+                          new CustomEvent("yekhoone:open-chat-from-notif", {
+                            detail: { propertyId: item.propertyId }
+                          })
+                        );
+                      }
                     }}
                     className="block"
                   >

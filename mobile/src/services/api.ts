@@ -290,6 +290,103 @@ export async function uploadCompressedBrandLogo(uri: string): Promise<string> {
   throw new Error("حجم لوگو حتی پس از فشرده‌سازی بیش از ۵ مگابایت است.");
 }
 
+export async function uploadChatFile(
+  file: {
+    uri: string;
+    name: string;
+    type: string;
+  },
+  kind: "image" | "document" | "voice",
+  onProgress?: (percent: number) => void
+): Promise<{
+  url: string;
+  fileName: string;
+  fileMime: string;
+  fileSize: number;
+  messageType: "image" | "document" | "voice";
+}> {
+  const token = await secureTokenStorage.getAccessToken();
+  const formData = new FormData();
+  formData.append("file", {
+    uri: file.uri,
+    name: file.name,
+    type: file.type,
+  } as never);
+  formData.append("kind", kind);
+
+  return await new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${API_BASE_URL}/api/chat/upload`);
+    xhr.timeout = 120_000;
+
+    if (token) {
+      xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    }
+    xhr.setRequestHeader("x-client-platform", Platform.OS === "ios" ? "ios" : "android");
+    xhr.setRequestHeader("Accept", "application/json");
+
+    if (xhr.upload && onProgress) {
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && event.total > 0) {
+          onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+        }
+      };
+    }
+
+    xhr.onload = () => {
+      let data: {
+        success?: boolean;
+        url?: string;
+        fileName?: string;
+        fileMime?: string;
+        fileSize?: number;
+        messageType?: "image" | "document" | "voice";
+        error?: string;
+      } = {};
+      try {
+        data = JSON.parse(xhr.responseText || "{}") as typeof data;
+      } catch {
+        data = {};
+      }
+      if (xhr.status < 200 || xhr.status >= 300 || !data.url) {
+        reject(new Error(data.error || "خطا در آپلود فایل چت"));
+        return;
+      }
+      resolve({
+        url: data.url,
+        fileName: data.fileName || file.name,
+        fileMime: data.fileMime || file.type,
+        fileSize: Number(data.fileSize || 0),
+        messageType: data.messageType || kind,
+      });
+    };
+
+    xhr.onerror = () => reject(new Error("خطا در اتصال به سرور هنگام ارسال فایل"));
+    xhr.ontimeout = () => reject(new Error("زمان آپلود فایل به پایان رسید."));
+    xhr.send(formData);
+  });
+}
+
+export async function uploadCompressedChatImage(
+  uri: string,
+  onProgress?: (percent: number) => void
+) {
+  const manipulated = await manipulateAsync(
+    uri,
+    [{ resize: { width: 1280 } }],
+    { compress: 0.78, format: SaveFormat.JPEG }
+  );
+  return uploadChatFile(
+    {
+      uri: manipulated.uri,
+      name: `chat-img-${Date.now()}.jpg`,
+      type: "image/jpeg",
+    },
+    "image",
+    onProgress
+  );
+}
+
 export async function reverseGeocodeLocation(params: {
   lat: number;
   lng: number;

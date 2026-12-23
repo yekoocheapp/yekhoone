@@ -1,32 +1,149 @@
-import React from "react";
+import React, { useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Pressable,
   RefreshControl,
   SafeAreaView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { useRouter } from "expo-router";
-import { useQuery } from "@tanstack/react-query";
-import { MessageSquare, Lock } from "lucide-react-native";
-import { formatRelativeTimeFa, toPersianDigits } from "@yekhoone/shared";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import * as Haptics from "expo-haptics";
+import {
+  CheckSquare,
+  Lock,
+  MessageSquare,
+  Search,
+  Square,
+  Trash2,
+  X,
+} from "lucide-react-native";
+import {
+  formatRelativeTimeFa,
+  getRoleLabelFa,
+  toPersianDigits,
+} from "@yekhoone/shared";
 import { useApp } from "../../src/context/AppContext";
 import { apiClient } from "../../src/services/api";
 import { COLORS, FONTS, RADIUS } from "../../src/theme/tokens";
 
+const AVATAR_COLORS = [
+  "#0ea5e9",
+  "#10b981",
+  "#8b5cf6",
+  "#ec4899",
+  "#f59e0b",
+  "#14b8a6",
+  "#6366f1",
+  "#ef4444",
+];
+
+function getAvatarColor(seed: string): string {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash = (hash * 31 + seed.charCodeAt(i)) | 0;
+  }
+  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
+}
+
+function getMessagePreview(msg?: { body?: string; messageType?: string } | null): string {
+  if (!msg) return "گفتگو را شروع کنید...";
+  if (msg.body && msg.body.trim()) return msg.body.trim();
+  switch (msg.messageType) {
+    case "image":
+      return "📷 تصویر";
+    case "voice":
+      return "🎤 پیام صوتی";
+    case "document":
+      return "📎 فایل پیوست";
+    case "location":
+      return "📍 موقعیت مکانی";
+    default:
+      return "پیام جدید";
+  }
+}
+
 export default function ChatListScreen() {
   const router = useRouter();
-  const { user } = useApp();
+  const queryClient = useQueryClient();
+  const { user, unreadChatCount } = useApp();
+  const [search, setSearch] = useState("");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [deleting, setDeleting] = useState(false);
+
+  const selectionMode = selectedIds.length > 0;
 
   const { data, isLoading, isRefetching, refetch } = useQuery({
     queryKey: ["conversations"],
     queryFn: () => apiClient.getConversations(),
-    enabled: Boolean(user),
-    refetchInterval: 15_000,
+    enabled: Boolean(user && !user.isRestrictedAsGuest),
+    refetchInterval: 8_000,
   });
+
+  const filteredConversations = useMemo(() => {
+    const raw = data?.conversations || [];
+    const q = search.trim().toLowerCase();
+    if (!q) return raw;
+    return raw.filter((c) => {
+      const hay = `${c.otherParty?.fullName || ""} ${c.property?.title || ""} ${c.lastMessage?.body || ""}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [data?.conversations, search]);
+
+  const allSelected =
+    filteredConversations.length > 0 &&
+    filteredConversations.every((c) => selectedIds.includes(c.id));
+
+  const toggleSelectId = (convId: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(convId) ? prev.filter((x) => x !== convId) : [...prev, convId]
+    );
+  };
+
+  const toggleSelectAll = () => {
+    if (allSelected) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(filteredConversations.map((c) => c.id));
+    }
+  };
+
+  const confirmDeleteSelected = () => {
+    if (selectedIds.length === 0 || deleting) return;
+    const countLabel = toPersianDigits(selectedIds.length);
+    Alert.alert(
+      "حذف گفتگوها",
+      `آیا از حذف ${countLabel} گفتگوی انتخاب‌شده مطمئن هستید؟`,
+      [
+        { text: "انصراف", style: "cancel" },
+        {
+          text: "بله، حذف شود",
+          style: "destructive",
+          onPress: () => {
+            setDeleting(true);
+            apiClient
+              .deleteConversations({ ids: selectedIds })
+              .then(() => {
+                setSelectedIds([]);
+                void queryClient.invalidateQueries({ queryKey: ["conversations"] });
+              })
+              .catch((e: unknown) => {
+                Alert.alert(
+                  "خطا",
+                  e instanceof Error ? e.message : "حذف گفتگوها ناموفق بود."
+                );
+              })
+              .finally(() => setDeleting(false));
+          },
+        },
+      ]
+    );
+  };
 
   if (!user) {
     return (
@@ -55,13 +172,82 @@ export default function ChatListScreen() {
     );
   }
 
-  const conversations = data?.conversations || [];
-
   return (
     <SafeAreaView style={styles.root}>
       <View style={styles.header}>
-        <MessageSquare size={20} color={COLORS.amber} />
-        <Text style={styles.headerTitle}>گفتگوهای ملکی</Text>
+        {selectionMode ? (
+          <View style={styles.selectionBar}>
+            <Pressable
+              onPress={() => setSelectedIds([])}
+              style={styles.selIconBtn}
+              hitSlop={8}
+            >
+              <X size={19} color={COLORS.textPrimary} />
+            </Pressable>
+
+            <Text style={styles.selCountText}>
+              {toPersianDigits(selectedIds.length)} انتخاب شده
+            </Text>
+
+            <View style={styles.selActions}>
+              <Pressable onPress={toggleSelectAll} style={styles.selAllBtn}>
+                {allSelected ? (
+                  <CheckSquare size={15} color={COLORS.amberLight} />
+                ) : (
+                  <Square size={15} color={COLORS.textSecondary} />
+                )}
+                <Text style={styles.selAllText}>
+                  {allSelected ? "لغو همه" : "انتخاب همه"}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={confirmDeleteSelected}
+                disabled={deleting}
+                style={styles.selDeleteBtn}
+              >
+                {deleting ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <>
+                    <Trash2 size={15} color="#ffffff" />
+                    <Text style={styles.selDeleteText}>حذف</Text>
+                  </>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        ) : (
+          <View style={styles.headerTop}>
+            <View style={styles.titleRow}>
+              <MessageSquare size={20} color={COLORS.amber} />
+              <Text style={styles.headerTitle}>گفتگوهای یه خونه</Text>
+              {unreadChatCount > 0 ? (
+                <View style={styles.headerUnreadPill}>
+                  <Text style={styles.headerUnreadText}>
+                    {toPersianDigits(unreadChatCount)} پیام جدید
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          </View>
+        )}
+
+        <View style={styles.searchBar}>
+          <Search size={15} color={COLORS.textMuted} />
+          <TextInput
+            value={search}
+            onChangeText={setSearch}
+            placeholder="جستجو در نام کاربر یا عنوان آگهی..."
+            placeholderTextColor={COLORS.textMuted}
+            style={styles.searchInput}
+          />
+          {search ? (
+            <Pressable onPress={() => setSearch("")} hitSlop={8}>
+              <X size={15} color={COLORS.textMuted} />
+            </Pressable>
+          ) : null}
+        </View>
       </View>
 
       {isLoading ? (
@@ -70,8 +256,10 @@ export default function ChatListScreen() {
         </View>
       ) : (
         <FlatList
-          data={conversations}
+          data={filteredConversations}
           keyExtractor={(item) => item.id}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           refreshControl={
             <RefreshControl
               refreshing={isRefetching}
@@ -81,48 +269,99 @@ export default function ChatListScreen() {
               tintColor={COLORS.amber}
             />
           }
-          renderItem={({ item }) => (
-            <Pressable
-              onPress={() => router.push(`/chat/${item.id}`)}
-              style={styles.row}
-            >
-              <View style={styles.avatar}>
-                <Text style={styles.avatarText}>
-                  {(item.otherParty?.fullName || "ک").slice(0, 1)}
-                </Text>
-                {item.otherParty?.isOnline && <View style={styles.onlineDot} />}
-              </View>
+          renderItem={({ item }) => {
+            const name = item.otherParty?.fullName || "کاربر یه خونه";
+            const avatarBg = getAvatarColor(item.otherParty?.id || name);
+            const roleLabel = item.otherParty?.role ? getRoleLabelFa(item.otherParty.role) : "";
+            const isMineLast = item.lastMessage?.senderId === user.id;
+            const preview = getMessagePreview(item.lastMessage);
+            const hasUnread = Boolean(item.unreadCount && item.unreadCount > 0);
+            const isSelected = selectedIds.includes(item.id);
 
-              <View style={styles.info}>
-                <View style={styles.topLine}>
-                  <Text style={styles.name} numberOfLines={1}>
-                    {item.otherParty?.fullName || "کاربر یه خونه"}
-                  </Text>
-                  <Text style={styles.time}>
-                    {formatRelativeTimeFa(item.lastMessage?.createdAt || item.updatedAt)}
-                  </Text>
+            return (
+              <Pressable
+                onPress={() => {
+                  if (selectionMode) {
+                    toggleSelectId(item.id);
+                  } else {
+                    router.push(`/chat/${item.id}`);
+                  }
+                }}
+                onLongPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
+                    () => undefined
+                  );
+                  toggleSelectId(item.id);
+                }}
+                delayLongPress={260}
+                style={({ pressed }) => [
+                  styles.row,
+                  isSelected && styles.rowSelected,
+                  pressed && styles.rowPressed,
+                ]}
+              >
+                {selectionMode ? (
+                  <View style={styles.rowCheckWrap}>
+                    {isSelected ? (
+                      <CheckSquare size={20} color={COLORS.amber} />
+                    ) : (
+                      <Square size={20} color={COLORS.textMuted} />
+                    )}
+                  </View>
+                ) : null}
+                <View style={[styles.avatar, { backgroundColor: avatarBg }]}>
+                  <Text style={styles.avatarText}>{name.trim().slice(0, 1) || "ک"}</Text>
+                  {item.otherParty?.isOnline ? <View style={styles.onlineDot} /> : null}
                 </View>
 
-                <Text style={styles.propTitle} numberOfLines={1}>
-                  {item.property?.title || `آگهی شماره ${toPersianDigits(item.propertyId)}`}
-                </Text>
-
-                <View style={styles.bottomLine}>
-                  <Text style={styles.preview} numberOfLines={1}>
-                    {item.lastMessage?.body || "گفتگو را شروع کنید..."}
-                  </Text>
-                  {Boolean(item.unreadCount && item.unreadCount > 0) && (
-                    <View style={styles.unreadBadge}>
-                      <Text style={styles.unreadText}>{toPersianDigits(item.unreadCount)}</Text>
+                <View style={styles.info}>
+                  <View style={styles.topLine}>
+                    <View style={styles.nameGroup}>
+                      <Text style={styles.name} numberOfLines={1}>
+                        {name}
+                      </Text>
+                      {roleLabel ? (
+                        <View style={styles.roleTag}>
+                          <Text style={styles.roleTagText}>{roleLabel}</Text>
+                        </View>
+                      ) : null}
                     </View>
-                  )}
+                    <Text style={[styles.time, hasUnread && styles.timeUnread]}>
+                      {formatRelativeTimeFa(item.lastMessage?.createdAt || item.updatedAt)}
+                    </Text>
+                  </View>
+
+                  <Text style={styles.propTitle} numberOfLines={1}>
+                    {item.property?.title || `آگهی شماره ${toPersianDigits(item.propertyId)}`}
+                  </Text>
+
+                  <View style={styles.bottomLine}>
+                    <Text
+                      style={[
+                        styles.preview,
+                        hasUnread && styles.previewUnread,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {isMineLast ? `شما: ${preview}` : preview}
+                    </Text>
+                    {hasUnread ? (
+                      <View style={styles.unreadBadge}>
+                        <Text style={styles.unreadText}>
+                          {toPersianDigits(item.unreadCount || 0)}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
                 </View>
-              </View>
-            </Pressable>
-          )}
+              </Pressable>
+            );
+          }}
           ListEmptyComponent={
             <View style={styles.emptyBox}>
-              <Text style={styles.emptyTitle}>هنوز گفتگویی ثبت نشده است</Text>
+              <Text style={styles.emptyTitle}>
+                {search.trim() ? "گفتگویی با این عبارت پیدا نشد" : "هنوز گفتگویی ثبت نشده است"}
+              </Text>
               <Text style={styles.emptySub}>
                 از صفحه هر آگهی می‌توانید چت مستقیم با مالک یا مشاور را شروع کنید.
               </Text>
@@ -137,16 +376,56 @@ export default function ChatListScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: COLORS.bg },
   header: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    paddingBottom: 10,
     backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
+    gap: 10,
+  },
+  headerTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
   },
   headerTitle: { fontFamily: FONTS.black, fontSize: 16, color: COLORS.textPrimary },
+  headerUnreadPill: {
+    backgroundColor: "rgba(244, 63, 94, 0.18)",
+    borderWidth: 1,
+    borderColor: "rgba(244, 63, 94, 0.45)",
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: RADIUS.full,
+  },
+  headerUnreadText: {
+    fontFamily: FONTS.bold,
+    fontSize: 10,
+    color: COLORS.rose,
+  },
+  searchBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADIUS.full,
+    paddingHorizontal: 12,
+    height: 38,
+  },
+  searchInput: {
+    flex: 1,
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    color: COLORS.textPrimary,
+    textAlign: "right",
+  },
   center: {
     flex: 1,
     backgroundColor: COLORS.bg,
@@ -159,44 +438,148 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    padding: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+    borderBottomColor: "rgba(148, 163, 184, 0.08)",
   },
-  avatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 16,
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.borderAmber,
+  rowPressed: {
+    backgroundColor: "rgba(255, 255, 255, 0.04)",
+  },
+  rowSelected: {
+    backgroundColor: "rgba(245, 158, 11, 0.12)",
+  },
+  rowCheckWrap: {
     alignItems: "center",
     justifyContent: "center",
   },
-  avatarText: { fontFamily: FONTS.black, fontSize: 18, color: COLORS.amberLight },
+  selectionBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  selIconBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: COLORS.surfaceElevated,
+  },
+  selCountText: {
+    fontFamily: FONTS.black,
+    fontSize: 13,
+    color: COLORS.textPrimary,
+    flex: 1,
+    textAlign: "right",
+  },
+  selActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  selAllBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: RADIUS.full,
+    backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  selAllText: {
+    fontFamily: FONTS.bold,
+    fontSize: 11,
+    color: COLORS.textPrimary,
+  },
+  selDeleteBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: RADIUS.full,
+    backgroundColor: COLORS.rose,
+  },
+  selDeleteText: {
+    fontFamily: FONTS.black,
+    fontSize: 11,
+    color: "#ffffff",
+  },
+  avatar: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarText: { fontFamily: FONTS.black, fontSize: 19, color: "#ffffff" },
   onlineDot: {
     position: "absolute",
-    bottom: -2,
-    right: -2,
-    width: 12,
-    height: 12,
-    borderRadius: 6,
+    bottom: 1,
+    right: 1,
+    width: 13,
+    height: 13,
+    borderRadius: 6.5,
     backgroundColor: COLORS.emerald,
     borderWidth: 2,
     borderColor: COLORS.bg,
   },
-  info: { flex: 1, gap: 3 },
-  topLine: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  name: { fontFamily: FONTS.black, fontSize: 14, color: COLORS.textPrimary, flex: 1 },
+  info: { flex: 1, gap: 2 },
+  topLine: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 6,
+  },
+  nameGroup: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minWidth: 0,
+  },
+  name: { fontFamily: FONTS.black, fontSize: 14, color: COLORS.textPrimary, flexShrink: 1 },
+  roleTag: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: RADIUS.full,
+    backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  roleTagText: {
+    fontFamily: FONTS.bold,
+    fontSize: 9,
+    color: COLORS.textMuted,
+  },
   time: { fontFamily: FONTS.regular, fontSize: 10, color: COLORS.textMuted },
-  propTitle: { fontFamily: FONTS.bold, fontSize: 11, color: COLORS.amber },
-  bottomLine: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  preview: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.textSecondary, flex: 1 },
+  timeUnread: { color: COLORS.amber, fontFamily: FONTS.bold },
+  propTitle: { fontFamily: FONTS.bold, fontSize: 11, color: COLORS.amberLight, textAlign: "right" },
+  bottomLine: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 8,
+  },
+  preview: {
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    flex: 1,
+    textAlign: "right",
+  },
+  previewUnread: {
+    color: COLORS.textPrimary,
+    fontFamily: FONTS.bold,
+  },
   unreadBadge: {
-    backgroundColor: COLORS.amber,
-    minWidth: 20,
-    height: 20,
-    borderRadius: 10,
+    backgroundColor: COLORS.emerald,
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 6,

@@ -5,6 +5,7 @@ import Link from "next/link";
 import BookmarkedPropertiesPanel from "@/components/profile/BookmarkedPropertiesPanel";
 import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
 import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
+import MessengerAlertsPanel from "@/components/MessengerAlertsPanel";
 import CmsSiteControlPanel from "@/components/profile/cms/CmsSiteControlPanel";
 import { useUser } from "@/context/UserContext";
 import {
@@ -19,6 +20,7 @@ import {
   Bookmark,
   BarChart3,
   MessageSquare,
+  Radio,
   Users,
   Building2,
   FileText,
@@ -225,6 +227,7 @@ export type AdminDashboardTab =
   | "reports"
   | "audit_logs"
   | "chat"
+  | "alerts"
   | "analytics"
   | "favorites";
 
@@ -857,6 +860,7 @@ export default function AdminDashboardView({
           { id: "reports", label: "گزارش‌های تخلف", icon: AlertTriangle, allowed: hasAdminPermission(effectiveAdminRole, "moderation:reports") },
           { id: "audit_logs", label: "دفترچه ثبت وقایع", icon: History, allowed: hasAdminPermission(effectiveAdminRole, "audit:read") },
           { id: "chat", label: "گفتگوها و چت", icon: MessageSquare, allowed: true },
+          { id: "alerts", label: "ربات‌ها و گوش‌به‌زنگ", icon: Radio, allowed: true },
           { id: "analytics", label: "آمار بازدید", icon: BarChart3, allowed: true },
           { id: "favorites", label: "نشان‌شده‌ها", icon: Bookmark, allowed: true }
         ].filter(t => t.allowed).map(t => {
@@ -889,6 +893,9 @@ export default function AdminDashboardView({
 
       {/* TAB: CHAT INBOX */}
       {activeTab === "chat" && <ChatInboxPanel />}
+
+      {/* TAB: MESSENGER BOTS & ALERTS */}
+      {activeTab === "alerts" && <MessengerAlertsPanel />}
 
       {/* TAB: VIEWS ANALYTICS */}
       {activeTab === "analytics" && <ViewsAnalyticsPanel />}

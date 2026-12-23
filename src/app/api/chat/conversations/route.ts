@@ -122,7 +122,8 @@ export async function GET() {
       INNER JOIN Property p ON p.id = c.propertyId
       INNER JOIN User b ON b.id = c.buyerId
       INNER JOIN User o ON o.id = c.ownerId
-      WHERE c.buyerId = ${user.id} OR c.ownerId = ${user.id}
+      WHERE (c.buyerId = ${user.id} AND c.deletedForBuyer = 0)
+         OR (c.ownerId = ${user.id} AND c.deletedForOwner = 0)
       ORDER BY c.updatedAt DESC
     `;
 
@@ -353,8 +354,14 @@ export async function POST(request: Request) {
     if (!convId) {
       convId = `conv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
       await prisma.$executeRaw`
-        INSERT INTO ChatConversation (id, propertyId, buyerId, ownerId, createdAt, updatedAt)
-        VALUES (${convId}, ${propertyId}, ${user.id}, ${ownerId}, ${nowIso}, ${nowIso})
+        INSERT INTO ChatConversation (id, propertyId, buyerId, ownerId, deletedForBuyer, deletedForOwner, createdAt, updatedAt)
+        VALUES (${convId}, ${propertyId}, ${user.id}, ${ownerId}, 0, 0, ${nowIso}, ${nowIso})
+      `;
+    } else {
+      await prisma.$executeRaw`
+        UPDATE ChatConversation
+        SET deletedForBuyer = 0, updatedAt = ${nowIso}
+        WHERE id = ${convId}
       `;
     }
 
@@ -394,6 +401,100 @@ export async function POST(request: Request) {
     console.error("POST /api/chat/conversations error:", error);
     return NextResponse.json(
       { error: "خطا در ایجاد یا بارگذاری گفتگو" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json(
+        { error: "برای حذف گفتگوها، لطفاً ابتدا وارد حساب کاربری خود شوید." },
+        { status: 401 }
+      );
+    }
+
+    const body = await request.json().catch(() => ({}));
+    const deleteAll = body?.all === true;
+    const rawIds = Array.isArray(body?.ids) ? body.ids : [];
+    const targetIds = Array.from(
+      new Set(
+        rawIds
+          .filter((x: unknown): x is string => typeof x === "string")
+          .map((s: string) => s.trim())
+          .filter(Boolean)
+      )
+    ).slice(0, 200);
+
+    if (!deleteAll && targetIds.length === 0) {
+      return NextResponse.json(
+        { error: "هیچ گفتگویی برای حذف انتخاب نشده است." },
+        { status: 400 }
+      );
+    }
+
+    const userConvs = await prisma.$queryRaw<
+      Array<{ id: string; buyerId: string; ownerId: string }>
+    >`
+      SELECT id, buyerId, ownerId
+      FROM ChatConversation
+      WHERE (buyerId = ${user.id} AND deletedForBuyer = 0)
+         OR (ownerId = ${user.id} AND deletedForOwner = 0)
+    `;
+
+    const idSet = new Set(targetIds);
+    const matching = deleteAll
+      ? userConvs
+      : userConvs.filter((c) => idSet.has(c.id));
+
+    let deletedCount = 0;
+    for (const conv of matching) {
+      const isOwner = conv.ownerId === user.id;
+      const isBuyer = conv.buyerId === user.id;
+
+      if (isOwner) {
+        await prisma.$executeRaw`
+          UPDATE ChatConversation SET deletedForOwner = 1 WHERE id = ${conv.id}
+        `;
+        await prisma.$executeRaw`
+          UPDATE ChatMessage SET deletedForOwner = 1 WHERE conversationId = ${conv.id}
+        `;
+      }
+
+      if (isBuyer) {
+        await prisma.$executeRaw`
+          UPDATE ChatConversation SET deletedForBuyer = 1 WHERE id = ${conv.id}
+        `;
+        await prisma.$executeRaw`
+          UPDATE ChatMessage SET deletedForBuyer = 1 WHERE conversationId = ${conv.id}
+        `;
+      }
+
+      await prisma.$executeRaw`
+        UPDATE ChatMessage
+        SET isRead = 1
+        WHERE conversationId = ${conv.id}
+          AND senderId != ${user.id}
+          AND isRead = 0
+      `;
+
+      await prisma.$executeRaw`
+        DELETE FROM ChatConversation
+        WHERE id = ${conv.id}
+          AND deletedForBuyer = 1
+          AND deletedForOwner = 1
+      `;
+
+      deletedCount += 1;
+    }
+
+    return NextResponse.json({ success: true, deletedCount });
+  } catch (error) {
+    console.error("DELETE /api/chat/conversations error:", error);
+    return NextResponse.json(
+      { error: "خطا در حذف گفتگوها" },
       { status: 500 }
     );
   }

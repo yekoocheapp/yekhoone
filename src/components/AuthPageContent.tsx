@@ -811,6 +811,60 @@ export default function AuthPageContent({
                 بازگشت به فرم ورود
               </button>
             </form>
+          ) : mode === "signin" && (signInMethod === "otp" || signInMethod === "reset") ? (
+            /* SIGNIN OTP / RESET FLOW — outside outer <form> to avoid nested <form> hydration error */
+            <div className="space-y-4 py-1">
+              {signInMethod !== "reset" && (
+                <div className="grid grid-cols-2 p-1 rounded-2xl bg-slate-950/90 border border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSignInMethod("otp");
+                      setErrorMsg(null);
+                      setFieldErrors({});
+                    }}
+                    className={`py-2 px-3 rounded-xl text-xs font-black transition-all cursor-pointer ${
+                      signInMethod === "otp"
+                        ? "bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20"
+                        : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    ورود با کد پیامکی (سریع)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSignInMethod("password");
+                      setErrorMsg(null);
+                      setFieldErrors({});
+                    }}
+                    className="py-2 px-3 rounded-xl text-xs font-black transition-all cursor-pointer text-slate-400 hover:text-white"
+                  >
+                    ورود با رمز عبور
+                  </button>
+                </div>
+              )}
+
+              <WebOtpLoginPanel
+                initialFlow={signInMethod === "reset" ? "reset_password" : "login"}
+                defaultProvince={province}
+                defaultCity={city}
+                onAuthenticated={(role) => {
+                  const safeNext = sanitizeNextUrl(nextUrl, "/");
+                  router.replace(role === "admin" ? "/profile" : safeNext);
+                }}
+                onRequireTwoFactor={(tok) => {
+                  setTwoFactorToken(tok);
+                  setErrorMsg(null);
+                }}
+                onSwitchToFullSignup={(prefilledPhone) => {
+                  setContact(formatIranMobileDisplay(prefilledPhone));
+                  setMode("signup");
+                  setErrorMsg(null);
+                }}
+                onBackToPassword={() => setSignInMethod("password")}
+              />
+            </div>
           ) : (
           <form onSubmit={handleSubmit} noValidate>
             {mode === "signup" ? (
@@ -1572,65 +1626,34 @@ export default function AuthPageContent({
               )}
               </div>
             ) : (
-              /* SIGNIN: OTP-FIRST (DEFAULT) + PASSWORD TAB */
+              /* SIGNIN: PASSWORD TAB */
               <div className="space-y-4 py-1">
-                {signInMethod !== "reset" && (
-                  <div className="grid grid-cols-2 p-1 rounded-2xl bg-slate-950/90 border border-slate-800">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSignInMethod("otp");
-                        setErrorMsg(null);
-                        setFieldErrors({});
-                      }}
-                      className={`py-2 px-3 rounded-xl text-xs font-black transition-all cursor-pointer ${
-                        signInMethod === "otp"
-                          ? "bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20"
-                          : "text-slate-400 hover:text-white"
-                      }`}
-                    >
-                      ورود با کد پیامکی (سریع)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSignInMethod("password");
-                        setErrorMsg(null);
-                        setFieldErrors({});
-                      }}
-                      className={`py-2 px-3 rounded-xl text-xs font-black transition-all cursor-pointer ${
-                        signInMethod === "password"
-                          ? "bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20"
-                          : "text-slate-400 hover:text-white"
-                      }`}
-                    >
-                      ورود با رمز عبور
-                    </button>
-                  </div>
-                )}
+                <div className="grid grid-cols-2 p-1 rounded-2xl bg-slate-950/90 border border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSignInMethod("otp");
+                      setErrorMsg(null);
+                      setFieldErrors({});
+                    }}
+                    className="py-2 px-3 rounded-xl text-xs font-black transition-all cursor-pointer text-slate-400 hover:text-white"
+                  >
+                    ورود با کد پیامکی (سریع)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSignInMethod("password");
+                      setErrorMsg(null);
+                      setFieldErrors({});
+                    }}
+                    className="py-2 px-3 rounded-xl text-xs font-black transition-all cursor-pointer bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20"
+                  >
+                    ورود با رمز عبور
+                  </button>
+                </div>
 
-                {signInMethod === "otp" || signInMethod === "reset" ? (
-                  <WebOtpLoginPanel
-                    initialFlow={signInMethod === "reset" ? "reset_password" : "login"}
-                    defaultProvince={province}
-                    defaultCity={city}
-                    onAuthenticated={(role) => {
-                      const safeNext = sanitizeNextUrl(nextUrl, "/");
-                      router.replace(role === "admin" ? "/profile" : safeNext);
-                    }}
-                    onRequireTwoFactor={(tok) => {
-                      setTwoFactorToken(tok);
-                      setErrorMsg(null);
-                    }}
-                    onSwitchToFullSignup={(prefilledPhone) => {
-                      setContact(formatIranMobileDisplay(prefilledPhone));
-                      setMode("signup");
-                      setErrorMsg(null);
-                    }}
-                    onBackToPassword={() => setSignInMethod("password")}
-                  />
-                ) : (
-                  <div className="space-y-4">
+                <div className="space-y-4">
                 <div className="space-y-1" data-field-error={fieldErrors.contact ? "true" : undefined}>
                   <div className="flex items-center justify-between gap-2 mb-1">
                     <label className="block text-xs sm:text-sm font-black text-slate-200">
@@ -1765,7 +1788,6 @@ export default function AuthPageContent({
                   )}
                 </button>
                 </div>
-                )}
               </div>
             )}
           </form>

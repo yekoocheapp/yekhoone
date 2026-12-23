@@ -5,6 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
 import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
+import MessengerAlertsPanel from "@/components/MessengerAlertsPanel";
 import { UndoDeleteToast, type PendingUndoItem } from "@/components/UndoDeleteToast";
 import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
 import { formatRelativePostedTime } from "@/lib/relativeTime";
@@ -12,6 +13,7 @@ import {
   Sparkles,
   BarChart3,
   MessageSquare,
+  Radio,
   SlidersHorizontal,
   Bookmark,
   Search,
@@ -89,6 +91,7 @@ export type BuyerTab =
   | "overview"
   | "analytics"
   | "chat"
+  | "alerts"
   | "favorites"
   | "saved_searches"
   | "barter"
@@ -1016,6 +1019,7 @@ export default function BuyerDashboardView({
   const TAB_ITEMS: { id: BuyerTab; label: string; icon: React.ComponentType<{ className?: string }>; count?: number }[] = [
     { id: "overview", label: "پیشخوان و خلاصه", icon: Sparkles },
     { id: "chat", label: "گفتگوها و چت", icon: MessageSquare },
+    { id: "alerts", label: "ربات‌ها و گوش‌به‌زنگ", icon: Radio },
     { id: "analytics", label: "آمار بازدید", icon: BarChart3 },
     { id: "settings", label: "تنظیمات و هویت", icon: Settings }
   ];
@@ -1098,6 +1102,9 @@ export default function BuyerDashboardView({
 
       {/* TAB: CHAT INBOX */}
       {activeTab === "chat" && <ChatInboxPanel />}
+
+      {/* TAB: MESSENGER BOTS & ALERTS */}
+      {activeTab === "alerts" && <MessengerAlertsPanel />}
 
       {/* TAB: VIEWS ANALYTICS */}
       {activeTab === "analytics" && <ViewsAnalyticsPanel />}

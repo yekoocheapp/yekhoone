@@ -217,12 +217,31 @@ export interface MapPinItem {
   postKind: string;
   meters: number;
   bedrooms: number;
+  floor?: number;
+  totalFloors?: number;
+  unitsPerFloor?: number;
+  age?: number;
+  orientation?: string | null;
+  coolingSystem?: string | null;
+  heatingSystem?: string | null;
+  flooring?: string | null;
+  deedStatus?: string | null;
+  hasParking?: boolean;
+  hasElevator?: boolean;
+  hasStorage?: boolean;
+  hasBalcony?: boolean;
+  hasRoofGarden?: boolean;
+  hasPoolSaunaJacuzzi?: boolean;
+  hasFiberInternet?: boolean;
+  hasCentralAntenna?: boolean;
+  hasWaterPumpTank?: boolean;
   totalPrice?: string | null;
   pricePerMeter?: string | null;
   deposit?: string | null;
   rent?: string | null;
   frontageMeters?: number | null;
   streetWidth?: number | null;
+  videoTourUrl?: string | null;
   isBarter: boolean;
   isPartnership: boolean;
   hasVirtualTour: boolean;
@@ -233,14 +252,24 @@ export interface MapPinItem {
   lng: number;
   locationVisibility: string;
   locationRadiusMeters: number;
+  contactPreference?: string | null;
+  agentRole?: string | null;
+  agencyName?: string | null;
+  agency?: {
+    id: string;
+    name: string;
+    isVerified?: boolean;
+  } | null;
+  viewsCount?: number;
   createdAt: string;
+  barterTerms?: BarterTermsItem | null;
   partnershipTerms?: Partial<PartnershipTermsItem> | null;
 }
 
 export interface SavedSearchItem {
   id: string;
   title: string;
-  filters: {
+  filters: Record<string, unknown> & {
     province?: string;
     city?: string;
     district?: string;
@@ -308,6 +337,7 @@ export interface ChatConversationItem {
     fullName: string;
     role: string;
     isOnline?: boolean;
+    isTyping?: boolean;
     lastSeenAt?: string | null;
   };
   lastMessage?: {
@@ -321,10 +351,35 @@ export interface ChatConversationItem {
   updatedAt: string;
 }
 
+export interface ChatConversationDetail {
+  id: string;
+  propertyId: number;
+  propertyTitle: string;
+  propertyDistrict: string;
+  isOwner: boolean;
+  otherParty: {
+    id: string;
+    fullName: string;
+    role: string;
+    isOnline: boolean;
+    isTyping: boolean;
+    lastSeenAt: string | null;
+  };
+  chatHoursAllDay?: boolean;
+  chatStartHour?: number;
+  chatEndHour?: number;
+  chatHoursLabel?: string;
+  isWithinChatHours?: boolean;
+  chatEnabled?: boolean;
+  chatAllowedNow?: boolean;
+}
+
 export interface ChatMessageItem {
   id: string;
-  conversationId: string;
+  conversationId?: string;
   senderId: string;
+  senderName?: string;
+  isMine?: boolean;
   messageType: "text" | "image" | "document" | "voice" | "location" | string;
   body: string;
   attachmentUrl?: string | null;

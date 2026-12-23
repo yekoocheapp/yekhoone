@@ -9,21 +9,29 @@ import {
   TEHRAN_DISTRICTS,
   getActiveUnitsInBuilding
 } from "@/data/buildings";
-import { formatPersianNumber } from "@/data/properties";
+import {
+  MAP_PIN_LEGEND,
+  getMapPinMeta,
+  type FilterableDealType,
+} from "@yekhoone/shared";
 import {
   Compass,
   Maximize2,
   Minimize2,
   ZoomIn,
   ZoomOut,
-  RotateCcw,
-  Building2,
+  Info,
   MapPin,
-  Eye,
-  Layers,
-  Ruler,
-  ShieldCheck
+  X
 } from "lucide-react";
+
+interface FocusLocation {
+  lat: number;
+  lng: number;
+  label?: string;
+  zoom?: number;
+  nonce: number;
+}
 
 interface Tehran3DMapProps {
   onSelectBuilding: (building: TehranBuilding | null) => void;
@@ -32,8 +40,10 @@ interface Tehran3DMapProps {
   activeDistrictId?: string;
   onDistrictChange?: (districtId: string) => void;
   buildings?: TehranBuilding[];
-  userRole?: "home_seeker" | "seller_agent";
   centerCoords?: { lat: number; lng: number };
+  focusLocation?: FocusLocation | null;
+  activeDealTypes?: FilterableDealType[];
+  onToggleDealType?: (deal: FilterableDealType) => void;
 }
 
 // Middle-ground slate architectural style (balanced between dark and light, with crystal-clear street typography)
@@ -46,16 +56,20 @@ export default function Tehran3DMap({
   activeDistrictId,
   onDistrictChange,
   buildings = TEHRAN_BUILDINGS,
-  userRole = "home_seeker",
-  centerCoords
+  centerCoords,
+  focusLocation = null,
+  activeDealTypes = [],
+  onToggleDealType
 }: Tehran3DMapProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
+  const searchMarkerRef = useRef<maplibregl.Marker | null>(null);
   const lastFittedBoundsKeyRef = useRef<string>("");
   const [mapLoaded, setMapLoaded] = useState<boolean>(false);
   const [compassBearing, setCompassBearing] = useState<number>(0);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [legendOpen, setLegendOpen] = useState<boolean>(true);
 
   // Setup 2D Cadastral Footprints on MapLibre
   const configureBuildingLayers = useCallback((map: maplibregl.Map) => {
@@ -243,6 +257,10 @@ export default function Tehran3DMap({
     return () => {
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
+      if (searchMarkerRef.current) {
+        searchMarkerRef.current.remove();
+        searchMarkerRef.current = null;
+      }
       map.remove();
     };
   }, []);
@@ -312,76 +330,53 @@ export default function Tehran3DMap({
       const totalActive = rentUnits.length + saleUnits.length;
       if (filterOnlyActive && totalActive === 0) return;
 
-      const hasRent = rentUnits.length > 0;
-      const hasSale = saleUnits.length > 0;
+      const resolvedType =
+        bldg.listingType ??
+        (rentUnits.length > 0 ? "rent" : saleUnits.length > 0 ? "sale" : null);
+      const meta = getMapPinMeta({
+        type: resolvedType,
+        isPartnership: bldg.isPartnership,
+        isBarter: bldg.isBarter
+      });
       const isSelected = selectedBuildingId === bldg.id;
-      const frontageWidth = bldg.dimensions?.width && bldg.dimensions.width > 0 ? bldg.dimensions.width : 0;
-      const primaryUnit = rentUnits[0] || saleUnits[0];
-      const unitMeters = primaryUnit?.meters && primaryUnit.meters > 0 ? primaryUnit.meters : 0;
 
       const el = document.createElement("div");
       el.className = "group cursor-pointer select-none";
+      el.title = `${meta.label} — ${bldg.name}`;
+      el.setAttribute("aria-label", `${meta.label}: ${bldg.name}`);
 
-      const badgeColor =
-        hasRent && hasSale
-          ? "bg-purple-500 text-white border-purple-300 shadow-purple-500/30"
-          : hasRent
-          ? "bg-emerald-500 text-slate-950 border-emerald-300 shadow-emerald-500/30 font-black"
-          : hasSale
-          ? "bg-amber-500 text-slate-950 border-amber-300 shadow-amber-500/30 font-black"
-          : "bg-slate-800 text-slate-300 border-slate-700";
+      // Pure colored dot marker (shared color spec across Web & Mobile, zero innerHTML XSS)
+      const outer = document.createElement("div");
+      outer.style.width = isSelected ? "36px" : "28px";
+      outer.style.height = isSelected ? "36px" : "28px";
+      outer.style.borderRadius = "9999px";
+      outer.style.display = "flex";
+      outer.style.alignItems = "center";
+      outer.style.justifyContent = "center";
+      outer.style.backgroundColor = meta.glowColor;
+      outer.style.border = isSelected ? `2px solid #ffffff` : `1px solid ${meta.ringColor}`;
+      outer.style.boxShadow = isSelected
+        ? `0 0 18px ${meta.color}`
+        : `0 2px 10px rgba(2, 6, 23, 0.7)`;
+      outer.style.transition = "transform 180ms ease, box-shadow 180ms ease";
 
-      let priceLabel = "";
-      if (hasRent && rentUnits[0].deposit) {
-        priceLabel = `${formatPersianNumber(Math.round(rentUnits[0].deposit / 1000000))}م ودیعه`;
-      } else if (hasSale && saleUnits[0].totalPrice) {
-        priceLabel = `${formatPersianNumber(Number((saleUnits[0].totalPrice / 1000000000).toFixed(1)))} میلیارد`;
-      } else {
-        priceLabel = bldg.name;
-      }
+      const dot = document.createElement("div");
+      dot.style.width = isSelected ? "16px" : "13px";
+      dot.style.height = isSelected ? "16px" : "13px";
+      dot.style.borderRadius = "9999px";
+      dot.style.backgroundColor = meta.color;
+      dot.style.border = "2px solid #ffffff";
+      dot.style.boxShadow = `0 0 8px ${meta.color}`;
 
-      // Safe DOM construction (textContent only — zero innerHTML XSS risk)
-      const wrapper = document.createElement("div");
-      wrapper.className = `relative flex flex-col items-center transition-all duration-300 ${
-        isSelected ? "scale-115 z-40" : "hover:scale-105 z-20"
-      }`;
+      outer.appendChild(dot);
+      el.appendChild(outer);
 
-      const pill = document.createElement("div");
-      pill.className = `px-2.5 py-1 rounded-xl shadow-2xl font-black text-[11px] whitespace-nowrap border flex items-center gap-1.5 ${badgeColor}`;
-
-      const pulseDot = document.createElement("span");
-      pulseDot.className = "w-1.5 h-1.5 rounded-full bg-white animate-pulse";
-
-      const labelSpan = document.createElement("span");
-      labelSpan.textContent = String(priceLabel || "");
-
-      pill.appendChild(pulseDot);
-      pill.appendChild(labelSpan);
-
-      if (frontageWidth > 0) {
-        const frontageSpan = document.createElement("span");
-        frontageSpan.className = "text-[9px] opacity-80 border-r border-black/20 pr-1 mr-0.5";
-        frontageSpan.textContent = `${formatPersianNumber(frontageWidth)}م بر`;
-        pill.appendChild(frontageSpan);
-      } else if (unitMeters > 0) {
-        const metersSpan = document.createElement("span");
-        metersSpan.className = "text-[9px] opacity-80 border-r border-black/20 pr-1 mr-0.5";
-        metersSpan.textContent = `${formatPersianNumber(unitMeters)}م`;
-        pill.appendChild(metersSpan);
-      }
-
-      const pinStem = document.createElement("div");
-      pinStem.className = `w-2.5 h-2.5 rotate-45 -mt-1 shadow-md ${badgeColor}`;
-
-      const cadastralDot = document.createElement("div");
-      cadastralDot.className = `w-2.5 h-2.5 rounded-full ${
-        isSelected ? "bg-amber-400 ring-4 ring-amber-400/50 scale-125" : "bg-amber-400"
-      } mt-0.5 shadow-lg`;
-
-      wrapper.appendChild(pill);
-      wrapper.appendChild(pinStem);
-      wrapper.appendChild(cadastralDot);
-      el.appendChild(wrapper);
+      el.addEventListener("mouseenter", () => {
+        outer.style.transform = "scale(1.18)";
+      });
+      el.addEventListener("mouseleave", () => {
+        outer.style.transform = "scale(1)";
+      });
 
       el.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -395,7 +390,7 @@ export default function Tehran3DMap({
         });
       });
 
-      const marker = new maplibregl.Marker({ element: el, anchor: "bottom" })
+      const marker = new maplibregl.Marker({ element: el, anchor: "center" })
         .setLngLat([bldg.coordinates.lng, bldg.coordinates.lat])
         .addTo(map);
 
@@ -433,21 +428,74 @@ export default function Tehran3DMap({
     });
   }, [activeDistrictId]);
 
+  // Fly to searched real place/street/neighborhood and drop a temporary focus pin
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !focusLocation) return;
+
+    if (searchMarkerRef.current) {
+      searchMarkerRef.current.remove();
+      searchMarkerRef.current = null;
+    }
+
+    const wrapper = document.createElement("div");
+    wrapper.className = "yk-map-search-marker";
+    if (focusLocation.label) {
+      wrapper.title = `موقعیت جستجو‌شده: ${focusLocation.label}`;
+      wrapper.setAttribute("aria-label", `موقعیت جستجو‌شده: ${focusLocation.label}`);
+    }
+
+    const ring1 = document.createElement("span");
+    ring1.className = "yk-map-search-ring";
+
+    const ring2 = document.createElement("span");
+    ring2.className = "yk-map-search-ring yk-map-search-ring-delay";
+
+    const pinBadge = document.createElement("div");
+    pinBadge.className = "yk-map-search-pin";
+
+    // Safe SVG MapPin icon via createElementNS (zero innerHTML)
+    const svgNs = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(svgNs, "svg");
+    svg.setAttribute("width", "16");
+    svg.setAttribute("height", "16");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "#ffffff");
+    svg.setAttribute("stroke-width", "2.4");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+
+    const path = document.createElementNS(svgNs, "path");
+    path.setAttribute("d", "M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z");
+    const circle = document.createElementNS(svgNs, "circle");
+    circle.setAttribute("cx", "12");
+    circle.setAttribute("cy", "10");
+    circle.setAttribute("r", "3");
+    svg.appendChild(path);
+    svg.appendChild(circle);
+
+    pinBadge.appendChild(svg);
+    wrapper.appendChild(ring1);
+    wrapper.appendChild(ring2);
+    wrapper.appendChild(pinBadge);
+
+    searchMarkerRef.current = new maplibregl.Marker({ element: wrapper, anchor: "center" })
+      .setLngLat([focusLocation.lng, focusLocation.lat])
+      .addTo(map);
+
+    map.flyTo({
+      center: [focusLocation.lng, focusLocation.lat],
+      zoom: focusLocation.zoom ?? 15.5,
+      pitch: 0,
+      bearing: 0,
+      duration: 1100
+    });
+  }, [focusLocation]);
+
   const handleZoom = (delta: number) => {
     if (!mapRef.current) return;
     mapRef.current.easeTo({ zoom: mapRef.current.getZoom() + delta, duration: 300 });
-  };
-
-  const resetToFullTehran2D = () => {
-    if (!mapRef.current) return;
-    mapRef.current.flyTo({
-      center: [51.3734, 35.7876],
-      zoom: 14.5,
-      pitch: 0, // Pure 2D
-      bearing: 0,
-      duration: 1500
-    });
-    onSelectBuilding(null);
   };
 
   const toggleFullscreen = () => {
@@ -484,18 +532,8 @@ export default function Tehran3DMap({
         </div>
       </div>
 
-      {/* Standard Bottom-Right Navigation Stack (Reset, Zoom, Fullscreen) */}
+      {/* Standard Bottom-Right Navigation Stack (Zoom, Fullscreen) */}
       <div className="absolute bottom-6 right-4 z-20 flex items-center gap-2 pointer-events-auto">
-        {/* Reset to 2D Top View */}
-        <button
-          onClick={resetToFullTehran2D}
-          className="p-2.5 rounded-2xl bg-slate-950/90 hover:bg-slate-900 border border-slate-800 text-slate-300 hover:text-white transition-colors backdrop-blur-md shadow-xl flex items-center gap-1.5 text-xs font-semibold"
-          title="بازنشانی به دید ۲ بعدی کل تهران"
-        >
-          <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
-          <span className="hidden sm:inline">دید کل تهران</span>
-        </button>
-
         {/* Zoom In / Out Buttons */}
         <div className="flex items-center bg-slate-950/90 backdrop-blur-md rounded-2xl border border-slate-800 p-1 shadow-xl">
           <button
@@ -525,20 +563,93 @@ export default function Tehran3DMap({
         </button>
       </div>
 
-      {/* Bottom Map Legend (Placed at Bottom Left) */}
-      <div className="absolute bottom-6 left-4 z-20 pointer-events-none hidden md:flex items-center gap-3 bg-slate-950/90 backdrop-blur-md px-3.5 py-2 rounded-2xl border border-slate-800 text-[11px] shadow-xl">
-        <div className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-emerald-400/20" />
-          <span className="text-slate-300">رهن و اجاره</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-amber-400/20" />
-          <span className="text-slate-300">فروش نقدی</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-purple-400 ring-2 ring-purple-400/20" />
-          <span className="text-slate-300">چندین واحد</span>
-        </div>
+      {/* Unified Interactive Map Color Legend (visible on desktop & mobile web) */}
+      <div className="absolute bottom-20 sm:bottom-6 left-4 z-20 pointer-events-auto">
+        {legendOpen ? (
+          <div className="bg-slate-950/92 backdrop-blur-md px-3 py-2.5 rounded-2xl border border-slate-700/80 shadow-2xl max-w-[280px] sm:max-w-none">
+            <div className="flex items-center justify-between gap-3 mb-2 sm:mb-1.5">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-200">
+                <Info className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>
+                  راهنمای رنگ نقاط{onToggleDealType ? " (کلیک برای فیلتر)" : ""}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLegendOpen(false)}
+                className="text-slate-400 hover:text-white transition-colors p-0.5 cursor-pointer"
+                aria-label="بستن راهنمای رنگ‌ها"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 text-[11px]">
+              {MAP_PIN_LEGEND.map((item) => {
+                const isActive = activeDealTypes.includes(item.key);
+                const interactive = Boolean(onToggleDealType);
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    disabled={!interactive}
+                    onClick={() => onToggleDealType?.(item.key)}
+                    className={`flex items-center gap-1.5 whitespace-nowrap px-2 py-1 rounded-xl border transition-all ${
+                      interactive ? "cursor-pointer hover:border-slate-500" : "cursor-default"
+                    } ${
+                      isActive
+                        ? "bg-slate-800 text-white font-black border-white/80"
+                        : "bg-slate-900/60 text-slate-200 font-semibold border-slate-800"
+                    }`}
+                    style={
+                      isActive
+                        ? { borderColor: item.color, boxShadow: `0 0 10px ${item.glowColor}` }
+                        : undefined
+                    }
+                    title={interactive ? `فیلتر فقط ${item.label}` : item.label}
+                  >
+                    <span
+                      className="w-3 h-3 rounded-full shrink-0 border-[1.5px] border-white"
+                      style={{
+                        backgroundColor: item.color,
+                        boxShadow: `0 0 8px ${item.color}`
+                      }}
+                    />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+
+              {/* Web-only legend entry for animated blue search location marker */}
+              <div
+                className="col-span-2 sm:col-span-1 flex items-center gap-1.5 whitespace-nowrap px-2 py-1 rounded-xl border border-sky-500/35 bg-sky-950/40 text-sky-200 font-semibold sm:mr-1"
+                title="نشانگر آبی‌رنگ منطقه یا خیابان جستجو‌شده در نقشه وب"
+              >
+                <span className="yk-map-search-legend-dot">
+                  <span
+                    className="w-3.5 h-3.5 rounded-full flex items-center justify-center border border-white"
+                    style={{
+                      background: "linear-gradient(135deg, #38bdf8 0%, #0284c7 100%)",
+                      boxShadow: "0 0 8px rgba(56, 189, 248, 0.8)"
+                    }}
+                  >
+                    <MapPin className="w-2.5 h-2.5 text-white" />
+                  </span>
+                </span>
+                <span>مکان جستجو‌شده</span>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setLegendOpen(true)}
+            className="flex items-center gap-1.5 bg-slate-950/92 hover:bg-slate-900 backdrop-blur-md px-3 py-2 rounded-2xl border border-slate-700/80 text-xs font-bold text-slate-200 shadow-xl cursor-pointer transition-colors"
+            aria-label="نمایش راهنمای رنگ نقاط نقشه"
+          >
+            <Info className="w-3.5 h-3.5 text-amber-400" />
+            <span>راهنمای رنگ‌ها</span>
+          </button>
+        )}
       </div>
     </div>
   );

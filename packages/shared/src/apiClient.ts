@@ -1,6 +1,7 @@
 import type {
   ActiveAgentSearchResult,
   AuthTokenPair,
+  ChatConversationDetail,
   ChatConversationItem,
   ChatMessageItem,
   DealType,
@@ -426,8 +427,44 @@ export class YeKhooneApiClient {
   }
 
   public async getMessages(conversationId: string) {
-    return this.request<{ success: boolean; messages: ChatMessageItem[] }>(
-      `/api/chat/conversations/${conversationId}/messages`
+    return this.request<{
+      success: boolean;
+      conversation?: ChatConversationDetail;
+      messages: ChatMessageItem[];
+    }>(`/api/chat/conversations/${conversationId}/messages`);
+  }
+
+  public async editMessage(conversationId: string, messageId: string, body: string) {
+    return this.request<{
+      success: boolean;
+      message: { id: string; body: string; editedAt: string };
+    }>(`/api/chat/conversations/${conversationId}/messages/${messageId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ body }),
+    });
+  }
+
+  public async deleteMessage(
+    conversationId: string,
+    messageId: string,
+    scope: "me" | "both"
+  ) {
+    return this.request<{ success: boolean }>(
+      `/api/chat/conversations/${conversationId}/messages/${messageId}`,
+      {
+        method: "DELETE",
+        body: JSON.stringify({ scope }),
+      }
+    );
+  }
+
+  public async sendTypingStatus(conversationId: string, isTyping: boolean) {
+    return this.request<{ success: boolean }>(
+      `/api/chat/conversations/${conversationId}/typing`,
+      {
+        method: "POST",
+        body: JSON.stringify({ isTyping }),
+      }
     );
   }
 
@@ -451,6 +488,23 @@ export class YeKhooneApiClient {
       {
         method: "POST",
         body: JSON.stringify(payload),
+      }
+    );
+  }
+
+  public async deleteConversation(conversationId: string) {
+    return this.request<{ success: boolean; id: string }>(
+      `/api/chat/conversations/${encodeURIComponent(conversationId)}`,
+      { method: "DELETE" }
+    );
+  }
+
+  public async deleteConversations(opts: { ids?: string[]; all?: boolean }) {
+    return this.request<{ success: boolean; deletedCount: number }>(
+      "/api/chat/conversations",
+      {
+        method: "DELETE",
+        body: JSON.stringify(opts),
       }
     );
   }

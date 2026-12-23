@@ -10,14 +10,21 @@
     "ios": {
       "bundleIdentifier": "ir.yekhoone.app",
       "supportsTablet": true,
+      "associatedDomains": [
+        "applinks:yekhoone.ir"
+      ],
       "infoPlist": {
         "CFBundleDevelopmentRegion": "fa",
         "CFBundleLocalizations": [
           "fa"
         ],
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        },
         "NSLocationWhenInUseUsageDescription": "برای نمایش املاک اطراف شما و انتخاب خودکار شهر روی نقشه یه خونه نیاز به دسترسی موقعیت مکانی است.",
         "NSCameraUsageDescription": "برای عکاسی مستقیم از ملک و ارسال تصویر در چت یه خونه نیاز به دوربین است.",
         "NSPhotoLibraryUsageDescription": "برای انتخاب تصاویر ملک از گالری نیاز به دسترسی به گالری است.",
+        "NSPhotoLibraryAddUsageDescription": "برای ذخیره تصاویر و فایل‌های ملک و چت در گالری نیاز به دسترسی است.",
         "NSMicrophoneUsageDescription": "برای ارسال پیام صوتی در چت املاک نیاز به میکروفون است.",
         "NSFaceIDUsageDescription": "برای ورود سریع و قفل امن اتاق نشست آنلاین قراردادها از Face ID استفاده می‌شود."
       }
@@ -101,7 +108,14 @@
         }
       ],
       "expo-image",
-      "@maplibre/maplibre-react-native"
+      "@maplibre/maplibre-react-native",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "برای ضبط و ارسال پیام صوتی در چت املاک یه خونه نیاز به میکروفون است."
+        }
+      ],
+      "expo-document-picker"
     ],
     "extra": {
       "supportsRTL": true,

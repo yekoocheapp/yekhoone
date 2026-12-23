@@ -91,18 +91,19 @@ export default function ProfileScreen() {
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.profileCard}>
           <View style={[styles.avatar, { overflow: "hidden" }]}>
-            {user?.agency?.logo ? (
+            {user?.role === "agency" && user.agency?.logo ? (
               <Image
                 source={{ uri: resolveMediaUrl(user.agency.logo) }}
                 style={{ width: "100%", height: "100%" }}
                 contentFit="cover"
               />
-            ) : typeof (user?.developerProfile as Record<string, unknown> | null)?.logo === "string" &&
-              (user?.developerProfile as Record<string, unknown>).logo ? (
+            ) : user?.role === "developer" &&
+              typeof (user.developerProfile as Record<string, unknown> | null)?.logo === "string" &&
+              (user.developerProfile as Record<string, unknown>).logo ? (
               <Image
                 source={{
                   uri: resolveMediaUrl(
-                    String((user?.developerProfile as Record<string, unknown>).logo)
+                    String((user.developerProfile as Record<string, unknown>).logo)
                   ),
                 }}
                 style={{ width: "100%", height: "100%" }}
@@ -116,8 +117,9 @@ export default function ProfileScreen() {
             <View style={styles.userInfo}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                 <Text style={styles.name}>{user.fullName}</Text>
-                {user.agency?.isVerified ||
-                Boolean((user.developerProfile as Record<string, unknown> | null)?.isVerifiedDeveloper) ? (
+                {(user.role === "agency" && user.agency?.isVerified) ||
+                (user.role === "developer" &&
+                  Boolean((user.developerProfile as Record<string, unknown> | null)?.isVerifiedDeveloper)) ? (
                   <VerifiedBlueTick size={15} />
                 ) : null}
               </View>

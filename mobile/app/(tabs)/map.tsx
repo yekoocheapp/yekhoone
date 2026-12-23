@@ -9,7 +9,13 @@ import {
   View,
   type GestureResponderEvent,
   type LayoutChangeEvent,
+  type NativeSyntheticEvent,
 } from "react-native";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 import { useRouter } from "expo-router";
 import {
   Camera,
@@ -21,8 +27,9 @@ import {
   ViewAnnotation,
   type CameraRef,
   type MapRef,
+  type ViewStateChangeEvent,
 } from "@maplibre/maplibre-react-native";
-import Svg, { Circle, Line, Path } from "react-native-svg";
+import Svg, { Circle, Line, Path, Polygon } from "react-native-svg";
 import BottomSheet, { BottomSheetFlatList } from "@gorhom/bottom-sheet";
 import { useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
@@ -30,26 +37,46 @@ import * as Location from "expo-location";
 import { Image } from "expo-image";
 import {
   Compass,
+  Info,
   LocateFixed,
   PenTool,
+  SlidersHorizontal,
   Trash2,
   X,
 } from "lucide-react-native";
 import {
+  EMPTY_UNIVERSAL_FILTER,
+  MAP_PIN_LEGEND,
+  buildActiveFilterChips,
+  countActiveUniversalFilters,
   findProvinceShared,
   formatPriceCommas,
   formatPropertyPriceLabel,
+  getEffectiveDealTypes,
   getEffectivePricePerMeter,
+  getMapPinMeta,
+  matchesUniversalPropertyFilter,
   toPersianDigits,
+  type FilterableDealType,
   type MapPinItem,
   type PolygonPoint,
+  type UniversalPropertyFilter,
 } from "@yekhoone/shared";
 import { useApp } from "../../src/context/AppContext";
 import { apiClient } from "../../src/services/api";
+import { FilterStudioModal } from "../../src/components/FilterStudioModal";
 import { COLORS, FONTS, RADIUS, SPACING } from "../../src/theme/tokens";
 import brightDarkStyle from "../../src/assets/bright-dark-style.json";
 
 type ScreenPoint = { x: number; y: number };
+
+const COMPASS_SIZE = 42;
+const COMPASS_MARGIN = 12;
+
+function normalizeBearing(deg: number): number {
+  const mod = ((deg % 360) + 360) % 360;
+  return mod > 180 ? mod - 360 : mod;
+}
 
 function perpendicularDistance(pt: ScreenPoint, lineStart: ScreenPoint, lineEnd: ScreenPoint): number {
   const dx = lineEnd.x - lineStart.x;
@@ -128,6 +155,16 @@ export default function AtlasMapScreen() {
   const [strokePoints, setStrokePoints] = useState<ScreenPoint[]>([]);
   const [polygon, setPolygon] = useState<PolygonPoint[]>([]);
   const [selectedPin, setSelectedPin] = useState<MapPinItem | null>(null);
+  const [isRotated, setIsRotated] = useState(false);
+  const [sheetExpanded, setSheetExpanded] = useState(false);
+  const [legendOpen, setLegendOpen] = useState(true);
+  const [mapFilters, setMapFilters] = useState<UniversalPropertyFilter>(EMPTY_UNIVERSAL_FILTER);
+  const [filterStudioOpen, setFilterStudioOpen] = useState(false);
+  const isRotatedRef = useRef(false);
+
+  const animatedSheetTop = useSharedValue(640);
+  const topOverlayBottom = useSharedValue(96);
+  const bearingDeg = useSharedValue(0);
 
   const { data, isFetching } = useQuery({
     queryKey: ["map-bounds", activeProvince, activeCity, polygon],
@@ -139,7 +176,27 @@ export default function AtlasMapScreen() {
       }),
   });
 
-  const pins = useMemo(() => data?.properties || [], [data?.properties]);
+  const rawPins = useMemo(() => data?.properties || [], [data?.properties]);
+  const pins = useMemo(
+    () => rawPins.filter((p) => matchesUniversalPropertyFilter(p, mapFilters)),
+    [rawPins, mapFilters]
+  );
+  const activeDealTypes = useMemo(() => getEffectiveDealTypes(mapFilters), [mapFilters]);
+  const activeFilterCount = useMemo(() => countActiveUniversalFilters(mapFilters), [mapFilters]);
+  const activeFilterChips = useMemo(() => buildActiveFilterChips(mapFilters), [mapFilters]);
+
+  const handleToggleDealFilter = useCallback((deal: FilterableDealType) => {
+    Haptics.selectionAsync().catch(() => undefined);
+    setMapFilters((prev) => {
+      const curr = getEffectiveDealTypes(prev);
+      const next = curr.includes(deal) ? curr.filter((d) => d !== deal) : [...curr, deal];
+      return {
+        ...prev,
+        dealType: "all",
+        dealTypes: next.length > 0 ? next : undefined,
+      };
+    });
+  }, []);
 
   const polygonGeoJson = useMemo(() => {
     if (polygon.length < 2) return null;
@@ -185,6 +242,68 @@ export default function AtlasMapScreen() {
     const { width, height } = e.nativeEvent.layout;
     mapSizeRef.current = { width, height };
   }, []);
+
+  const handleTopOverlayLayout = useCallback(
+    (e: LayoutChangeEvent) => {
+      const { y, height } = e.nativeEvent.layout;
+      topOverlayBottom.value = y + height;
+    },
+    [topOverlayBottom]
+  );
+
+  const handleRegionChange = useCallback(
+    (e: NativeSyntheticEvent<ViewStateChangeEvent>) => {
+      const nextBearing = e.nativeEvent?.bearing ?? 0;
+      bearingDeg.value = nextBearing;
+      const rotated = Math.abs(normalizeBearing(nextBearing)) > 1.5;
+      if (rotated !== isRotatedRef.current) {
+        isRotatedRef.current = rotated;
+        setIsRotated(rotated);
+      }
+    },
+    [bearingDeg]
+  );
+
+  const handleResetNorth = useCallback(async () => {
+    Haptics.selectionAsync().catch(() => undefined);
+    try {
+      await cameraRef.current?.setStop({
+        bearing: 0,
+        duration: 350,
+        easing: "ease",
+      });
+    } catch {
+      try {
+        const vs = await mapRef.current?.getViewState();
+        if (vs) {
+          cameraRef.current?.easeTo({
+            center: vs.center,
+            zoom: vs.zoom,
+            pitch: vs.pitch,
+            bearing: 0,
+            duration: 350,
+          });
+        }
+      } catch {
+        // Ignore if map is not ready
+      }
+    }
+  }, []);
+
+  const compassWrapStyle = useAnimatedStyle(() => {
+    const desiredTop = animatedSheetTop.value - COMPASS_SIZE - COMPASS_MARGIN;
+    const minVisibleTop = topOverlayBottom.value + COMPASS_MARGIN;
+    const hasSpace = desiredTop >= minVisibleTop;
+    const visible = isRotated && !drawMode && !sheetExpanded && hasSpace;
+    return {
+      transform: [{ translateY: Math.max(minVisibleTop, desiredTop) }],
+      opacity: withTiming(visible ? 1 : 0, { duration: 180 }),
+    };
+  }, [isRotated, drawMode, sheetExpanded]);
+
+  const compassNeedleStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${-bearingDeg.value}deg` }],
+  }));
 
   const clampScreenPoint = useCallback((x: number, y: number): ScreenPoint => {
     const { width, height } = mapSizeRef.current;
@@ -325,9 +444,11 @@ export default function AtlasMapScreen() {
           touchZoom={!drawMode}
           touchRotate={!drawMode}
           touchPitch={!drawMode}
-          compass
+          compass={false}
           logo={false}
           attribution={false}
+          onRegionIsChanging={handleRegionChange}
+          onRegionDidChange={handleRegionChange}
         >
           <Camera
             ref={cameraRef}
@@ -356,44 +477,72 @@ export default function AtlasMapScreen() {
 
           {pins.map((pin) => {
             const isSelected = selectedPin?.id === pin.id;
-            const borderColor = pin.isPartnership
-              ? COLORS.emerald
-              : pin.isBarter
-                ? COLORS.sky
-                : COLORS.amber;
-            const textColor = pin.isPartnership
-              ? COLORS.emeraldLight
-              : pin.isBarter
-                ? COLORS.skyLight
-                : COLORS.amberLight;
+            const meta = getMapPinMeta(pin);
 
             return (
               <ViewAnnotation
-                key={pin.id}
+                key={`pin-${pin.id}-${meta.key}-${isSelected ? "1" : "0"}`}
                 id={`pin-${pin.id}`}
                 lngLat={[pin.lng, pin.lat]}
+                anchor="center"
                 onPress={() => handleSelectPin(pin)}
               >
                 <View
                   style={[
-                    styles.pinPill,
-                    { borderColor },
-                    isSelected && styles.pinPillSelected,
+                    styles.dotHalo,
+                    {
+                      backgroundColor: meta.glowColor,
+                      borderColor: isSelected ? "#ffffff" : meta.ringColor,
+                    },
+                    isSelected && styles.dotHaloSelected,
                   ]}
                 >
-                  <Text
+                  <View
                     style={[
-                      styles.pinText,
-                      { color: isSelected ? "#020617" : textColor },
+                      styles.dotCore,
+                      { backgroundColor: meta.color },
+                      isSelected && styles.dotCoreSelected,
                     ]}
-                  >
-                    {formatPropertyPriceLabel(pin)}
-                  </Text>
+                  />
                 </View>
               </ViewAnnotation>
             );
           })}
         </Map>
+
+        {!drawMode && activeFilterChips.length > 0 ? (
+          <View pointerEvents="box-none" style={styles.activeChipsWrap}>
+            {activeFilterChips.slice(0, 6).map((chip) => (
+              <Pressable
+                key={chip.id}
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => undefined);
+                  setMapFilters((prev) => chip.clear(prev));
+                }}
+                style={styles.activeChip}
+              >
+                <Text style={styles.activeChipText}>{chip.label}</Text>
+                <X size={11} color={COLORS.textMuted} />
+              </Pressable>
+            ))}
+            {activeFilterChips.length > 6 ? (
+              <Pressable
+                onPress={() => setFilterStudioOpen(true)}
+                style={styles.activeChip}
+              >
+                <Text style={styles.activeChipText}>
+                  +{toPersianDigits(activeFilterChips.length - 6)}
+                </Text>
+              </Pressable>
+            ) : null}
+            <Pressable
+              onPress={() => setMapFilters(EMPTY_UNIVERSAL_FILTER)}
+              style={styles.clearAllChip}
+            >
+              <Text style={styles.clearAllChipText}>حذف همه</Text>
+            </Pressable>
+          </View>
+        ) : null}
 
         {drawMode ? (
           <View
@@ -450,75 +599,238 @@ export default function AtlasMapScreen() {
       </View>
 
       {/* Top Floating Atlas Controls */}
-      <View style={styles.topOverlay}>
-        <View style={styles.cityChip}>
-          <Compass size={15} color={COLORS.amber} />
-          <Text style={styles.cityChipText}>
-            {polygon.length >= 3
-              ? `محدوده انتخابی · ${toPersianDigits(pins.length)} ملک`
-              : `اطلس ${activeCity} · ${toPersianDigits(pins.length)} ملک`}
-          </Text>
-          {isFetching ? <ActivityIndicator size="small" color={COLORS.amber} /> : null}
-        </View>
-
-        <View style={styles.controlsRight}>
-          <Pressable onPress={handleFlyToGps} style={styles.circleControl}>
-            <LocateFixed size={16} color={COLORS.amberLight} />
-          </Pressable>
-
-          <Pressable
-            onPress={() => {
-              Haptics.selectionAsync().catch(() => undefined);
-              setDrawMode((prev) => {
-                const next = !prev;
-                if (next) {
-                  sheetRef.current?.snapToIndex(0);
-                }
-                strokePointsRef.current = [];
-                setStrokePoints([]);
-                setIsDrawingStroke(false);
-                return next;
-              });
-            }}
-            style={[styles.drawBtn, drawMode && styles.drawBtnActive]}
-          >
-            <PenTool size={14} color={drawMode ? "#020617" : COLORS.amberLight} />
-            <Text style={[styles.drawBtnText, drawMode && styles.drawBtnTextActive]}>
-              {drawMode ? "لغو رسم" : "رسم محدوده"}
+      <View
+        pointerEvents="box-none"
+        style={styles.topOverlay}
+        onLayout={handleTopOverlayLayout}
+      >
+        <View pointerEvents="box-none" style={styles.topRow}>
+          <View style={styles.cityChip}>
+            <Compass size={15} color={COLORS.amber} />
+            <Text style={styles.cityChipText} numberOfLines={1} ellipsizeMode="tail">
+              {polygon.length >= 3
+                ? `محدوده · ${toPersianDigits(pins.length)} ملک`
+                : `اطلس ${activeCity} · ${toPersianDigits(pins.length)} ملک`}
             </Text>
-          </Pressable>
+            {isFetching ? <ActivityIndicator size="small" color={COLORS.amber} /> : null}
+          </View>
 
-          {polygon.length > 0 ? (
+          <View style={styles.controlsGroup}>
+            <Pressable
+              onPress={handleFlyToGps}
+              style={styles.circleControl}
+              accessibilityLabel="موقعیت فعلی من"
+            >
+              <LocateFixed size={15} color={COLORS.amberLight} />
+            </Pressable>
+
             <Pressable
               onPress={() => {
                 Haptics.selectionAsync().catch(() => undefined);
-                strokePointsRef.current = [];
-                setStrokePoints([]);
-                setPolygon([]);
+                setFilterStudioOpen(true);
               }}
-              style={styles.clearBtn}
+              style={[
+                styles.circleControl,
+                activeFilterCount > 0 && styles.filterControlActive,
+              ]}
+              accessibilityLabel="فیلترهای پیشرفته نقشه"
             >
-              <Trash2 size={15} color={COLORS.rose} />
+              <SlidersHorizontal
+                size={15}
+                color={activeFilterCount > 0 ? "#020617" : COLORS.amberLight}
+              />
+              {activeFilterCount > 0 ? (
+                <View style={styles.filterBadge}>
+                  <Text style={styles.filterBadgeText}>
+                    {toPersianDigits(activeFilterCount)}
+                  </Text>
+                </View>
+              ) : null}
             </Pressable>
-          ) : null}
+
+            <Pressable
+              onPress={() => {
+                Haptics.selectionAsync().catch(() => undefined);
+                setDrawMode((prev) => {
+                  const next = !prev;
+                  if (next) {
+                    sheetRef.current?.snapToIndex(0);
+                  }
+                  strokePointsRef.current = [];
+                  setStrokePoints([]);
+                  setIsDrawingStroke(false);
+                  return next;
+                });
+              }}
+              style={[styles.drawBtn, drawMode && styles.drawBtnActive]}
+            >
+              <PenTool size={13} color={drawMode ? "#020617" : COLORS.amberLight} />
+              <Text style={[styles.drawBtnText, drawMode && styles.drawBtnTextActive]}>
+                {drawMode ? "لغو" : "محدوده"}
+              </Text>
+            </Pressable>
+          </View>
         </View>
+
+        {!drawMode ? (
+          <View pointerEvents="box-none" style={styles.secondaryRow}>
+            {legendOpen ? (
+              <View style={styles.legendCard}>
+                <View style={styles.legendHeader}>
+                  <View style={styles.legendTitleRow}>
+                    <Info size={12} color={COLORS.amber} />
+                    <Text style={styles.legendTitle}>راهنمای رنگ‌ها (لمس برای فیلتر)</Text>
+                  </View>
+                  <Pressable
+                    onPress={() => setLegendOpen(false)}
+                    hitSlop={8}
+                    accessibilityLabel="بستن راهنمای رنگ‌ها"
+                  >
+                    <X size={13} color={COLORS.textMuted} />
+                  </Pressable>
+                </View>
+                <View style={styles.legendItems}>
+                  {MAP_PIN_LEGEND.map((item) => {
+                    const active = activeDealTypes.includes(item.key);
+                    return (
+                      <Pressable
+                        key={item.key}
+                        onPress={() => handleToggleDealFilter(item.key)}
+                        style={[
+                          styles.legendItem,
+                          active && {
+                            backgroundColor: `${item.color}28`,
+                            borderColor: item.color,
+                          },
+                        ]}
+                      >
+                        <View
+                          style={[
+                            styles.legendDot,
+                            {
+                              backgroundColor: item.color,
+                              shadowColor: item.color,
+                            },
+                          ]}
+                        />
+                        <Text
+                          style={[
+                            styles.legendLabel,
+                            active && { color: "#ffffff", fontFamily: FONTS.black },
+                          ]}
+                        >
+                          {item.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : (
+              <Pressable
+                onPress={() => setLegendOpen(true)}
+                style={styles.legendToggleChip}
+                accessibilityLabel="نمایش راهنمای رنگ‌های نقشه"
+              >
+                <Info size={13} color={COLORS.amber} />
+                <Text style={styles.legendToggleText}>راهنمای رنگ‌ها</Text>
+              </Pressable>
+            )}
+
+            {polygon.length > 0 ? (
+              <Pressable
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => undefined);
+                  strokePointsRef.current = [];
+                  setStrokePoints([]);
+                  setPolygon([]);
+                }}
+                style={styles.clearBtn}
+                accessibilityLabel="حذف محدوده رسم‌شده"
+              >
+                <Trash2 size={14} color={COLORS.rose} />
+                <Text style={styles.clearBtnText}>حذف محدوده</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+
+        {!drawMode && activeFilterChips.length > 0 ? (
+          <View pointerEvents="box-none" style={styles.activeChipsWrap}>
+            {activeFilterChips.slice(0, 6).map((chip) => (
+              <Pressable
+                key={chip.id}
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => undefined);
+                  setMapFilters((prev) => chip.clear(prev));
+                }}
+                style={styles.activeChip}
+              >
+                <Text style={styles.activeChipText}>{chip.label}</Text>
+                <X size={11} color={COLORS.textMuted} />
+              </Pressable>
+            ))}
+            {activeFilterChips.length > 6 ? (
+              <Pressable
+                onPress={() => setFilterStudioOpen(true)}
+                style={styles.activeChip}
+              >
+                <Text style={styles.activeChipText}>
+                  +{toPersianDigits(activeFilterChips.length - 6)}
+                </Text>
+              </Pressable>
+            ) : null}
+            <Pressable
+              onPress={() => setMapFilters(EMPTY_UNIVERSAL_FILTER)}
+              style={styles.clearAllChip}
+            >
+              <Text style={styles.clearAllChipText}>حذف همه</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {drawMode ? (
+          <View pointerEvents="none" style={styles.drawBanner}>
+            <Text style={styles.drawBannerText}>
+              {isDrawingStroke
+                ? "در حال رسم... انگشت را بردارید تا محدوده ثبت شود"
+                : "انگشت خود را روی نقشه بکشید و دور محدوده خط بکشید"}
+            </Text>
+          </View>
+        ) : null}
       </View>
 
-      {drawMode ? (
-        <View pointerEvents="none" style={styles.drawBanner}>
-          <Text style={styles.drawBannerText}>
-            {isDrawingStroke
-              ? "در حال رسم... انگشت را بردارید تا محدوده ثبت شود"
-              : "انگشت خود را روی نقشه بکشید و دور محدوده خط بکشید"}
-          </Text>
-        </View>
-      ) : null}
+      {/* Bottom-Left Physical North Reset Compass (follows BottomSheet edge) */}
+      <Animated.View
+        pointerEvents="box-none"
+        style={[styles.compassOverlay, compassWrapStyle]}
+      >
+        <Pressable
+          onPress={handleResetNorth}
+          disabled={!isRotated || drawMode || sheetExpanded}
+          style={({ pressed }) => [
+            styles.compassBtn,
+            pressed && styles.compassBtnPressed,
+          ]}
+          accessibilityLabel="تنظیم شمال نقشه"
+        >
+          <Animated.View style={compassNeedleStyle}>
+            <Svg width={26} height={26} viewBox="0 0 26 26">
+              <Polygon points="13,2 17,13 9,13" fill="#f43f5e" />
+              <Polygon points="13,24 17,13 9,13" fill="#e2e8f0" />
+              <Circle cx="13" cy="13" r="2" fill="#0f172a" />
+            </Svg>
+          </Animated.View>
+        </Pressable>
+      </Animated.View>
 
       {/* Draggable Native Bottom Sheet Property Deck */}
       <BottomSheet
         ref={sheetRef}
         index={0}
         snapPoints={snapPoints}
+        animatedPosition={animatedSheetTop}
+        onChange={(idx) => setSheetExpanded(idx >= 2)}
         backgroundStyle={styles.sheetBg}
         handleIndicatorStyle={styles.sheetHandle}
       >
@@ -539,7 +851,9 @@ export default function AtlasMapScreen() {
           data={selectedPin ? [selectedPin, ...pins.filter((p) => p.id !== selectedPin.id)] : pins}
           keyExtractor={(item: MapPinItem) => String(item.id)}
           contentContainerStyle={styles.sheetList}
-          renderItem={({ item }: { item: MapPinItem }) => (
+          renderItem={({ item }: { item: MapPinItem }) => {
+            const meta = getMapPinMeta(item);
+            return (
             <Pressable
               onPress={() => router.push(`/property/${item.id}`)}
               style={[
@@ -553,11 +867,19 @@ export default function AtlasMapScreen() {
                 contentFit="cover"
               />
               <View style={styles.deckInfo}>
-                <Text style={styles.deckTitle} numberOfLines={1}>
-                  {item.title}
-                </Text>
+                <View style={styles.deckTitleRow}>
+                  <View
+                    style={[
+                      styles.deckCategoryDot,
+                      { backgroundColor: meta.color },
+                    ]}
+                  />
+                  <Text style={styles.deckTitle} numberOfLines={1}>
+                    {item.title}
+                  </Text>
+                </View>
                 <Text style={styles.deckMeta} numberOfLines={1}>
-                  {item.district} · {toPersianDigits(item.meters)} متر
+                  {meta.label} · {item.district} · {toPersianDigits(item.meters)} متر
                   {item.isPartnership ? (
                     <>
                       {item.frontageMeters ? ` · بر ${toPersianDigits(item.frontageMeters)}م` : ""}
@@ -580,9 +902,21 @@ export default function AtlasMapScreen() {
                 </Text>
               </View>
             </Pressable>
-          )}
+            );
+          }}
         />
       </BottomSheet>
+
+      <FilterStudioModal
+        visible={filterStudioOpen}
+        onClose={() => setFilterStudioOpen(false)}
+        value={mapFilters}
+        onChange={setMapFilters}
+        onReset={() => setMapFilters(EMPTY_UNIVERSAL_FILTER)}
+        matchCount={pins.length}
+        mode="map"
+        activeCity={activeCity}
+      />
     </SafeAreaView>
   );
 }
@@ -602,15 +936,21 @@ const styles = StyleSheet.create({
   },
   topOverlay: {
     position: "absolute",
-    top: 44,
+    top: SPACING.md,
     left: SPACING.md,
     right: SPACING.md,
+    gap: SPACING.xs + 2,
+    zIndex: 10,
+  },
+  topRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: SPACING.sm,
   },
   cityChip: {
+    flexShrink: 1,
+    minWidth: 0,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
@@ -622,34 +962,57 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.full,
   },
   cityChipText: {
+    flexShrink: 1,
     fontFamily: FONTS.bold,
     fontSize: 12,
     color: COLORS.textPrimary,
   },
-  controlsRight: {
+  controlsGroup: {
+    flexShrink: 0,
     flexDirection: "row",
     alignItems: "center",
     gap: SPACING.xs + 2,
   },
   circleControl: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: COLORS.glass,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
     alignItems: "center",
     justifyContent: "center",
   },
+  filterControlActive: {
+    backgroundColor: COLORS.amber,
+    borderColor: COLORS.amber,
+  },
+  filterBadge: {
+    position: "absolute",
+    top: -4,
+    left: -4,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: COLORS.emerald,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 3,
+  },
+  filterBadgeText: {
+    fontFamily: FONTS.black,
+    fontSize: 9,
+    color: "#020617",
+  },
   drawBtn: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 4,
     backgroundColor: COLORS.glass,
     borderWidth: 1,
     borderColor: COLORS.borderAmber,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
     borderRadius: RADIUS.full,
   },
   drawBtnActive: {
@@ -665,19 +1028,136 @@ const styles = StyleSheet.create({
     color: "#020617",
     fontFamily: FONTS.black,
   },
-  clearBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+  secondaryRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: SPACING.sm,
+  },
+  legendCard: {
+    flexShrink: 1,
     backgroundColor: COLORS.glass,
     borderWidth: 1,
-    borderColor: "rgba(244, 63, 94, 0.4)",
+    borderColor: COLORS.borderStrong,
+    borderRadius: RADIUS.lg,
+    paddingHorizontal: SPACING.sm + 2,
+    paddingVertical: SPACING.xs + 3,
+    gap: 5,
+  },
+  legendHeader: {
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
+    justifyContent: "space-between",
+    gap: SPACING.md,
+  },
+  legendTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  legendTitle: {
+    fontFamily: FONTS.bold,
+    fontSize: 10,
+    color: COLORS.textSecondary,
+  },
+  legendItems: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: 10,
+    rowGap: 4,
+  },
+  legendItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
+    borderColor: "transparent",
+    backgroundColor: "rgba(15, 23, 42, 0.55)",
+  },
+  activeChipsWrap: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 5,
+  },
+  activeChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: COLORS.glass,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: RADIUS.full,
+  },
+  activeChipText: {
+    fontFamily: FONTS.bold,
+    fontSize: 10,
+    color: COLORS.textPrimary,
+  },
+  clearAllChip: {
+    backgroundColor: "rgba(30, 12, 20, 0.9)",
+    borderWidth: 1,
+    borderColor: "rgba(244, 63, 94, 0.6)",
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: RADIUS.full,
+  },
+  clearAllChipText: {
+    fontFamily: FONTS.bold,
+    fontSize: 10,
+    color: COLORS.rose,
+  },
+  legendDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    borderColor: "#ffffff",
+  },
+  legendLabel: {
+    fontFamily: FONTS.bold,
+    fontSize: 10,
+    color: COLORS.textPrimary,
+  },
+  legendToggleChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: COLORS.glass,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    borderRadius: RADIUS.full,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 6,
+  },
+  legendToggleText: {
+    fontFamily: FONTS.bold,
+    fontSize: 10,
+    color: COLORS.textPrimary,
+  },
+  clearBtn: {
+    flexShrink: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "rgba(30, 12, 20, 0.92)",
+    borderWidth: 1,
+    borderColor: "rgba(244, 63, 94, 0.65)",
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 7,
+    borderRadius: RADIUS.full,
+  },
+  clearBtnText: {
+    fontFamily: FONTS.bold,
+    fontSize: 11,
+    color: COLORS.rose,
   },
   drawBanner: {
-    position: "absolute",
-    top: 94,
     alignSelf: "center",
     backgroundColor: "rgba(245, 158, 11, 0.94)",
     paddingHorizontal: SPACING.lg,
@@ -689,20 +1169,60 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: "#020617",
   },
-  pinPill: {
-    backgroundColor: "#0f172a",
-    borderWidth: 1.5,
-    borderRadius: RADIUS.full,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+  compassOverlay: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    direction: "ltr",
+    alignItems: "flex-start",
+    paddingHorizontal: SPACING.md,
+    zIndex: 8,
   },
-  pinPillSelected: {
-    backgroundColor: COLORS.amber,
+  compassBtn: {
+    width: COMPASS_SIZE,
+    height: COMPASS_SIZE,
+    borderRadius: COMPASS_SIZE / 2,
+    backgroundColor: COLORS.glass,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    alignItems: "center",
+    justifyContent: "center",
+    elevation: 6,
+    shadowColor: "#000",
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+  },
+  compassBtnPressed: {
+    transform: [{ scale: 0.93 }],
+    borderColor: COLORS.borderAmber,
+  },
+  dotHalo: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dotHaloSelected: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 2,
+  },
+  dotCore: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    borderWidth: 2,
     borderColor: "#ffffff",
   },
-  pinText: {
-    fontFamily: FONTS.black,
-    fontSize: 11,
+  dotCoreSelected: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
   },
   sheetBg: {
     backgroundColor: COLORS.surface,
@@ -761,7 +1281,19 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 3,
   },
+  deckTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  deckCategoryDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    flexShrink: 0,
+  },
   deckTitle: {
+    flex: 1,
     fontFamily: FONTS.bold,
     fontSize: 13,
     color: COLORS.textPrimary,

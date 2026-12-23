@@ -1,4 +1,11 @@
 import { TEHRAN_DISTRICTS_DATA } from "@/data/tehranDistricts";
+import {
+  type FilterableUniversalProperty,
+  type UniversalPropertyFilter,
+  compactUniversalFilter,
+  countActiveUniversalFilters,
+  matchesUniversalPropertyFilter,
+} from "@yekhoone/shared";
 
 export type SavedFilterDealType =
   | "all"
@@ -13,9 +20,12 @@ export type SavedFilterSortBy =
   | "newest"
   | "price_asc"
   | "price_desc"
+  | "ppm_asc"
+  | "ppm_desc"
   | "meters_desc"
   | "meters_asc"
-  | "age_asc";
+  | "age_asc"
+  | "views_desc";
 
 export type AlertChannelId =
   | "in_app"
@@ -47,7 +57,7 @@ export const ALERT_CHANNEL_LABELS: Record<AlertChannelId, string> = {
   eitaa: "ایتا"
 };
 
-export interface SavedFilterCriteria {
+export interface SavedFilterCriteria extends UniversalPropertyFilter {
   province?: string;
   city?: string;
   municipalDistrict?: number | null;
@@ -76,25 +86,12 @@ export interface SavedFilterRecord {
   source?: "account" | "local";
 }
 
-export interface FilterableProperty {
+export interface FilterableProperty extends FilterableUniversalProperty {
   title: string;
   district: string;
   address: string;
   type: string;
   propertyType: string;
-  hasVirtualTour?: boolean;
-  isBarter?: boolean;
-  isPartnership?: boolean;
-  agentRole?: string;
-  agencyName?: string;
-  tags?: string[];
-  barterTerms?: {
-    targetAssetLabel?: string;
-  };
-  partnershipTerms?: {
-    builderReputationNotes?: string | null;
-    permitStatus?: string | null;
-  };
   province?: string;
   city?: string;
 }
@@ -113,9 +110,12 @@ const VALID_SORT_BY = new Set<SavedFilterSortBy>([
   "newest",
   "price_asc",
   "price_desc",
+  "ppm_asc",
+  "ppm_desc",
   "meters_desc",
   "meters_asc",
-  "age_asc"
+  "age_asc",
+  "views_desc"
 ]);
 
 const PERSIAN_DIGITS = "۰۱۲۳۴۵۶۷۸۹";
@@ -357,6 +357,98 @@ export function normalizeSavedFilterCriteria(raw: unknown): SavedFilterCriteria 
     return Number.isFinite(n) ? n : undefined;
   };
 
+  const toOptionalStringArray = (v: unknown): string[] | undefined => {
+    if (!Array.isArray(v)) return undefined;
+    const arr = v.filter((x): x is string => typeof x === "string" && x.trim().length > 0);
+    return arr.length > 0 ? Array.from(new Set(arr)) : undefined;
+  };
+
+  const numKeys = [
+    "minMeters",
+    "maxMeters",
+    "minPrice",
+    "maxPrice",
+    "minPricePerMeter",
+    "maxPricePerMeter",
+    "minDeposit",
+    "maxDeposit",
+    "minRent",
+    "maxRent",
+    "minBedrooms",
+    "maxBedrooms",
+    "minAge",
+    "maxAge",
+    "minFloor",
+    "maxFloor",
+    "minTotalFloors",
+    "maxTotalFloors",
+    "maxUnitsPerFloor",
+    "minFrontageMeters",
+    "maxFrontageMeters",
+    "minStreetWidth",
+    "maxStreetWidth",
+    "minOwnerSharePercent",
+    "maxOwnerSharePercent",
+    "minBelaAvaz",
+    "maxBelaAvaz",
+    "minNetAreaMeters",
+    "maxNetAreaMeters",
+    "minPermittedFloors",
+    "maxProjectDurationMonths",
+  ] as const;
+
+  const boolKeys = [
+    "onlyFullMortgage",
+    "onlyVerified",
+    "onlyWithVideo",
+    "onlyWithPhotos",
+    "onlyDirectSwap",
+    "onlyWornTexture",
+    "onlyCanAggregate",
+    "onlyHasUtmMap",
+    "onlyHasSoilTest",
+    "onlyHasPartnershipDocs",
+    "onlyFreeDeed",
+  ] as const;
+
+  const strArrayKeys = [
+    "dealTypes",
+    "propertyTypes",
+    "deedStatuses",
+    "orientations",
+    "coolingSystems",
+    "heatingSystems",
+    "floorings",
+    "amenities",
+    "barterTargetAssets",
+    "zoningCodes",
+    "permitStatuses",
+    "plotPositions",
+    "landShapes",
+    "landSlopes",
+    "occupancyStatuses",
+    "inheritanceStatuses",
+    "requiredUtilities",
+  ] as const;
+
+  const extra: Record<string, unknown> = {};
+  for (const k of numKeys) {
+    const val = toOptionalNumber(obj[k]);
+    if (val !== undefined) extra[k] = val;
+  }
+  for (const k of boolKeys) {
+    if (obj[k] === true || obj[k] === "true") extra[k] = true;
+  }
+  for (const k of strArrayKeys) {
+    const arr = toOptionalStringArray(obj[k]);
+    if (arr) extra[k] = arr;
+  }
+  if (typeof obj.postKind === "string" && obj.postKind !== "all") extra.postKind = obj.postKind;
+  if (typeof obj.postedWithin === "string" && obj.postedWithin !== "all") extra.postedWithin = obj.postedWithin;
+  if (typeof obj.publisherType === "string" && obj.publisherType !== "all") extra.publisherType = obj.publisherType;
+  if (typeof obj.locationVisibility === "string" && obj.locationVisibility !== "all") extra.locationVisibility = obj.locationVisibility;
+  if (typeof obj.contactPreference === "string" && obj.contactPreference !== "all") extra.contactPreference = obj.contactPreference;
+
   return {
     ...(province ? { province } : {}),
     ...(city ? { city } : {}),
@@ -372,11 +464,7 @@ export function normalizeSavedFilterCriteria(raw: unknown): SavedFilterCriteria 
     search,
     onlyVirtualTour,
     sortBy,
-    ...(toOptionalNumber(obj.minMeters) !== undefined ? { minMeters: toOptionalNumber(obj.minMeters) } : {}),
-    ...(toOptionalNumber(obj.maxMeters) !== undefined ? { maxMeters: toOptionalNumber(obj.maxMeters) } : {}),
-    ...(toOptionalNumber(obj.minPrice) !== undefined ? { minPrice: toOptionalNumber(obj.minPrice) } : {}),
-    ...(toOptionalNumber(obj.maxPrice) !== undefined ? { maxPrice: toOptionalNumber(obj.maxPrice) } : {}),
-    ...(toOptionalNumber(obj.minBedrooms) !== undefined ? { minBedrooms: toOptionalNumber(obj.minBedrooms) } : {})
+    ...(extra as Partial<SavedFilterCriteria>),
   };
 }
 
@@ -386,6 +474,7 @@ export function serializeCriteriaForStorage(criteria: SavedFilterCriteria): Reco
   const municipalDistrict = norm.municipalDistrict ?? null;
 
   const payload: Record<string, unknown> = {
+    ...compactUniversalFilter(norm),
     dealType: norm.dealType || "all",
     propertyType: norm.propertyType || "همه",
     district:
@@ -403,11 +492,6 @@ export function serializeCriteriaForStorage(criteria: SavedFilterCriteria): Reco
 
   if (norm.province) payload.province = norm.province;
   if (norm.city) payload.city = norm.city;
-  if (typeof norm.minMeters === "number") payload.minMeters = norm.minMeters;
-  if (typeof norm.maxMeters === "number") payload.maxMeters = norm.maxMeters;
-  if (typeof norm.minPrice === "number") payload.minPrice = norm.minPrice;
-  if (typeof norm.maxPrice === "number") payload.maxPrice = norm.maxPrice;
-  if (typeof norm.minBedrooms === "number") payload.minBedrooms = norm.minBedrooms;
 
   return payload;
 }
@@ -455,18 +539,29 @@ export function areFilterCriteriaEqual(
 
   if ((na.sortBy || "algorithmic") !== (nb.sortBy || "algorithmic")) return false;
 
+  const stripBase = (obj: SavedFilterCriteria) => {
+    const rest = { ...compactUniversalFilter(obj) } as Record<string, unknown>;
+    delete rest.province;
+    delete rest.city;
+    delete rest.district;
+    delete rest.districts;
+    delete rest.municipalDistrict;
+    delete rest.dealType;
+    delete rest.propertyType;
+    delete rest.search;
+    delete rest.onlyVirtualTour;
+    delete rest.sortBy;
+    return JSON.stringify(rest, Object.keys(rest).sort());
+  };
+
+  if (stripBase(na) !== stripBase(nb)) return false;
+
   return true;
 }
 
 export function hasActiveFilterCriteria(criteria: SavedFilterCriteria): boolean {
   const n = normalizeSavedFilterCriteria(criteria);
-  if ((n.dealType || "all") !== "all") return true;
-  if ((n.propertyType || "همه") !== "همه") return true;
-  if ((n.districts?.length ?? 0) > 0) return true;
-  if (n.municipalDistrict !== null && n.municipalDistrict !== undefined) return true;
-  if ((n.search || "").trim() !== "") return true;
-  if (Boolean(n.onlyVirtualTour)) return true;
-  return false;
+  return countActiveUniversalFilters(n) > 0;
 }
 
 export function getDealTypeLabel(dealType?: SavedFilterDealType | string): string {
@@ -495,12 +590,18 @@ export function getSortByLabel(sortBy?: SavedFilterSortBy | string): string {
       return "ارزان‌ترین";
     case "price_desc":
       return "گران‌ترین";
+    case "ppm_asc":
+      return "ارزان‌ترین قیمت متری";
+    case "ppm_desc":
+      return "گران‌ترین قیمت متری";
     case "meters_desc":
       return "بیشترین متراژ";
     case "meters_asc":
       return "کمترین متراژ";
     case "age_asc":
       return "نوسازترین";
+    case "views_desc":
+      return "پربازدیدترین";
     default:
       return "عدالت شایسته‌محور";
   }
@@ -578,57 +679,14 @@ export function filterPropertiesByCriteria<T extends FilterableProperty>(
   activeCity: string
 ): T[] {
   const n = normalizeSavedFilterCriteria(criteria);
-  const dealType = n.dealType || "all";
-  const category = n.propertyType || "همه";
   const districts = n.districts || [];
   const municipalDistrict = n.municipalDistrict ?? null;
-  const search = (n.search || "").trim();
-  const onlyVirtualTour = Boolean(n.onlyVirtualTour);
 
   return properties.filter((item) => {
-    const isBuyerDemand =
-      item.agentRole === "متقاضی" ||
-      item.agencyName === "درخواست متقاضی" ||
-      (Array.isArray(item.tags) && item.tags.includes("درخواست متقاضی"));
-
-    if (dealType === "demand") {
-      if (!isBuyerDemand) return false;
-    } else if (dealType === "barter") {
-      if (!item.isBarter && item.type !== "barter") return false;
-    } else if (dealType === "partnership") {
-      if (!item.isPartnership && item.type !== "partnership") return false;
-    } else if (dealType !== "all" && item.type !== dealType) {
-      return false;
-    }
-
-    if (category !== "همه" && !item.propertyType.includes(category)) {
-      return false;
-    }
-
     if (!matchesNeighborhoodFilter(item.district, districts, municipalDistrict, activeCity)) {
       return false;
     }
-
-    if (onlyVirtualTour && !item.hasVirtualTour) {
-      return false;
-    }
-
-    if (search !== "") {
-      const q = normalizePersianLocationText(search);
-      const haystack = normalizePersianLocationText(
-        [
-          item.title,
-          item.district,
-          item.address,
-          item.barterTerms?.targetAssetLabel || "",
-          item.partnershipTerms?.builderReputationNotes || "",
-          item.partnershipTerms?.permitStatus || ""
-        ].join(" ")
-      );
-      if (q && !haystack.includes(q)) return false;
-    }
-
-    return true;
+    return matchesUniversalPropertyFilter(item, n);
   });
 }
 
@@ -653,13 +711,40 @@ export function serializeCriteriaToUrlParams(
   if (n.onlyVirtualTour) params.set("virtualTour", "true");
   if (n.sortBy && n.sortBy !== "algorithmic") params.set("sortBy", n.sortBy);
 
+  const adv = { ...compactUniversalFilter(n) } as Record<string, unknown>;
+  delete adv.province;
+  delete adv.city;
+  delete adv.district;
+  delete adv.districts;
+  delete adv.municipalDistrict;
+  delete adv.dealType;
+  delete adv.propertyType;
+  delete adv.search;
+  delete adv.onlyVirtualTour;
+  delete adv.sortBy;
+  if (Object.keys(adv).length > 0) {
+    params.set("adv", JSON.stringify(adv));
+  }
+
   return params;
 }
 
 export function parseCriteriaFromUrlParams(
   params: URLSearchParams
 ): SavedFilterCriteria {
-  const raw: Record<string, unknown> = {};
+  let raw: Record<string, unknown> = {};
+
+  const advParam = params.get("adv");
+  if (advParam) {
+    try {
+      const parsed = JSON.parse(advParam);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        raw = { ...(parsed as Record<string, unknown>) };
+      }
+    } catch {
+      // ignore malformed adv json
+    }
+  }
 
   const province = params.get("province");
   const city = params.get("city");

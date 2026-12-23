@@ -346,7 +346,7 @@ export function AgentAffiliationPanel({
           {isRestricted
             ? "در انتظار تأیید دپارتمان (حالت مهمان)"
             : isApprovedInAgency
-              ? `عضو فعال دپارتمان ${user.agency?.name}`
+              ? `عضو فعال ${user.agency?.name}`
               : "وضعیت همکاری: مشاور شخصی مستقل"}
         </Text>
       </View>

@@ -12,6 +12,7 @@ import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client
 import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
 import { AppProvider } from "../src/context/AppContext";
 import { NetworkBanner } from "../src/components/ui/NetworkBanner";
+import { ChatNotificationWatcher } from "../src/components/ChatNotificationWatcher";
 import { COLORS } from "../src/theme/tokens";
 
 // Enforce native Persian RTL layout globally
@@ -72,6 +73,7 @@ export default function RootLayout() {
               <SafeAreaView style={styles.flex} edges={["top", "bottom"]}>
                 <StatusBar style="light" />
                 <NetworkBanner />
+                <ChatNotificationWatcher />
                 <Stack
                   screenOptions={{
                     headerShown: false,

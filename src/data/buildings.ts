@@ -61,6 +61,9 @@ export interface TehranBuilding {
     roofColor: string;
     accentColor: string;
   };
+  listingType?: string | null;
+  isBarter?: boolean;
+  isPartnership?: boolean;
   floors: BuildingFloor[];
 }
 

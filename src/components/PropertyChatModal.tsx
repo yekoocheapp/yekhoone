@@ -10,7 +10,8 @@ import {
   RefreshCw,
   AlertCircle,
   ExternalLink,
-  Bell
+  Bell,
+  Maximize2
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
 import { formatAllowedHoursLabel } from "@/lib/contactSchedule";
@@ -36,6 +37,7 @@ interface PropertyChatModalProps {
   propertyTitle: string;
   propertyDistrict?: string;
   ownerName?: string;
+  initialConversationId?: string | null;
   chatHoursAllDay?: boolean;
   chatStartHour?: number;
   chatEndHour?: number;
@@ -50,12 +52,15 @@ export default function PropertyChatModal({
   propertyTitle,
   propertyDistrict,
   ownerName,
+  initialConversationId = null,
   chatHoursAllDay = true,
   chatStartHour = 9,
   chatEndHour = 22
 }: PropertyChatModalProps) {
   const { baseUser, currentRole } = useUser();
-  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [conversationId, setConversationId] = useState<string | null>(initialConversationId);
+  const [resolvedPropertyTitle, setResolvedPropertyTitle] = useState<string>(propertyTitle);
+  const [resolvedPropertyDistrict, setResolvedPropertyDistrict] = useState<string | undefined>(propertyDistrict);
   const [messages, setMessages] = useState<RichChatMessage[]>([]);
   const [otherIsOnline, setOtherIsOnline] = useState<boolean>(false);
   const [otherIsTyping, setOtherIsTyping] = useState<boolean>(false);
@@ -73,12 +78,14 @@ export default function PropertyChatModal({
   const [savingEdit, setSavingEdit] = useState<boolean>(false);
   const [confirmDeleteMsg, setConfirmDeleteMsg] = useState<RichChatMessage | null>(null);
   const [pendingDelete, setPendingDelete] = useState<PendingDeleteItem | null>(null);
+  const [deletingIds, setDeletingIds] = useState<Set<string>>(new Set());
 
   const pendingDeleteRef = useRef<{
     item: PendingDeleteItem;
     convId: string;
     timer: ReturnType<typeof setTimeout>;
   } | null>(null);
+  const deletingTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const isAuthenticated = Boolean(baseUser && currentRole !== "guest");
@@ -116,13 +123,24 @@ export default function PropertyChatModal({
   const fetchMessages = useCallback(async (convId: string) => {
     try {
       const res = await fetch(`/api/chat/conversations/${convId}/messages`);
-      if (!res.ok) return;
+      if (!res.ok) return false;
       const data = await res.json();
       if (data.success) {
         const pendingId = pendingDeleteRef.current?.item.message.id;
         const incoming: RichChatMessage[] = Array.isArray(data.messages) ? data.messages : [];
-        setMessages(pendingId ? incoming.filter((m) => m.id !== pendingId) : incoming);
+        const isAnimatingPending = pendingId ? Boolean(deletingTimersRef.current[pendingId]) : false;
+        setMessages(
+          pendingId && !isAnimatingPending
+            ? incoming.filter((m) => m.id !== pendingId)
+            : incoming
+        );
         if (data.conversation) {
+          if (data.conversation.propertyTitle) {
+            setResolvedPropertyTitle(data.conversation.propertyTitle);
+          }
+          if (data.conversation.propertyDistrict) {
+            setResolvedPropertyDistrict(data.conversation.propertyDistrict);
+          }
           setIsWithinChatHours(Boolean(data.conversation.isWithinChatHours));
           if (data.conversation.chatHoursLabel) {
             setChatHoursLabel(data.conversation.chatHoursLabel);
@@ -136,18 +154,27 @@ export default function PropertyChatModal({
             setOtherLastSeenAt(data.conversation.otherParty.lastSeenAt || null);
           }
         }
+        return true;
       }
-    } catch {}
+      return false;
+    } catch {
+      return false;
+    }
   }, []);
 
-  const openSessionKey = isOpen ? `open:${propertyId}:${isAuthenticated}` : "closed";
+  const openSessionKey = isOpen
+    ? `open:${initialConversationId || ""}:${propertyId}:${isAuthenticated}`
+    : "closed";
   const [prevOpenSessionKey, setPrevOpenSessionKey] = useState(openSessionKey);
   if (openSessionKey !== prevOpenSessionKey) {
     setPrevOpenSessionKey(openSessionKey);
     if (isOpen) {
       setErrorMsg(null);
       setMessages([]);
-      setConversationId(null);
+      setConversationId(initialConversationId);
+      setResolvedPropertyTitle(propertyTitle);
+      setResolvedPropertyDistrict(propertyDistrict);
+      setCounterpartyName(ownerName || "آگهی‌دهنده");
       setOtherIsTyping(false);
       setEditingMessage(null);
       setConfirmDeleteMsg(null);
@@ -161,6 +188,15 @@ export default function PropertyChatModal({
     let cancelled = false;
     async function initChat() {
       try {
+        if (initialConversationId) {
+          setConversationId(initialConversationId);
+          const ok = await fetchMessages(initialConversationId);
+          if (!cancelled && !ok) {
+            setErrorMsg("امکان بارگذاری این گفتگو وجود ندارد.");
+          }
+          return;
+        }
+
         const res = await fetch("/api/chat/conversations", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -195,10 +231,12 @@ export default function PropertyChatModal({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, isAuthenticated, propertyId, fetchMessages]);
+  }, [isOpen, isAuthenticated, propertyId, initialConversationId, fetchMessages]);
 
   useEffect(() => {
+    const timers = deletingTimersRef.current;
     return () => {
+      Object.values(timers).forEach((t) => clearTimeout(t));
       flushPendingDelete();
       if (conversationId) notifyTyping(conversationId, false);
     };
@@ -216,12 +254,23 @@ export default function PropertyChatModal({
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length, otherIsTyping]);
 
-  if (!isOpen) return null;
-
-  const handleCloseModal = () => {
+  const handleCloseModal = useCallback(() => {
     flushPendingDelete();
     onClose();
-  };
+  }, [flushPendingDelete, onClose]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        handleCloseModal();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, handleCloseModal]);
+
+  if (!isOpen) return null;
 
   const handleSendPayload = async (payload: OutgoingChatPayload): Promise<boolean> => {
     if (!conversationId) return false;
@@ -285,8 +334,25 @@ export default function PropertyChatModal({
     // If another message was already waiting to be deleted, commit it first
     flushPendingDelete();
 
-    // Optimistically remove message from UI
-    setMessages((prev) => prev.filter((m) => m.id !== message.id));
+    // Start Telegram Thanos Snap dust disintegration effect
+    setDeletingIds((prev) => {
+      const next = new Set(prev);
+      next.add(message.id);
+      return next;
+    });
+
+    if (deletingTimersRef.current[message.id]) {
+      clearTimeout(deletingTimersRef.current[message.id]);
+    }
+    deletingTimersRef.current[message.id] = setTimeout(() => {
+      delete deletingTimersRef.current[message.id];
+      setMessages((prev) => prev.filter((m) => m.id !== message.id));
+      setDeletingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(message.id);
+        return next;
+      });
+    }, 960);
 
     const item: PendingDeleteItem = {
       message,
@@ -314,6 +380,16 @@ export default function PropertyChatModal({
     pendingDeleteRef.current = null;
     setPendingDelete(null);
 
+    if (deletingTimersRef.current[restored.id]) {
+      clearTimeout(deletingTimersRef.current[restored.id]);
+      delete deletingTimersRef.current[restored.id];
+    }
+    setDeletingIds((prev) => {
+      const next = new Set(prev);
+      next.delete(restored.id);
+      return next;
+    });
+
     setMessages((prev) => {
       if (prev.some((m) => m.id === restored.id)) return prev;
       return [...prev, restored].sort(
@@ -323,15 +399,18 @@ export default function PropertyChatModal({
   };
 
   return (
+    <>
     <div
       dir="rtl"
-      className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150"
+      className="fixed inset-0 z-[90] pointer-events-none"
     >
-      <div className="fixed inset-0" onClick={handleCloseModal} />
+      {/* Subtle non-dismissing scrim so listing stays visible and typing is never lost */}
+      <div className="fixed inset-0 bg-black/30 backdrop-blur-[1px] pointer-events-none" />
 
-      <div className="relative z-10 w-full max-w-lg bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+      {/* Tall Docked Left-Side Drawer */}
+      <div className="pointer-events-auto fixed inset-y-0 left-0 z-10 w-full sm:w-[480px] lg:w-[540px] h-dvh bg-slate-900 border-r border-slate-800 shadow-[0_0_60px_rgba(0,0,0,0.75)] overflow-hidden flex flex-col animate-in slide-in-from-left duration-200">
         {/* Header */}
-        <div className="px-5 py-4 bg-slate-950/90 border-b border-slate-800 flex items-start justify-between gap-3">
+        <div className="px-4 sm:px-5 py-3.5 bg-slate-950/90 border-b border-slate-800 flex items-start justify-between gap-3 shrink-0">
           <div className="flex items-start gap-3 min-w-0">
             <div className="relative w-10 h-10 rounded-2xl bg-sky-500/15 border border-sky-500/35 text-sky-400 flex items-center justify-center shrink-0">
               <MessageSquare className="w-5 h-5" />
@@ -371,8 +450,8 @@ export default function PropertyChatModal({
                   ))}
               </div>
               <p className="text-[11px] text-slate-400 truncate">
-                {propertyTitle}
-                {propertyDistrict ? ` • ${propertyDistrict}` : ""}
+                {resolvedPropertyTitle}
+                {resolvedPropertyDistrict ? ` • ${resolvedPropertyDistrict}` : ""}
               </p>
               <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-800 text-[10px] text-slate-300">
                 <Clock className="w-3 h-3 text-amber-400 shrink-0" />
@@ -381,14 +460,25 @@ export default function PropertyChatModal({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleCloseModal}
-            aria-label="بستن پنجره چت"
-            className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors shrink-0 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <Link
+              href={conversationId ? `/chat?id=${conversationId}` : "/chat"}
+              onClick={handleCloseModal}
+              title="باز کردن تمام‌صفحه گفتگو"
+              className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-[11px] font-bold transition-colors whitespace-nowrap"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+              <span>تمام‌صفحه</span>
+            </Link>
+            <button
+              type="button"
+              onClick={handleCloseModal}
+              aria-label="بستن پنجره چت"
+              className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors shrink-0 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Body */}
@@ -454,6 +544,7 @@ export default function PropertyChatModal({
                 <ChatMessageBubble
                   key={m.id}
                   message={m}
+                  isDeleting={deletingIds.has(m.id)}
                   onStartEdit={(msg) => setEditingMessage(msg)}
                   onRequestDelete={(msg) => setConfirmDeleteMsg(msg)}
                 />
@@ -508,13 +599,14 @@ export default function PropertyChatModal({
           </>
         )}
       </div>
+    </div>
 
-      {/* Delete Confirmation Modal (Me vs Both + Are You Sure?) */}
+      {/* Delete Confirmation Modal (rendered outside pointer-events-none wrapper!) */}
       <DeleteMessageConfirmModal
         message={confirmDeleteMsg}
         onCancel={() => setConfirmDeleteMsg(null)}
         onConfirm={handleConfirmDelete}
       />
-    </div>
+    </>
   );
 }

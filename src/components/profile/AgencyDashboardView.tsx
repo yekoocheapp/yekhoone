@@ -7,6 +7,7 @@ import Image from "next/image";
 import BookmarkedPropertiesPanel from "@/components/profile/BookmarkedPropertiesPanel";
 import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
 import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
+import MessengerAlertsPanel from "@/components/MessengerAlertsPanel";
 import { UndoDeleteToast, type PendingUndoItem } from "@/components/UndoDeleteToast";
 import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
 import { formatRelativePostedTime } from "@/lib/relativeTime";
@@ -30,6 +31,7 @@ import {
   Bookmark,
   BarChart3,
   MessageSquare,
+  Radio,
   Users,
   Calendar,
   ShieldCheck,
@@ -137,10 +139,10 @@ export default function AgencyDashboardView({
   initialTab = "listings",
   onOpenSettings
 }: {
-  initialTab?: "listings" | "agents" | "neshasst" | "barter_jv" | "chat" | "analytics" | "favorites" | "legal_settings";
+  initialTab?: "listings" | "agents" | "neshasst" | "barter_jv" | "chat" | "alerts" | "analytics" | "favorites" | "legal_settings";
   onOpenSettings?: () => void;
 } = {}) {
-  const [activeTab, setActiveTab] = useState<"listings" | "agents" | "neshasst" | "barter_jv" | "chat" | "analytics" | "favorites" | "legal_settings">(initialTab);
+  const [activeTab, setActiveTab] = useState<"listings" | "agents" | "neshasst" | "barter_jv" | "chat" | "alerts" | "analytics" | "favorites" | "legal_settings">(initialTab);
   const [prevInitialTab, setPrevInitialTab] = useState(initialTab);
   if (initialTab !== prevInitialTab) {
     setPrevInitialTab(initialTab);
@@ -994,6 +996,19 @@ export default function AgencyDashboardView({
 
         <button
           type="button"
+          onClick={() => setActiveTab("alerts")}
+          className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
+            activeTab === "alerts"
+              ? "bg-gradient-to-l from-purple-500 to-indigo-600 text-white shadow-md shadow-purple-500/20"
+              : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
+          }`}
+        >
+          <Radio className="w-3.5 h-3.5 shrink-0" />
+          <span>ربات‌ها و گوش‌به‌زنگ</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveTab("analytics")}
           className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
             activeTab === "analytics"
@@ -1045,6 +1060,9 @@ export default function AgencyDashboardView({
 
       {/* TAB: Chat Inbox */}
       {activeTab === "chat" && <ChatInboxPanel />}
+
+      {/* TAB: Messenger Bots & Alerts */}
+      {activeTab === "alerts" && <MessengerAlertsPanel />}
 
       {/* TAB: Views Analytics */}
       {activeTab === "analytics" && <ViewsAnalyticsPanel />}
