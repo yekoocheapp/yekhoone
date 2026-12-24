@@ -80,15 +80,16 @@ export async function GET(
 
     if (!authorized) {
       const attachmentUrl = `/api/chat/files/${filename}`;
-      const rows = await prisma.$queryRaw<Array<{ id: string }>>`
-        SELECT m.id
-        FROM ChatMessage m
-        INNER JOIN ChatConversation c ON c.id = m.conversationId
-        WHERE m.attachmentUrl = ${attachmentUrl}
-          AND (c.buyerId = ${user.id} OR c.ownerId = ${user.id})
-        LIMIT 1
-      `;
-      authorized = rows.length > 0;
+      const found = await prisma.chatMessage.findFirst({
+        where: {
+          attachmentUrl,
+          conversation: {
+            OR: [{ buyerId: user.id }, { ownerId: user.id }]
+          }
+        },
+        select: { id: true }
+      });
+      authorized = Boolean(found);
     }
 
     if (!authorized) {

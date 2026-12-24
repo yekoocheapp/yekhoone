@@ -371,7 +371,7 @@ export async function getCurrentUser() {
   const session = await getSession();
   if (!session) return null;
 
-  return prisma.user.findUnique({
+  const user = await prisma.user.findUnique({
     where: { id: session.userId },
     include: {
       buyerProfile: true,
@@ -381,6 +381,25 @@ export async function getCurrentUser() {
       agency: true,
     },
   });
+  if (!user) return null;
+
+  // Immediately revoke access for blacklisted users/phones (except admins)
+  if (user.role !== "admin") {
+    const banned = await prisma.blacklistedIdentifier.findFirst({
+      where: {
+        isActive: true,
+        OR: [
+          { userId: user.id },
+          { contact: user.contact },
+          ...(user.phone ? [{ phone: user.phone }] : []),
+        ],
+      },
+      select: { id: true },
+    }).catch(() => null);
+    if (banned) return null;
+  }
+
+  return user;
 }
 
 export function isMobileAuthRequest(request: Request, body?: Record<string, unknown>): boolean {

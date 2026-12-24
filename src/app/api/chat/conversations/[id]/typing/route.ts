@@ -18,10 +18,10 @@ export async function POST(
     const isTyping = Boolean(body?.isTyping);
 
     // Verify user belongs to this conversation
-    const rows = await prisma.$queryRaw<Array<{ buyerId: string; ownerId: string }>>`
-      SELECT buyerId, ownerId FROM ChatConversation WHERE id = ${id} LIMIT 1
-    `;
-    const conv = rows[0];
+    const conv = await prisma.chatConversation.findUnique({
+      where: { id },
+      select: { buyerId: true, ownerId: true }
+    });
     if (!conv || (conv.buyerId !== user.id && conv.ownerId !== user.id)) {
       return NextResponse.json({ success: false }, { status: 403 });
     }
@@ -30,9 +30,10 @@ export async function POST(
 
     // Keep user online presence fresh while actively typing
     try {
-      await prisma.$executeRaw`
-        UPDATE User SET lastSeenAt = ${new Date().toISOString()} WHERE id = ${user.id}
-      `;
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { lastSeenAt: new Date() }
+      });
     } catch {}
 
     return NextResponse.json({ success: true });

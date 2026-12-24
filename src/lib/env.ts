@@ -16,7 +16,9 @@ export interface AppConfig {
 
 export function validateEnv(): AppConfig {
   const nodeEnv = (process.env.NODE_ENV as "development" | "production" | "test") || "development";
-  const databaseUrl = process.env.DATABASE_URL || "file:./dev.db";
+  const databaseUrl =
+    process.env.DATABASE_URL ||
+    "postgresql://postgres:postgres@localhost:5432/yekhoone?schema=public";
   const rawJwtSecret = process.env.JWT_SECRET;
   const port = parseInt(process.env.PORT || "3000", 10);
   const appUrl = getSiteUrl(`http://localhost:${port}`);

@@ -5,16 +5,23 @@
  * - super_admin : Full platform governance (Maintenance Mode, Feature Flags, Team Roles, CMS, Moderation, Audit Logs)
  * - editor      : Content & CMS studio owner (Hero, Menus, Footer, Announcement Bar, SEO, Media, Publish/Schedule/Rollback)
  * - moderator   : Marketplace moderation (Properties, Violation Reports, Agencies, Role Upgrade Requests, Read-only Users)
- * - seo_manager : SEO, Hero copy/alt, Announcement Bar & Footer editorial drafts + Preview + SEO publishing
+ * - seo_manager     : SEO, Hero copy/alt, Announcement Bar & Footer editorial drafts + Preview + SEO publishing
+ * - finance_manager : Accounting, immutable ledger, invoices, VAT, P&L, payment links & gateway reports
  */
 
-export type AdminRole = "super_admin" | "editor" | "moderator" | "seo_manager";
+export type AdminRole =
+  | "super_admin"
+  | "editor"
+  | "moderator"
+  | "seo_manager"
+  | "finance_manager";
 
 export const VALID_ADMIN_ROLES: readonly AdminRole[] = [
   "super_admin",
   "editor",
   "moderator",
   "seo_manager",
+  "finance_manager",
 ] as const;
 
 export type CmsConfigSectionKey =
@@ -44,7 +51,10 @@ export type AdminPermission =
   | "cms:publish"
   | "cms:publish_seo"
   | "cms:manage_maintenance"
-  | "cms:manage_flags";
+  | "cms:manage_flags"
+  | "finance:read"
+  | "finance:write"
+  | "finance:export";
 
 export const ADMIN_ROLE_META: Record<
   AdminRole,
@@ -78,6 +88,13 @@ export const ADMIN_ROLE_META: Record<
       "بهینه‌سازی عنوان و متادیتای سئو، تصویر OG، متون هیرو، نوار اعلان و لینک‌های فوتر همراه با پیش‌نمایش زنده",
     badgeClass: "bg-violet-500/20 text-violet-300 border-violet-500/40",
   },
+  finance_manager: {
+    label: "مدیر مالی و حسابداری (Finance Manager)",
+    shortLabel: "مدیر مالی",
+    description:
+      "مدیریت دفتر کل اسناد، صدور و وصول فاکتورها، مالیات ارزش افزوده، گزارش سود و زیان و لینک‌های درگاه بانکی",
+    badgeClass: "bg-teal-500/20 text-teal-300 border-teal-500/40",
+  },
 };
 
 const ROLE_PERMISSION_SETS: Record<AdminRole, readonly AdminPermission[]> = {
@@ -100,6 +117,9 @@ const ROLE_PERMISSION_SETS: Record<AdminRole, readonly AdminPermission[]> = {
     "cms:publish_seo",
     "cms:manage_maintenance",
     "cms:manage_flags",
+    "finance:read",
+    "finance:write",
+    "finance:export",
   ],
   editor: [
     "admin:overview",
@@ -126,6 +146,12 @@ const ROLE_PERMISSION_SETS: Record<AdminRole, readonly AdminPermission[]> = {
     "cms:edit_seo",
     "cms:upload_media",
     "cms:publish_seo",
+  ],
+  finance_manager: [
+    "admin:overview",
+    "finance:read",
+    "finance:write",
+    "finance:export",
   ],
 };
 

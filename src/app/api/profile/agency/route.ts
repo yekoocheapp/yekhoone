@@ -403,15 +403,14 @@ export async function PUT(request: Request) {
     }
 
     if (safeOfficeType !== undefined || safeBuildingUnit !== undefined || hasCoordsPayload) {
-      if (safeOfficeType !== undefined) {
-        await prisma.$executeRaw`UPDATE Agency SET officeType = ${safeOfficeType} WHERE id = ${agency.id}`;
-      }
-      if (safeBuildingUnit !== undefined) {
-        await prisma.$executeRaw`UPDATE Agency SET buildingUnit = ${safeBuildingUnit} WHERE id = ${agency.id}`;
-      }
-      if (hasCoordsPayload) {
-        await prisma.$executeRaw`UPDATE Agency SET lat = ${safeLat ?? null}, lng = ${safeLng ?? null} WHERE id = ${agency.id}`;
-      }
+      await prisma.agency.update({
+        where: { id: agency.id },
+        data: {
+          ...(safeOfficeType !== undefined ? { officeType: safeOfficeType } : {}),
+          ...(safeBuildingUnit !== undefined ? { buildingUnit: safeBuildingUnit } : {}),
+          ...(hasCoordsPayload ? { lat: safeLat ?? null, lng: safeLng ?? null } : {})
+        }
+      });
     }
 
     return NextResponse.json({

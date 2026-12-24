@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import crypto from "crypto";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 
@@ -62,21 +61,14 @@ export async function PATCH(request: Request) {
         const notifMessage = wasIndependentApplicant
           ? `مدیریت «${agency.name}» درخواست عضویت شما را تأیید نکرد. حساب شما همچنان به‌عنوان مشاور شخصی مستقل فعال است.`
           : `مدیریت «${agency.name}» درخواست عضویت شما را تأیید نکرد. تا زمان تغییر وضعیت، دسترسی شما محدود به کاربر مهمان است. برای استفاده از امکانات سایت می‌توانید از پروفایل به‌عنوان مشاور شخصی مستقل ادامه دهید.`;
-        if (tx.notification && typeof tx.notification.create === "function") {
-          await tx.notification.create({
-            data: {
-              userId: agentProfile.userId,
-              type: "agency_agent_rejected",
-              title: notifTitle,
-              message: notifMessage
-            }
-          });
-        } else {
-          await tx.$executeRaw`
-            INSERT INTO Notification (id, userId, type, title, message, isRead, createdAt)
-            VALUES (${crypto.randomUUID()}, ${agentProfile.userId}, 'agency_agent_rejected', ${notifTitle}, ${notifMessage}, 0, ${new Date().toISOString()})
-          `;
-        }
+        await tx.notification.create({
+          data: {
+            userId: agentProfile.userId,
+            type: "agency_agent_rejected",
+            title: notifTitle,
+            message: notifMessage
+          }
+        });
       });
 
       return NextResponse.json({
@@ -107,21 +99,14 @@ export async function PATCH(request: Request) {
 
       const notifTitle = "عضویت شما در دپارتمان تأیید شد";
       const notifMessage = `مدیریت «${agency.name}» درخواست شما را تأیید کرد. اکنون دسترسی کامل مشاور املاک برای شما فعال است.`;
-      if (tx.notification && typeof tx.notification.create === "function") {
-        await tx.notification.create({
-          data: {
-            userId: agentProfile.userId,
-            type: "agency_agent_approved",
-            title: notifTitle,
-            message: notifMessage
-          }
-        });
-      } else {
-        await tx.$executeRaw`
-          INSERT INTO Notification (id, userId, type, title, message, isRead, createdAt)
-          VALUES (${crypto.randomUUID()}, ${agentProfile.userId}, 'agency_agent_approved', ${notifTitle}, ${notifMessage}, 0, ${new Date().toISOString()})
-        `;
-      }
+      await tx.notification.create({
+        data: {
+          userId: agentProfile.userId,
+          type: "agency_agent_approved",
+          title: notifTitle,
+          message: notifMessage
+        }
+      });
     });
 
     return NextResponse.json({

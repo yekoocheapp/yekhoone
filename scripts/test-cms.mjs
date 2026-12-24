@@ -10,13 +10,12 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 
 const require = createRequire(import.meta.url);
-const Database = require("better-sqlite3");
+const { Pool } = require("pg");
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
 
 const BASE_URL = (process.env.TEST_BASE_URL || "http://localhost:3000").replace(/\/$/, "");
 const ROOT_DIR = process.cwd();
-const DB_PATH = path.join(ROOT_DIR, "prisma", "dev.db");
 
 function loadDotEnv() {
   for (const fname of [".env.local", ".env"]) {
@@ -93,34 +92,48 @@ async function runSuite() {
   console.log(`  YeKhoone Phase 1 CMS & RBAC Suite (${BASE_URL})`);
   console.log("=============================================================\n");
 
-  const db = new Database(DB_PATH);
+  if (!process.env.DATABASE_URL) {
+    throw new Error("DATABASE_URL must be configured in .env.local or .env");
+  }
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
   const testRunTag = crypto.randomBytes(4).toString("hex");
+  const testStartedAt = new Date();
   const createdUserIds = [];
   const createdFiles = [];
   const createdMediaIds = [];
 
   // Snapshot pre-existing CMS state so we leave the DB 100% clean after tests!
-  const initialConfigRow = db.prepare("SELECT * FROM CmsSiteConfig WHERE key = 'global'").get();
+  const initialConfigRow = (
+    await pool.query(`SELECT * FROM "CmsSiteConfig" WHERE key = 'global' LIMIT 1`)
+  ).rows[0];
   const initialVersionIds = new Set(
-    db
-      .prepare("SELECT id FROM CmsConfigVersion")
-      .all()
-      .map((r) => r.id)
+    (await pool.query(`SELECT id FROM "CmsConfigVersion"`)).rows.map((r) => r.id)
   );
-  const initialAuditMaxId =
-    db.prepare("SELECT MAX(id) AS maxId FROM AuditLog").get()?.maxId ?? 0;
+  const initialAuditIds = new Set(
+    (await pool.query(`SELECT id FROM "AuditLog"`)).rows.map((r) => r.id)
+  );
 
   const passwordHash = bcrypt.hashSync("CmsTestPass!2026", 8);
-  const insertTestUser = ({ role, adminRole, label, totpEnabled = role === "admin" ? 1 : 0, mfaVerified = role === "admin" }) => {
+  const insertTestUser = async ({
+    role,
+    adminRole,
+    label,
+    totpEnabled = role === "admin",
+    mfaVerified = role === "admin",
+  }) => {
     const id = `cms_test_${label}_${testRunTag}`;
     const phone = `0991${Math.floor(1000000 + Math.random() * 8999999)}`;
-    const nowIso = new Date().toISOString();
-    db.prepare(
-      `INSERT INTO User (id, firstName, lastName, fullName, contact, phone, passwordHash, role, adminRole, totpEnabled, province, city, isVerified, createdAt, updatedAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'تهران', 'تهران', 1, ?, ?)`
-    ).run(id, "تست", label, `تست ${label}`, phone, phone, passwordHash, role, adminRole, totpEnabled, nowIso, nowIso);
+    const now = new Date();
+    const totpBool = Boolean(totpEnabled);
+    await pool.query(
+      `INSERT INTO "User" (
+        id, "firstName", "lastName", "fullName", contact, phone, "passwordHash",
+        "hasPassword", role, "adminRole", "totpEnabled", province, city, "isVerified", "createdAt", "updatedAt"
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, true, $8, $9, $10, 'تهران', 'تهران', true, $11, $11)`,
+      [id, "تست", label, `تست ${label}`, phone, phone, passwordHash, role, adminRole, totpBool, now]
+    );
     createdUserIds.push(id);
-    const user = { id, contact: phone, role, adminRole, totpEnabled, fullName: `تست ${label}` };
+    const user = { id, contact: phone, role, adminRole, totpEnabled: totpBool, fullName: `تست ${label}` };
     return { ...user, cookie: signSessionCookie(user, { mfaVerified }) };
   };
 
@@ -138,11 +151,11 @@ async function runSuite() {
     );
 
     // Create ephemeral actors for every RBAC role
-    const superAdmin = insertTestUser({ role: "admin", adminRole: "super_admin", label: "super" });
-    const editor = insertTestUser({ role: "admin", adminRole: "editor", label: "editor" });
-    const moderator = insertTestUser({ role: "admin", adminRole: "moderator", label: "mod" });
-    const seoManager = insertTestUser({ role: "admin", adminRole: "seo_manager", label: "seo" });
-    const seller = insertTestUser({ role: "seller", adminRole: null, label: "seller" });
+    const superAdmin = await insertTestUser({ role: "admin", adminRole: "super_admin", label: "super" });
+    const editor = await insertTestUser({ role: "admin", adminRole: "editor", label: "editor" });
+    const moderator = await insertTestUser({ role: "admin", adminRole: "moderator", label: "mod" });
+    const seoManager = await insertTestUser({ role: "admin", adminRole: "seo_manager", label: "seo" });
+    const seller = await insertTestUser({ role: "seller", adminRole: null, label: "seller" });
 
     // ------------------------------------------------------------------
     // SUITE 1: Access Control & Multi-Tier RBAC Matrix
@@ -530,11 +543,11 @@ async function runSuite() {
     // ------------------------------------------------------------------
     console.log("\n6. Admin TOTP 2FA, Replay Prevention, Recovery Codes & 8h Session:");
 
-    const unverifiedMfaAdmin = insertTestUser({
+    const unverifiedMfaAdmin = await insertTestUser({
       role: "admin",
       adminRole: "super_admin",
       label: "unver2fa",
-      totpEnabled: 1,
+      totpEnabled: true,
       mfaVerified: false,
     });
     const unverifiedRes = await fetch(`${BASE_URL}/api/admin/cms/site-config`, {
@@ -546,11 +559,11 @@ async function runSuite() {
       `status=${unverifiedRes.status}`
     );
 
-    const freshAdmin = insertTestUser({
+    const freshAdmin = await insertTestUser({
       role: "admin",
       adminRole: "super_admin",
       label: "fresh2fa",
-      totpEnabled: 0,
+      totpEnabled: false,
       mfaVerified: false,
     });
     const freshBlockedCms = await fetch(`${BASE_URL}/api/admin/cms/site-config`, {
@@ -702,11 +715,14 @@ async function runSuite() {
     });
     const hpJson = await hpRes.json();
     const hpCookie = extractCookieByName(hpRes, "yekhoone_session");
-    const hpAuditRow = db
-      .prepare(
-        "SELECT id, details FROM AuditLog WHERE action = 'HONEYPOT_ADMIN_TRAP' AND ipAddress = ? ORDER BY id DESC LIMIT 1"
+    const hpAuditRow = (
+      await pool.query(
+        `SELECT id, details FROM "AuditLog"
+         WHERE action = 'HONEYPOT_ADMIN_TRAP' AND "ipAddress" = $1
+         ORDER BY "createdAt" DESC LIMIT 1`,
+        [hpIp]
       )
-      .get(hpIp);
+    ).rows[0];
 
     check(
       "STEALTH-03: Honeypot springs trap on SQLi probe, logs HONEYPOT_ADMIN_TRAP without raw password & issues no cookie",
@@ -732,37 +748,45 @@ async function runSuite() {
     // 100% Clean Teardown: restore original CMS pointers/versions, delete test audit entries, media & ephemeral users
     try {
       if (initialConfigRow) {
-        db.prepare(
-          `UPDATE CmsSiteConfig
-           SET publishedVersionId = ?, draftVersionId = ?, scheduledVersionId = ?, scheduledPublishAt = ?
-           WHERE id = ?`
-        ).run(
-          initialConfigRow.publishedVersionId,
-          initialConfigRow.draftVersionId,
-          initialConfigRow.scheduledVersionId,
-          initialConfigRow.scheduledPublishAt,
-          initialConfigRow.id
+        await pool.query(
+          `UPDATE "CmsSiteConfig"
+           SET "publishedVersionId" = $1, "draftVersionId" = $2, "scheduledVersionId" = $3, "scheduledPublishAt" = $4
+           WHERE id = $5`,
+          [
+            initialConfigRow.publishedVersionId,
+            initialConfigRow.draftVersionId,
+            initialConfigRow.scheduledVersionId,
+            initialConfigRow.scheduledPublishAt,
+            initialConfigRow.id,
+          ]
         );
       }
 
-      const allVersions = db.prepare("SELECT id FROM CmsConfigVersion").all();
+      const allVersions = (await pool.query(`SELECT id FROM "CmsConfigVersion"`)).rows;
       for (const v of allVersions) {
         if (!initialVersionIds.has(v.id)) {
-          db.prepare("DELETE FROM CmsConfigVersion WHERE id = ?").run(v.id);
+          await pool.query(`DELETE FROM "CmsConfigVersion" WHERE id = $1`, [v.id]);
         }
       }
       if (initialConfigRow?.publishedVersionId) {
-        db.prepare("UPDATE CmsConfigVersion SET status = 'published' WHERE id = ?").run(
-          initialConfigRow.publishedVersionId
-        );
+        await pool.query(`UPDATE "CmsConfigVersion" SET status = 'published' WHERE id = $1`, [
+          initialConfigRow.publishedVersionId,
+        ]);
       }
 
       for (const mId of createdMediaIds) {
-        db.prepare("DELETE FROM CmsMediaAsset WHERE id = ?").run(mId);
+        await pool.query(`DELETE FROM "CmsMediaAsset" WHERE id = $1`, [mId]);
       }
-      db.prepare("DELETE FROM AuditLog WHERE id > ?").run(initialAuditMaxId);
+      const postAuditRows = (
+        await pool.query(`SELECT id FROM "AuditLog" WHERE "createdAt" >= $1`, [testStartedAt])
+      ).rows;
+      for (const ar of postAuditRows) {
+        if (!initialAuditIds.has(ar.id)) {
+          await pool.query(`DELETE FROM "AuditLog" WHERE id = $1`, [ar.id]);
+        }
+      }
       for (const uid of createdUserIds) {
-        db.prepare("DELETE FROM User WHERE id = ?").run(uid);
+        await pool.query(`DELETE FROM "User" WHERE id = $1`, [uid]);
       }
       for (const f of createdFiles) {
         if (fs.existsSync(f)) fs.unlinkSync(f);
@@ -770,7 +794,7 @@ async function runSuite() {
     } catch (cleanupErr) {
       console.error("Cleanup warning:", cleanupErr);
     } finally {
-      db.close();
+      await pool.end();
     }
   }
 

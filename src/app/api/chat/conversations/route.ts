@@ -31,9 +31,10 @@ function computeOnlineStatus(lastSeenAt: string | Date | null | undefined): {
 
 async function touchUserPresence(userId: string) {
   try {
-    await prisma.$executeRaw`
-      UPDATE User SET lastSeenAt = ${new Date().toISOString()} WHERE id = ${userId}
-    `;
+    await prisma.user.update({
+      where: { id: userId },
+      data: { lastSeenAt: new Date() }
+    });
   } catch {}
 }
 
@@ -49,14 +50,14 @@ async function resolvePropertyOwner(prop: {
 
   // Fallback to a real agency manager or member explicitly linked to the property's agency
   if (prop.agencyId) {
-    const agencyUsers = await prisma.$queryRaw<Array<{ id: string }>>`
-      SELECT id FROM User
-      WHERE agencyId = ${prop.agencyId}
-      ORDER BY CASE WHEN role = 'agency' THEN 0 ELSE 1 END, createdAt ASC
-      LIMIT 1
-    `;
-    if (agencyUsers[0]?.id) {
-      return agencyUsers[0].id;
+    const agencyUsers = await prisma.user.findMany({
+      where: { agencyId: prop.agencyId },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, role: true }
+    });
+    const manager = agencyUsers.find((u) => u.role === "agency") || agencyUsers[0];
+    if (manager?.id) {
+      return manager.id;
     }
   }
 
@@ -75,161 +76,121 @@ export async function GET() {
 
     await touchUserPresence(user.id);
 
-    const rows = await prisma.$queryRaw<
-      Array<{
-        id: string;
-        propertyId: number;
-        buyerId: string;
-        ownerId: string;
-        updatedAt: string;
-        propTitle: string;
-        propDistrict: string;
-        propType: string;
-        propImages: string | null;
-        contactPreference: string | null;
-        chatHoursAllDay: number | boolean | null;
-        chatStartHour: number | null;
-        chatEndHour: number | null;
-        buyerFullName: string;
-        buyerRole: string;
-        buyerLastSeenAt: string | null;
-        ownerFullName: string;
-        ownerRole: string;
-        ownerLastSeenAt: string | null;
-      }>
-    >`
-      SELECT
-        c.id,
-        c.propertyId,
-        c.buyerId,
-        c.ownerId,
-        c.updatedAt,
-        p.title AS propTitle,
-        p.district AS propDistrict,
-        p.type AS propType,
-        p.images AS propImages,
-        p.contactPreference,
-        p.chatHoursAllDay,
-        p.chatStartHour,
-        p.chatEndHour,
-        b.fullName AS buyerFullName,
-        b.role AS buyerRole,
-        b.lastSeenAt AS buyerLastSeenAt,
-        o.fullName AS ownerFullName,
-        o.role AS ownerRole,
-        o.lastSeenAt AS ownerLastSeenAt
-      FROM ChatConversation c
-      INNER JOIN Property p ON p.id = c.propertyId
-      INNER JOIN User b ON b.id = c.buyerId
-      INNER JOIN User o ON o.id = c.ownerId
-      WHERE (c.buyerId = ${user.id} AND c.deletedForBuyer = 0)
-         OR (c.ownerId = ${user.id} AND c.deletedForOwner = 0)
-      ORDER BY c.updatedAt DESC
-    `;
+    const rows = await prisma.chatConversation.findMany({
+      where: {
+        OR: [
+          { buyerId: user.id, deletedForBuyer: false },
+          { ownerId: user.id, deletedForOwner: false }
+        ]
+      },
+      orderBy: { updatedAt: "desc" },
+      select: {
+        id: true,
+        propertyId: true,
+        buyerId: true,
+        ownerId: true,
+        updatedAt: true,
+        property: {
+          select: {
+            title: true,
+            district: true,
+            type: true,
+            images: true,
+            contactPreference: true,
+            chatHoursAllDay: true,
+            chatStartHour: true,
+            chatEndHour: true
+          }
+        },
+        buyer: {
+          select: { fullName: true, role: true, lastSeenAt: true }
+        },
+        owner: {
+          select: { fullName: true, role: true, lastSeenAt: true }
+        }
+      }
+    });
 
     const formatted = await Promise.all(
       rows.map(async (r) => {
         const isOwner = r.ownerId === user.id;
         const otherPresence = computeOnlineStatus(
-          isOwner ? r.buyerLastSeenAt : r.ownerLastSeenAt
+          isOwner ? r.buyer.lastSeenAt : r.owner.lastSeenAt
         );
+        const visibilityFilter = isOwner
+          ? { deletedForOwner: false }
+          : { deletedForBuyer: false };
 
-        const lastMsgs = isOwner
-          ? await prisma.$queryRaw<
-              Array<{
-                id: string;
-                body: string;
-                senderId: string;
-                isRead: number | boolean;
-                createdAt: string;
-              }>
-            >`
-              SELECT id, body, senderId, isRead, createdAt
-              FROM ChatMessage
-              WHERE conversationId = ${r.id}
-                AND deletedForAll = 0
-                AND deletedForOwner = 0
-              ORDER BY createdAt DESC
-              LIMIT 1
-            `
-          : await prisma.$queryRaw<
-              Array<{
-                id: string;
-                body: string;
-                senderId: string;
-                isRead: number | boolean;
-                createdAt: string;
-              }>
-            >`
-              SELECT id, body, senderId, isRead, createdAt
-              FROM ChatMessage
-              WHERE conversationId = ${r.id}
-                AND deletedForAll = 0
-                AND deletedForBuyer = 0
-              ORDER BY createdAt DESC
-              LIMIT 1
-            `;
-
-        const unreadRows = isOwner
-          ? await prisma.$queryRaw<Array<{ cnt: number }>>`
-              SELECT COUNT(*) as cnt
-              FROM ChatMessage
-              WHERE conversationId = ${r.id}
-                AND senderId != ${user.id}
-                AND isRead = 0
-                AND deletedForAll = 0
-                AND deletedForOwner = 0
-            `
-          : await prisma.$queryRaw<Array<{ cnt: number }>>`
-              SELECT COUNT(*) as cnt
-              FROM ChatMessage
-              WHERE conversationId = ${r.id}
-                AND senderId != ${user.id}
-                AND isRead = 0
-                AND deletedForAll = 0
-                AND deletedForBuyer = 0
-            `;
+        const [lastMsgRow, unreadCount] = await Promise.all([
+          prisma.chatMessage.findFirst({
+            where: {
+              conversationId: r.id,
+              deletedForAll: false,
+              ...visibilityFilter
+            },
+            orderBy: { createdAt: "desc" },
+            select: {
+              id: true,
+              body: true,
+              senderId: true,
+              isRead: true,
+              createdAt: true
+            }
+          }),
+          prisma.chatMessage.count({
+            where: {
+              conversationId: r.id,
+              senderId: { not: user.id },
+              isRead: false,
+              deletedForAll: false,
+              ...visibilityFilter
+            }
+          })
+        ]);
 
         let coverImage = "/property-default-cover.svg";
         try {
-          const imgs = r.propImages ? JSON.parse(r.propImages) : [];
+          const imgs = r.property.images ? JSON.parse(r.property.images) : [];
           if (Array.isArray(imgs) && imgs.length > 0 && typeof imgs[0] === "string") {
             coverImage = imgs[0];
           }
         } catch {}
 
-        const lastMessage = lastMsgs[0]
+        const lastMessage = lastMsgRow
           ? {
-              ...lastMsgs[0],
-              isRead: Boolean(lastMsgs[0].isRead)
+              id: lastMsgRow.id,
+              body: lastMsgRow.body,
+              senderId: lastMsgRow.senderId,
+              isRead: lastMsgRow.isRead,
+              createdAt: lastMsgRow.createdAt.toISOString()
             }
           : null;
 
         return {
           id: r.id,
-          propertyId: Number(r.propertyId),
+          propertyId: r.propertyId,
           isOwner,
           property: {
-            id: Number(r.propertyId),
-            title: r.propTitle,
-            district: r.propDistrict,
-            type: r.propType,
+            id: r.propertyId,
+            title: r.property.title,
+            district: r.property.district,
+            type: r.property.type,
             coverImage,
-            contactPreference: normalizeContactPreference(r.contactPreference),
-            chatHoursAllDay: r.chatHoursAllDay !== 0 && r.chatHoursAllDay !== false,
-            chatStartHour: Number(r.chatStartHour ?? 9),
-            chatEndHour: Number(r.chatEndHour ?? 22)
+            contactPreference: normalizeContactPreference(r.property.contactPreference),
+            chatHoursAllDay: r.property.chatHoursAllDay !== false,
+            chatStartHour: Number(r.property.chatStartHour ?? 9),
+            chatEndHour: Number(r.property.chatEndHour ?? 22)
           },
           otherParty: {
             id: isOwner ? r.buyerId : r.ownerId,
-            fullName: isOwner ? r.buyerFullName : r.ownerFullName,
-            role: isOwner ? r.buyerRole : r.ownerRole,
+            fullName: isOwner ? r.buyer.fullName : r.owner.fullName,
+            role: isOwner ? r.buyer.role : r.owner.role,
             isOnline: otherPresence.isOnline,
             lastSeenAt: otherPresence.lastSeenAt
           },
           lastMessage,
-          unreadCount: Number(unreadRows[0]?.cnt ?? 0),
-          updatedAt: r.updatedAt
+          unreadCount,
+          updatedAt: r.updatedAt.toISOString()
         };
       })
     );
@@ -290,31 +251,24 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "شناسه آگهی نامعتبر است." }, { status: 400 });
     }
 
-    const propRows = await prisma.$queryRaw<
-      Array<{
-        id: number;
-        title: string;
-        district: string;
-        userId: string | null;
-        agencyId: string | null;
-        agentName: string | null;
-        agentPhone: string | null;
-        moderationStatus: string | null;
-        contactPreference: string | null;
-        chatHoursAllDay: number | boolean | null;
-        chatStartHour: number | null;
-        chatEndHour: number | null;
-      }>
-    >`
-      SELECT
-        id, title, district, userId, agencyId, agentName, agentPhone, moderationStatus,
-        contactPreference, chatHoursAllDay, chatStartHour, chatEndHour
-      FROM Property
-      WHERE id = ${propertyId}
-      LIMIT 1
-    `;
+    const property = await prisma.property.findUnique({
+      where: { id: propertyId },
+      select: {
+        id: true,
+        title: true,
+        district: true,
+        userId: true,
+        agencyId: true,
+        agentName: true,
+        agentPhone: true,
+        moderationStatus: true,
+        contactPreference: true,
+        chatHoursAllDay: true,
+        chatStartHour: true,
+        chatEndHour: true
+      }
+    });
 
-    const property = propRows[0];
     if (!property || (property.moderationStatus !== "approved" && user.role !== "admin")) {
       return NextResponse.json({ error: "آگهی مورد نظر یافت نشد یا در حالت انتشار عمومی نیست." }, { status: 404 });
     }
@@ -342,38 +296,40 @@ export async function POST(request: Request) {
     }
 
     // Find or create ChatConversation
-    const existingConv = await prisma.$queryRaw<Array<{ id: string }>>`
-      SELECT id FROM ChatConversation
-      WHERE propertyId = ${propertyId} AND buyerId = ${user.id}
-      LIMIT 1
-    `;
+    const existingConv = await prisma.chatConversation.findFirst({
+      where: { propertyId, buyerId: user.id },
+      select: { id: true }
+    });
 
-    let convId = existingConv[0]?.id;
-    const nowIso = new Date().toISOString();
+    let convId = existingConv?.id;
+    const now = new Date();
 
     if (!convId) {
-      convId = `conv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-      await prisma.$executeRaw`
-        INSERT INTO ChatConversation (id, propertyId, buyerId, ownerId, deletedForBuyer, deletedForOwner, createdAt, updatedAt)
-        VALUES (${convId}, ${propertyId}, ${user.id}, ${ownerId}, 0, 0, ${nowIso}, ${nowIso})
-      `;
+      const createdConv = await prisma.chatConversation.create({
+        data: {
+          propertyId,
+          buyerId: user.id,
+          ownerId,
+          deletedForBuyer: false,
+          deletedForOwner: false
+        },
+        select: { id: true }
+      });
+      convId = createdConv.id;
     } else {
-      await prisma.$executeRaw`
-        UPDATE ChatConversation
-        SET deletedForBuyer = 0, updatedAt = ${nowIso}
-        WHERE id = ${convId}
-      `;
+      await prisma.chatConversation.update({
+        where: { id: convId },
+        data: { deletedForBuyer: false, updatedAt: now }
+      });
     }
 
-    const ownerRows = await prisma.$queryRaw<
-      Array<{ id: string; fullName: string; role: string; lastSeenAt: string | null }>
-    >`
-      SELECT id, fullName, role, lastSeenAt FROM User WHERE id = ${ownerId} LIMIT 1
-    `;
-    const owner = ownerRows[0];
+    const owner = await prisma.user.findUnique({
+      where: { id: ownerId },
+      select: { id: true, fullName: true, role: true, lastSeenAt: true }
+    });
     const ownerPresence = computeOnlineStatus(owner?.lastSeenAt);
 
-    const chatAllDay = property.chatHoursAllDay !== 0 && property.chatHoursAllDay !== false;
+    const chatAllDay = property.chatHoursAllDay !== false;
     const chatStart = Number(property.chatStartHour ?? 9);
     const chatEnd = Number(property.chatEndHour ?? 22);
     const isWithinChatHours = isWithinAllowedHours(chatAllDay, chatStart, chatEnd);
@@ -382,7 +338,7 @@ export async function POST(request: Request) {
       success: true,
       conversation: {
         id: convId,
-        propertyId: Number(property.id),
+        propertyId: property.id,
         propertyTitle: property.title,
         propertyDistrict: property.district,
         ownerName: owner?.fullName || property.agentName || "آگهی‌دهنده",
@@ -435,14 +391,15 @@ export async function DELETE(request: Request) {
       );
     }
 
-    const userConvs = await prisma.$queryRaw<
-      Array<{ id: string; buyerId: string; ownerId: string }>
-    >`
-      SELECT id, buyerId, ownerId
-      FROM ChatConversation
-      WHERE (buyerId = ${user.id} AND deletedForBuyer = 0)
-         OR (ownerId = ${user.id} AND deletedForOwner = 0)
-    `;
+    const userConvs = await prisma.chatConversation.findMany({
+      where: {
+        OR: [
+          { buyerId: user.id, deletedForBuyer: false },
+          { ownerId: user.id, deletedForOwner: false }
+        ]
+      },
+      select: { id: true, buyerId: true, ownerId: true }
+    });
 
     const idSet = new Set(targetIds);
     const matching = deleteAll
@@ -455,37 +412,43 @@ export async function DELETE(request: Request) {
       const isBuyer = conv.buyerId === user.id;
 
       if (isOwner) {
-        await prisma.$executeRaw`
-          UPDATE ChatConversation SET deletedForOwner = 1 WHERE id = ${conv.id}
-        `;
-        await prisma.$executeRaw`
-          UPDATE ChatMessage SET deletedForOwner = 1 WHERE conversationId = ${conv.id}
-        `;
+        await prisma.chatConversation.update({
+          where: { id: conv.id },
+          data: { deletedForOwner: true }
+        });
+        await prisma.chatMessage.updateMany({
+          where: { conversationId: conv.id },
+          data: { deletedForOwner: true }
+        });
       }
 
       if (isBuyer) {
-        await prisma.$executeRaw`
-          UPDATE ChatConversation SET deletedForBuyer = 1 WHERE id = ${conv.id}
-        `;
-        await prisma.$executeRaw`
-          UPDATE ChatMessage SET deletedForBuyer = 1 WHERE conversationId = ${conv.id}
-        `;
+        await prisma.chatConversation.update({
+          where: { id: conv.id },
+          data: { deletedForBuyer: true }
+        });
+        await prisma.chatMessage.updateMany({
+          where: { conversationId: conv.id },
+          data: { deletedForBuyer: true }
+        });
       }
 
-      await prisma.$executeRaw`
-        UPDATE ChatMessage
-        SET isRead = 1
-        WHERE conversationId = ${conv.id}
-          AND senderId != ${user.id}
-          AND isRead = 0
-      `;
+      await prisma.chatMessage.updateMany({
+        where: {
+          conversationId: conv.id,
+          senderId: { not: user.id },
+          isRead: false
+        },
+        data: { isRead: true }
+      });
 
-      await prisma.$executeRaw`
-        DELETE FROM ChatConversation
-        WHERE id = ${conv.id}
-          AND deletedForBuyer = 1
-          AND deletedForOwner = 1
-      `;
+      await prisma.chatConversation.deleteMany({
+        where: {
+          id: conv.id,
+          deletedForBuyer: true,
+          deletedForOwner: true
+        }
+      });
 
       deletedCount += 1;
     }

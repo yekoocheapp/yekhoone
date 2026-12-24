@@ -7,6 +7,12 @@ import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
 import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
 import MessengerAlertsPanel from "@/components/MessengerAlertsPanel";
 import CmsSiteControlPanel from "@/components/profile/cms/CmsSiteControlPanel";
+import AdminEvidencePanel from "@/components/profile/AdminEvidencePanel";
+import AdminFinancePanel from "@/components/profile/AdminFinancePanel";
+import AdminOverviewPanel, {
+  type AdminOverviewAuditLog,
+  type AdminOverviewMetrics
+} from "@/components/profile/AdminOverviewPanel";
 import { useUser } from "@/context/UserContext";
 import {
   ADMIN_ROLE_META,
@@ -38,59 +44,11 @@ import {
   AlertCircle,
   ExternalLink,
   ShieldCheck,
-  Ban
+  Ban,
+  Trash2,
+  Wallet
 } from "lucide-react";
 import { formatPersianNumber } from "@/data/properties";
-
-interface MacroMetrics {
-  users: {
-    total: number;
-    verified: number;
-    unverified: number;
-    byRole: Record<string, number>;
-  };
-  agencies: {
-    total: number;
-    verified: number;
-    unverified: number;
-  };
-  properties: {
-    total: number;
-    byModeration: {
-      approved: number;
-      pending: number;
-      rejected: number;
-      suspended: number;
-    };
-    byDealType: {
-      sale: number;
-      rent: number;
-      barter: number;
-      partnership: number;
-    };
-  };
-  reports: {
-    total: number;
-    pending: number;
-    reviewing: number;
-    resolved: number;
-    dismissed: number;
-  };
-  sessions: {
-    total: number;
-    live: number;
-    scheduled: number;
-  };
-  auditLogs: {
-    total: number;
-  };
-  unsupported: Array<{
-    key: string;
-    label: string;
-    status: string;
-    reason: string;
-  }>;
-}
 
 interface UserItem {
   id: string;
@@ -124,6 +82,94 @@ interface AgencyItem {
   _count?: { agents: number; properties: number; users: number };
 }
 
+interface ModerationReasonItem {
+  code: string;
+  severity: "info" | "low" | "medium" | "high" | "critical";
+  weight: number;
+  labelFa: string;
+  detailFa: string;
+}
+
+interface ModerationAnalysisItem {
+  id: string;
+  mode: string;
+  riskScore: number;
+  verdict: "approve" | "review" | "hold_soft" | "block_pending_review";
+  reasonsJson: string;
+  adminSummaryFa: string;
+  userHintFa?: string | null;
+  trustScore: number;
+  reportScore: number;
+  suspectedRaid: boolean;
+  engineVersion: string;
+  updatedAt: string;
+}
+
+const AI_VERDICT_BADGES: Record<
+  ModerationAnalysisItem["verdict"],
+  { label: string; className: string }
+> = {
+  approve: {
+    label: "سالم",
+    className: "bg-emerald-500/10 text-emerald-300 border-emerald-500/30"
+  },
+  review: {
+    label: "نیازمند بررسی",
+    className: "bg-amber-500/10 text-amber-300 border-amber-500/30"
+  },
+  hold_soft: {
+    label: "مشکوک",
+    className: "bg-orange-500/10 text-orange-300 border-orange-500/30"
+  },
+  block_pending_review: {
+    label: "پرریسک",
+    className: "bg-rose-500/15 text-rose-300 border-rose-500/40"
+  }
+};
+
+const QUICK_REJECTION_TEMPLATES: Array<{ key: string; label: string; text: string }> = [
+  {
+    key: "unrealistic_price",
+    label: "قیمت غیرواقعی",
+    text: "قیمت اعلام‌شده با عرف محدوده و مشخصات ملک همخوانی ندارد. لطفاً قیمت واقعی را اصلاح و مجدداً ثبت نمایید."
+  },
+  {
+    key: "irrelevant_image",
+    label: "تصویر نامرتبط/بنر",
+    text: "تصاویر بارگذاری‌شده مرتبط با ملک نیستند یا حاوی بنر/کارت ویزیت تبلیغاتی هستند. لطفاً تصویر واقعی ملک را درج کنید."
+  },
+  {
+    key: "duplicate_listing",
+    label: "آگهی تکراری",
+    text: "این فایل پیش‌تر در سامانه ثبت شده است. برای جلوگیری از تکرار، لطفاً از به‌روزرسانی آگهی قبلی استفاده کنید."
+  },
+  {
+    key: "suspected_fraud",
+    label: "مشکوک به کلاهبرداری",
+    text: "آگهی جهت بررسی‌های تکمیلی و امنیتی موقتاً تعلیق شد. در صورت مالکیت واقعی، می‌توانید از طریق پشتیبانی اقدام کنید."
+  },
+  {
+    key: "inappropriate_content",
+    label: "محتوای نامناسب",
+    text: "متن یا تصاویر آگهی مغایر با قوانین و شئونات سامانه یه‌خونه است و امکان انتشار آن وجود ندارد."
+  },
+  {
+    key: "incomplete_specs",
+    label: "تناقض مشخصات",
+    text: "برخی از مشخصات ثبت‌شده (مانند متراژ، تعداد خواب یا طبقه) با متن توضیحات تناقض دارد. لطفاً اطلاعات را اصلاح فرمایید."
+  }
+];
+
+function parseModerationReasons(reasonsJson?: string | null): ModerationReasonItem[] {
+  if (!reasonsJson) return [];
+  try {
+    const parsed = JSON.parse(reasonsJson);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 interface PropertyItem {
   id: number;
   title: string;
@@ -137,6 +183,7 @@ interface PropertyItem {
   deposit?: string | null;
   moderationStatus: "approved" | "pending" | "rejected" | "suspended";
   moderationComment?: string | null;
+  moderationAnalysis?: ModerationAnalysisItem | null;
   user?: { id: string; fullName: string; contact: string; role: string } | null;
   agency?: { id: string; name: string; isVerified: boolean } | null;
   _count?: { neshasstSessions: number; favorites: number };
@@ -173,9 +220,10 @@ interface AuditLogItem {
 
 const ROLE_LABELS: Record<string, string> = {
   buyer: "متقاضی مسکن",
-  seller: "مالک / سازنده",
+  seller: "مالک",
+  developer: "انبوه‌ساز / شرکت سازنده",
   agent: "مشاور املاک",
-  agency: "مدیر دپارتمان",
+  agency: "مدیر املاک",
   admin: "مدیر ارشد سیستم"
 };
 
@@ -219,12 +267,14 @@ interface RoleUpgradeRequestItem {
 
 export type AdminDashboardTab =
   | "overview"
+  | "finance"
   | "cms"
   | "users"
   | "role_requests"
   | "agencies"
   | "properties"
   | "reports"
+  | "evidence"
   | "audit_logs"
   | "chat"
   | "alerts"
@@ -256,7 +306,9 @@ export default function AdminDashboardView({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Overview Data
-  const [metrics, setMetrics] = useState<MacroMetrics | null>(null);
+  const [overviewRange, setOverviewRange] = useState<"7d" | "30d">("7d");
+  const [metrics, setMetrics] = useState<AdminOverviewMetrics | null>(null);
+  const [recentAuditLogs, setRecentAuditLogs] = useState<AdminOverviewAuditLog[]>([]);
 
   // Users Tab State
   const [usersList, setUsersList] = useState<UserItem[]>([]);
@@ -275,6 +327,12 @@ export default function AdminDashboardView({
   const [propStatusFilter, setPropStatusFilter] = useState("");
   const [moderatingPropId, setModeratingPropId] = useState<number | null>(null);
   const [moderationCommentInput, setModerationCommentInput] = useState("");
+  const [moderationReasonTag, setModerationReasonTag] = useState<string>("");
+  const [isRunningShadowScan, setIsRunningShadowScan] = useState(false);
+  const [confirmBanDelete, setConfirmBanDelete] = useState(false);
+  const [sendBanSmsToggle, setSendBanSmsToggle] = useState(true);
+  const [notifyNetworkToggle, setNotifyNetworkToggle] = useState(true);
+  const [suspendOthersToggle, setSuspendOthersToggle] = useState(true);
   const [selectedPropertyForModal, setSelectedPropertyForModal] = useState<PropertyItem | null>(null);
 
   // Reports Tab State
@@ -295,19 +353,21 @@ export default function AdminDashboardView({
   };
 
   // 1. Fetch Overview Metrics
-  const fetchOverview = useCallback(async () => {
+  const fetchOverview = useCallback(async (rangeOverride?: "7d" | "30d") => {
     try {
       setLoading(true);
-      const res = await fetch("/api/admin/overview");
+      const activeRange = rangeOverride || overviewRange;
+      const res = await fetch(`/api/admin/overview?range=${activeRange}`);
       if (!res.ok) throw new Error("خطا در بارگذاری آمار کلان سامانه");
       const data = await res.json();
       if (data.metrics) setMetrics(data.metrics);
+      if (Array.isArray(data.recentAuditLogs)) setRecentAuditLogs(data.recentAuditLogs);
     } catch (err: unknown) {
       setErrorMessage(err instanceof Error ? err.message : "خطا در ارتباط با سرور");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [overviewRange]);
 
   // 2. Fetch Users
   const fetchUsers = useCallback(async () => {
@@ -552,6 +612,27 @@ export default function AdminDashboardView({
     }
   };
 
+  // Experimental Shadow-Mode AI Batch Scan
+  const handleRunShadowAiScan = async () => {
+    setIsRunningShadowScan(true);
+    setErrorMessage(null);
+    try {
+      const res = await fetch("/api/admin/properties/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({})
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "خطا در اجرای اسکن آزمایشی AI");
+      await fetchProperties();
+      showToast(data.message || "اسکن آزمایشی در حالت سایه انجام شد.");
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : "خطا در ارتباط با سرور");
+    } finally {
+      setIsRunningShadowScan(false);
+    }
+  };
+
   // Property Moderation Action
   const handleModerateProperty = async (propertyId: number, status: "approved" | "pending" | "rejected" | "suspended") => {
     setModeratingPropId(propertyId);
@@ -563,7 +644,8 @@ export default function AdminDashboardView({
         body: JSON.stringify({
           propertyId,
           moderationStatus: status,
-          moderationComment: moderationCommentInput.trim() || undefined
+          moderationComment: moderationCommentInput.trim() || undefined,
+          reasonTag: moderationReasonTag || undefined
         })
       });
       const data = await res.json();
@@ -578,9 +660,53 @@ export default function AdminDashboardView({
       );
       setSelectedPropertyForModal(null);
       setModerationCommentInput("");
+      setModerationReasonTag("");
       showToast(data.message || "وضعیت ممیزی فایل ملکی با موفقیت ثبت شد.");
     } catch (err: unknown) {
       setErrorMessage(err instanceof Error ? err.message : "خطا در اعمال ممیزی");
+    } finally {
+      setModeratingPropId(null);
+    }
+  };
+
+  // Delete property (+ optional evidence archive, user blacklist & legal SMS)
+  const handleDeleteProperty = async (
+    propertyId: number,
+    options: {
+      archiveFirst: boolean;
+      blacklistUser: boolean;
+      sendLegalSms: boolean;
+      notifyNetwork?: boolean;
+      suspendOtherListings?: boolean;
+    }
+  ) => {
+    setModeratingPropId(propertyId);
+    setErrorMessage(null);
+    try {
+      const res = await fetch("/api/admin/properties", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          propertyId,
+          archiveFirst: options.archiveFirst,
+          blacklistUser: options.blacklistUser,
+          sendLegalSms: options.sendLegalSms,
+          notifyNetwork: options.notifyNetwork,
+          suspendOtherListings: options.suspendOtherListings,
+          reason: moderationCommentInput.trim() || undefined
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "خطا در حذف فایل");
+
+      setPropertiesList(prev => prev.filter(p => p.id !== propertyId));
+      setSelectedPropertyForModal(null);
+      setModerationCommentInput("");
+      setModerationReasonTag("");
+      setConfirmBanDelete(false);
+      showToast(data.message || "فایل با موفقیت حذف شد.");
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : "خطا در حذف فایل");
     } finally {
       setModeratingPropId(null);
     }
@@ -660,7 +786,10 @@ export default function AdminDashboardView({
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedPropertyForModal(null)}
+                onClick={() => {
+                  setSelectedPropertyForModal(null);
+                  setConfirmBanDelete(false);
+                }}
                 className="text-slate-400 hover:text-white"
               >
                 <X className="w-5 h-5" />
@@ -677,7 +806,72 @@ export default function AdminDashboardView({
                 </p>
               </div>
 
+              {selectedPropertyForModal.moderationAnalysis && (() => {
+                const ai = selectedPropertyForModal.moderationAnalysis;
+                const badge = AI_VERDICT_BADGES[ai.verdict] || AI_VERDICT_BADGES.approve;
+                const reasons = parseModerationReasons(ai.reasonsJson);
+                return (
+                  <div className="p-3 rounded-2xl bg-slate-950/90 border border-sky-500/30 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-sky-300">
+                        تحلیل آزمایشی AI (حالت سایه · {ai.engineVersion})
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold ${badge.className}`}>
+                          {badge.label} · ریسک {formatPersianNumber(ai.riskScore)}/۱۰۰
+                        </span>
+                        <span className="px-2 py-0.5 rounded-lg border border-slate-700 bg-slate-900 text-slate-300 text-[10px]">
+                          اعتماد {formatPersianNumber(ai.trustScore)}
+                        </span>
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-slate-300">{ai.adminSummaryFa}</p>
+                    {ai.suspectedRaid && (
+                      <p className="text-[11px] text-amber-300 font-bold">
+                        ⚠ هشدار خرابکاری احتمالی (Raid): گزارش‌های این آگهی عمدتاً از حساب‌های تازه‌ساخته‌شده است.
+                      </p>
+                    )}
+                    {reasons.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {reasons.map((r, idx) => (
+                          <span
+                            key={`${r.code}-${idx}`}
+                            title={r.detailFa}
+                            className="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-700 text-[10px] text-slate-200"
+                          >
+                            {r.labelFa}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               <div>
+                <label className="block text-[11px] font-bold text-slate-400 mb-1.5">
+                  دلایل آماده (یک‌کلیک برای پر کردن پیام و ذخیره بازخورد آموزشی):
+                </label>
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {QUICK_REJECTION_TEMPLATES.map((tpl) => (
+                    <button
+                      key={tpl.key}
+                      type="button"
+                      onClick={() => {
+                        setModerationCommentInput(tpl.text);
+                        setModerationReasonTag(tpl.key);
+                      }}
+                      className={`px-2.5 py-1 rounded-lg border text-[10px] font-bold transition-all ${
+                        moderationReasonTag === tpl.key
+                          ? "bg-amber-500/20 border-amber-500/60 text-amber-200"
+                          : "bg-slate-950 border-slate-700 text-slate-300 hover:border-amber-500/40"
+                      }`}
+                    >
+                      {tpl.label}
+                    </button>
+                  ))}
+                </div>
+
                 <label className="block text-[11px] font-bold text-slate-400 mb-1">
                   یادداشت یا دلیل ممیزی (جهت اطلاع ثبت‌کننده):
                 </label>
@@ -720,6 +914,98 @@ export default function AdminDashboardView({
                   <XCircle className="w-4 h-4" />
                   <span>رد انتشار فایل</span>
                 </button>
+              </div>
+
+              {/* Severe Violation Actions: Permanent Delete / Evidence Archive / Blacklist + Legal SMS */}
+              <div className="pt-3 border-t border-slate-800 space-y-2.5">
+                {!confirmBanDelete ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      disabled={moderatingPropId === selectedPropertyForModal.id}
+                      onClick={() =>
+                        handleDeleteProperty(selectedPropertyForModal.id, {
+                          archiveFirst: false,
+                          blacklistUser: false,
+                          sendLegalSms: false
+                        })
+                      }
+                      className="px-3 py-1.5 rounded-xl bg-slate-950 hover:bg-rose-950/50 border border-slate-700 hover:border-rose-500/40 text-slate-300 hover:text-rose-300 text-[11px] font-bold flex items-center gap-1.5 transition-all disabled:opacity-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>حذف کامل آگهی و عکس‌ها</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={moderatingPropId === selectedPropertyForModal.id}
+                      onClick={() => setConfirmBanDelete(true)}
+                      className="px-3 py-1.5 rounded-xl bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/50 text-rose-200 text-[11px] font-bold flex items-center gap-1.5 transition-all disabled:opacity-50"
+                    >
+                      <ShieldAlert className="w-3.5 h-3.5" />
+                      <span>بایگانی مدرک + حذف + لیست سیاه کاربر</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="p-3 rounded-2xl bg-rose-950/40 border border-rose-500/50 space-y-2.5">
+                    <p className="text-[11px] text-rose-200 leading-relaxed">
+                      <strong>تأیید اقدام شدید:</strong> تصاویر و متن این آگهی به‌عنوان مدرک در بایگانی خصوصی ذخیره می‌شوند، آگهی و فایل‌های عمومی آن پاک می‌شوند و شماره کاربر در <strong>لیست سیاه</strong> قرار می‌گیرد.
+                    </p>
+                    <label className="flex items-center gap-2 text-[11px] text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={sendBanSmsToggle}
+                        onChange={(e) => setSendBanSmsToggle(e.target.checked)}
+                        className="accent-rose-500"
+                      />
+                      <span>ارسال پیامک اخطار حقوقی (حق پیگیری قانونی) به خود کاربر متخلف</span>
+                    </label>
+                    <label className="flex items-center gap-2 text-[11px] text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={notifyNetworkToggle}
+                        onChange={(e) => setNotifyNetworkToggle(e.target.checked)}
+                        className="accent-amber-500"
+                      />
+                      <span>اعلان درون‌سیستمی بی‌طرف به آژانس و مخاطبین ۷ روز اخیر (بدون پیامک و بدون ذکر نوع جرم)</span>
+                    </label>
+                    <label className="flex items-center gap-2 text-[11px] text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={suspendOthersToggle}
+                        onChange={(e) => setSuspendOthersToggle(e.target.checked)}
+                        className="accent-amber-500"
+                      />
+                      <span>تعلیق موقت سایر آگهی‌های فعال این کاربر</span>
+                    </label>
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmBanDelete(false)}
+                        className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-bold"
+                      >
+                        انصراف
+                      </button>
+                      <button
+                        type="button"
+                        disabled={moderatingPropId === selectedPropertyForModal.id}
+                        onClick={() =>
+                          handleDeleteProperty(selectedPropertyForModal.id, {
+                            archiveFirst: true,
+                            blacklistUser: true,
+                            sendLegalSms: sendBanSmsToggle,
+                            notifyNetwork: notifyNetworkToggle,
+                            suspendOtherListings: suspendOthersToggle
+                          })
+                        }
+                        className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        <ShieldAlert className="w-3.5 h-3.5" />
+                        <span>اجرای قطعی بایگانی و لیست سیاه</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -852,12 +1138,14 @@ export default function AdminDashboardView({
       <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-slate-800/80">
         {[
           { id: "overview", label: "آمار کلان سامانه", icon: ShieldAlert, allowed: hasAdminPermission(effectiveAdminRole, "admin:overview") },
+          { id: "finance", label: "حسابداری و مالی", icon: Wallet, allowed: hasAdminPermission(effectiveAdminRole, "finance:read") },
           { id: "cms", label: "مدیریت سایت (CMS)", icon: Sliders, allowed: hasAdminPermission(effectiveAdminRole, "cms:read") },
           { id: "users", label: "مدیریت کاربران و تیم", icon: Users, allowed: hasAdminPermission(effectiveAdminRole, "users:read") },
           { id: "role_requests", label: "درخواست‌های ارتقای رسته", icon: CheckCircle2, allowed: hasAdminPermission(effectiveAdminRole, "moderation:role_requests") },
           { id: "agencies", label: "احراز دپارتمان‌ها", icon: Building2, allowed: hasAdminPermission(effectiveAdminRole, "moderation:agencies") },
           { id: "properties", label: "میز ممیزی املاک", icon: FileText, allowed: hasAdminPermission(effectiveAdminRole, "moderation:properties") },
           { id: "reports", label: "گزارش‌های تخلف", icon: AlertTriangle, allowed: hasAdminPermission(effectiveAdminRole, "moderation:reports") },
+          { id: "evidence", label: "بایگانی مدارک و لیست سیاه", icon: ShieldAlert, allowed: hasAdminPermission(effectiveAdminRole, "moderation:properties") },
           { id: "audit_logs", label: "دفترچه ثبت وقایع", icon: History, allowed: hasAdminPermission(effectiveAdminRole, "audit:read") },
           { id: "chat", label: "گفتگوها و چت", icon: MessageSquare, allowed: true },
           { id: "alerts", label: "ربات‌ها و گوش‌به‌زنگ", icon: Radio, allowed: true },
@@ -886,9 +1174,22 @@ export default function AdminDashboardView({
         })}
       </div>
 
+      {/* TAB: FINANCE, ACCOUNTING & PAYMENT GATEWAY */}
+      {activeTab === "finance" && hasAdminPermission(effectiveAdminRole, "finance:read") && (
+        <AdminFinancePanel
+          canWrite={hasAdminPermission(effectiveAdminRole, "finance:write")}
+          canExport={hasAdminPermission(effectiveAdminRole, "finance:export")}
+        />
+      )}
+
       {/* TAB: CMS SITE CONTROL CENTER */}
       {activeTab === "cms" && hasAdminPermission(effectiveAdminRole, "cms:read") && (
         <CmsSiteControlPanel />
+      )}
+
+      {/* TAB: EVIDENCE ARCHIVE & BLACKLIST */}
+      {activeTab === "evidence" && hasAdminPermission(effectiveAdminRole, "moderation:properties") && (
+        <AdminEvidencePanel canManageUsers={canManageUsers} />
       )}
 
       {/* TAB: CHAT INBOX */}
@@ -905,85 +1206,18 @@ export default function AdminDashboardView({
 
       {/* TAB 1: OVERVIEW */}
       {activeTab === "overview" && (
-        <div className="space-y-6">
-          {loading && !metrics ? (
-            <div className="p-12 text-center text-slate-400">
-              <RefreshCw className="w-8 h-8 animate-spin mx-auto mb-2 text-amber-400" />
-              <span>در حال محاسبه شاخص‌های نظارتی سامانه...</span>
-            </div>
-          ) : metrics ? (
-            <>
-              {/* Macro Metric Cards */}
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                <div className="p-5 rounded-3xl bg-slate-900/60 border border-slate-800 space-y-1">
-                  <span className="text-xs text-slate-400">کل کاربران ثبت‌نامی</span>
-                  <span className="block text-2xl font-black text-white">{formatPersianNumber(metrics.users.total)}</span>
-                  <span className="text-[11px] text-emerald-400">
-                    {formatPersianNumber(metrics.users.verified)} کاربر احراز هویت شده
-                  </span>
-                </div>
-
-                <div className="p-5 rounded-3xl bg-slate-900/60 border border-slate-800 space-y-1">
-                  <span className="text-xs text-slate-400">دپارتمان‌های فعال</span>
-                  <span className="block text-2xl font-black text-purple-400">{formatPersianNumber(metrics.agencies.total)}</span>
-                  <span className="text-[11px] text-purple-300">
-                    {formatPersianNumber(metrics.agencies.verified)} دپارتمان دارای پروانه صنفی
-                  </span>
-                </div>
-
-                <div className="p-5 rounded-3xl bg-slate-900/60 border border-slate-800 space-y-1">
-                  <span className="text-xs text-slate-400">فایل‌های منتشرشده</span>
-                  <span className="block text-2xl font-black text-amber-400">{formatPersianNumber(metrics.properties.byModeration.approved)}</span>
-                  <span className="text-[11px] text-amber-300">
-                    {formatPersianNumber(metrics.properties.byModeration.pending)} فایل در صف ممیزی
-                  </span>
-                </div>
-
-                <div className="p-5 rounded-3xl bg-slate-900/60 border border-slate-800 space-y-1">
-                  <span className="text-xs text-slate-400">گزارش‌های تخلف معلق</span>
-                  <span className="block text-2xl font-black text-rose-400">{formatPersianNumber(metrics.reports.pending)}</span>
-                  <span className="text-[11px] text-rose-300">
-                    از مجموع {formatPersianNumber(metrics.reports.total)} شکایت مردمی
-                  </span>
-                </div>
-              </div>
-
-              {/* Roles Breakdown */}
-              <div className="p-5 sm:p-6 rounded-3xl bg-slate-900/60 border border-slate-800 space-y-4">
-                <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                  <Users className="w-4 h-4 text-amber-400" />
-                  <span>توزیع نقش‌های کاربری فعال در سامانه</span>
-                </h3>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-center text-xs">
-                  {Object.entries(metrics.users.byRole).map(([r, cnt]) => (
-                    <div key={r} className="p-3 rounded-2xl bg-slate-950 border border-slate-800">
-                      <span className="block text-slate-400 text-[11px] mb-1">{ROLE_LABELS[r] || r}</span>
-                      <strong className="text-lg text-white font-mono">{formatPersianNumber(cnt)}</strong>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Unsupported Metrics Banner */}
-              <div className="p-5 rounded-3xl bg-slate-900/40 border border-slate-800 space-y-2">
-                <h4 className="text-xs font-bold text-slate-400 flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-slate-500" />
-                  <span>شاخص‌های بدون زیرساخت داده‌ای (غیرقابل ساختگی):</span>
-                </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  {metrics.unsupported.map(u => (
-                    <div key={u.key} className="p-3 rounded-2xl bg-slate-950/60 border border-slate-800/80 flex items-center justify-between">
-                      <span className="text-slate-300">{u.label}</span>
-                      <span className="px-2 py-0.5 rounded-lg bg-slate-800 text-[10px] text-slate-400 border border-slate-700">
-                        {u.reason}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </>
-          ) : null}
-        </div>
+        <AdminOverviewPanel
+          metrics={metrics}
+          recentAuditLogs={recentAuditLogs}
+          loading={loading}
+          range={overviewRange}
+          onRangeChange={(nextRange) => {
+            setOverviewRange(nextRange);
+          }}
+          onRefresh={() => void fetchOverview(overviewRange)}
+          onNavigateTab={(tab) => setActiveTab(tab as AdminDashboardTab)}
+          onSelectAuditLog={(log) => setSelectedAuditLog(log)}
+        />
       )}
 
       {/* TAB 2: USERS */}
@@ -1010,9 +1244,10 @@ export default function AdminDashboardView({
               >
                 <option value="">همه نقش‌ها</option>
                 <option value="buyer">متقاضی مسکن</option>
-                <option value="seller">مالک / سازنده</option>
+                <option value="seller">مالک</option>
+                <option value="developer">انبوه‌ساز / شرکت سازنده</option>
                 <option value="agent">مشاور املاک</option>
-                <option value="agency">مدیر دپارتمان</option>
+                <option value="agency">مدیر املاک</option>
                 <option value="admin">مدیر ارشد</option>
               </select>
             </div>
@@ -1188,7 +1423,17 @@ export default function AdminDashboardView({
               />
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleRunShadowAiScan}
+                disabled={isRunningShadowScan}
+                className="px-3.5 py-2 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-300 font-bold text-xs flex items-center gap-1.5 transition-all disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isRunningShadowScan ? "animate-spin" : ""}`} />
+                <span>{isRunningShadowScan ? "در حال اسکن سایه..." : "اسکن آزمایشی AI (حالت سایه)"}</span>
+              </button>
+
               <select
                 value={propStatusFilter}
                 onChange={e => setPropStatusFilter(e.target.value)}
@@ -1206,16 +1451,32 @@ export default function AdminDashboardView({
           <div className="space-y-3">
             {propertiesList.map(prop => {
               const modInfo = MODERATION_LABELS[prop.moderationStatus] || MODERATION_LABELS.pending;
+              const ai = prop.moderationAnalysis;
+              const aiBadge = ai ? AI_VERDICT_BADGES[ai.verdict] || AI_VERDICT_BADGES.approve : null;
+              const aiReasons = ai ? parseModerationReasons(ai.reasonsJson) : [];
               return (
                 <div
                   key={prop.id}
                   className="p-5 rounded-3xl bg-slate-900/60 border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:border-amber-500/40 transition-all"
                 >
                   <div className="space-y-1.5 flex-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold ${modInfo.color}`}>
                         {modInfo.label}
                       </span>
+                      {ai && aiBadge && (
+                        <span
+                          title={ai.adminSummaryFa}
+                          className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold ${aiBadge.className}`}
+                        >
+                          AI سایه: {aiBadge.label} ({formatPersianNumber(ai.riskScore)}/۱۰۰)
+                        </span>
+                      )}
+                      {ai?.suspectedRaid && (
+                        <span className="px-2 py-0.5 rounded-lg border border-amber-500/40 bg-amber-500/15 text-amber-300 text-[10px] font-bold">
+                          احتمال خرابکاری گزارش
+                        </span>
+                      )}
                       <h4 className="text-sm font-bold text-white">{prop.title}</h4>
                     </div>
 
@@ -1223,8 +1484,25 @@ export default function AdminDashboardView({
                       {prop.address} ({prop.district}) • {prop.meters} متر • {prop.totalPrice || prop.rent || "توافقی"}
                     </p>
 
+                    {aiReasons.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        {aiReasons.slice(0, 4).map((r, idx) => (
+                          <span
+                            key={`${r.code}-${idx}`}
+                            className="px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-[10px] text-slate-300"
+                          >
+                            {r.labelFa}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
                     <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 pt-1">
                       <span>ثبت‌کننده: <strong className="text-white">{prop.user?.fullName || "نامشخص"}</strong></span>
+                      {ai && <span>اعتماد: <strong className="text-sky-300">{formatPersianNumber(ai.trustScore)}</strong></span>}
+                      {ai && ai.reportScore > 0 && (
+                        <span>امتیاز گزارش: <strong className="text-amber-300">{ai.reportScore}</strong></span>
+                      )}
                       {prop.agency && <span>دپارتمان: <strong className="text-purple-300">{prop.agency.name}</strong></span>}
                       {prop.moderationComment && (
                         <span className="text-rose-300">علت ممیزی: {prop.moderationComment}</span>
@@ -1247,6 +1525,8 @@ export default function AdminDashboardView({
                       onClick={() => {
                         setSelectedPropertyForModal(prop);
                         setModerationCommentInput(prop.moderationComment || "");
+                        setModerationReasonTag("");
+                        setConfirmBanDelete(false);
                       }}
                       className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition-all shadow-md shadow-amber-500/20"
                     >

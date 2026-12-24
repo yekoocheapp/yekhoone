@@ -32,9 +32,10 @@ function computeOnlineStatus(lastSeenAt: string | Date | null | undefined): {
 
 async function touchUserPresence(userId: string) {
   try {
-    await prisma.$executeRaw`
-      UPDATE User SET lastSeenAt = ${new Date().toISOString()} WHERE id = ${userId}
-    `;
+    await prisma.user.update({
+      where: { id: userId },
+      data: { lastSeenAt: new Date() }
+    });
   } catch {}
 }
 
@@ -55,52 +56,32 @@ export async function GET(
 
     const { id } = await params;
 
-    const convRows = await prisma.$queryRaw<
-      Array<{
-        id: string;
-        propertyId: number;
-        buyerId: string;
-        ownerId: string;
-        propTitle: string;
-        propDistrict: string;
-        contactPreference: string | null;
-        chatHoursAllDay: number | boolean | null;
-        chatStartHour: number | null;
-        chatEndHour: number | null;
-        buyerFullName: string;
-        buyerRole: string;
-        buyerLastSeenAt: string | null;
-        ownerFullName: string;
-        ownerRole: string;
-        ownerLastSeenAt: string | null;
-      }>
-    >`
-      SELECT
-        c.id,
-        c.propertyId,
-        c.buyerId,
-        c.ownerId,
-        p.title AS propTitle,
-        p.district AS propDistrict,
-        p.contactPreference,
-        p.chatHoursAllDay,
-        p.chatStartHour,
-        p.chatEndHour,
-        b.fullName AS buyerFullName,
-        b.role AS buyerRole,
-        b.lastSeenAt AS buyerLastSeenAt,
-        o.fullName AS ownerFullName,
-        o.role AS ownerRole,
-        o.lastSeenAt AS ownerLastSeenAt
-      FROM ChatConversation c
-      INNER JOIN Property p ON p.id = c.propertyId
-      INNER JOIN User b ON b.id = c.buyerId
-      INNER JOIN User o ON o.id = c.ownerId
-      WHERE c.id = ${id}
-      LIMIT 1
-    `;
+    const conv = await prisma.chatConversation.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        propertyId: true,
+        buyerId: true,
+        ownerId: true,
+        property: {
+          select: {
+            title: true,
+            district: true,
+            contactPreference: true,
+            chatHoursAllDay: true,
+            chatStartHour: true,
+            chatEndHour: true
+          }
+        },
+        buyer: {
+          select: { fullName: true, role: true, lastSeenAt: true }
+        },
+        owner: {
+          select: { fullName: true, role: true, lastSeenAt: true }
+        }
+      }
+    });
 
-    const conv = convRows[0];
     if (!conv) {
       return NextResponse.json({ error: "گفتگو یافت نشد." }, { status: 404 });
     }
@@ -111,92 +92,66 @@ export async function GET(
 
     // Mark incoming visible messages as read
     const isOwner = conv.ownerId === user.id;
-    await prisma.$executeRaw`
-      UPDATE ChatMessage
-      SET isRead = 1
-      WHERE conversationId = ${conv.id}
-        AND senderId != ${user.id}
-        AND isRead = 0
-        AND deletedForAll = 0
-    `;
+    await prisma.chatMessage.updateMany({
+      where: {
+        conversationId: conv.id,
+        senderId: { not: user.id },
+        isRead: false,
+        deletedForAll: false
+      },
+      data: { isRead: true }
+    });
 
-    const msgRows = await prisma.$queryRaw<
-      Array<{
-        id: string;
-        senderId: string;
-        senderName: string;
-        messageType: string | null;
-        body: string;
-        attachmentUrl: string | null;
-        attachmentName: string | null;
-        attachmentMime: string | null;
-        attachmentSize: number | null;
-        voiceDuration: number | null;
-        locationLat: number | null;
-        locationLng: number | null;
-        locationLabel: string | null;
-        editedAt: string | null;
-        deletedForBuyer: number | boolean;
-        deletedForOwner: number | boolean;
-        deletedForAll: number | boolean;
-        isRead: number | boolean;
-        createdAt: string;
-      }>
-    >`
-      SELECT
-        m.id,
-        m.senderId,
-        u.fullName AS senderName,
-        m.messageType,
-        m.body,
-        m.attachmentUrl,
-        m.attachmentName,
-        m.attachmentMime,
-        m.attachmentSize,
-        m.voiceDuration,
-        m.locationLat,
-        m.locationLng,
-        m.locationLabel,
-        m.editedAt,
-        m.deletedForBuyer,
-        m.deletedForOwner,
-        m.deletedForAll,
-        m.isRead,
-        m.createdAt
-      FROM ChatMessage m
-      INNER JOIN User u ON u.id = m.senderId
-      WHERE m.conversationId = ${conv.id}
-        AND m.deletedForAll = 0
-      ORDER BY m.createdAt ASC
-    `;
-
-    const visibleMsgRows = msgRows.filter((m) =>
-      isOwner ? !Boolean(m.deletedForOwner) : !Boolean(m.deletedForBuyer)
-    );
+    const msgRows = await prisma.chatMessage.findMany({
+      where: {
+        conversationId: conv.id,
+        deletedForAll: false,
+        ...(isOwner ? { deletedForOwner: false } : { deletedForBuyer: false })
+      },
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        senderId: true,
+        sender: { select: { fullName: true } },
+        messageType: true,
+        body: true,
+        attachmentUrl: true,
+        attachmentName: true,
+        attachmentMime: true,
+        attachmentSize: true,
+        voiceDuration: true,
+        locationLat: true,
+        locationLng: true,
+        locationLabel: true,
+        editedAt: true,
+        isRead: true,
+        createdAt: true
+      }
+    });
 
     const otherUserId = isOwner ? conv.buyerId : conv.ownerId;
     const otherPresence = computeOnlineStatus(
-      isOwner ? conv.buyerLastSeenAt : conv.ownerLastSeenAt
+      isOwner ? conv.buyer.lastSeenAt : conv.owner.lastSeenAt
     );
     const otherIsTyping = isUserTyping(conv.id, otherUserId);
-    const chatAllDay = conv.chatHoursAllDay !== 0 && conv.chatHoursAllDay !== false;
-    const chatStart = Number(conv.chatStartHour ?? 9);
-    const chatEnd = Number(conv.chatEndHour ?? 22);
+    const chatAllDay = conv.property.chatHoursAllDay !== false;
+    const chatStart = Number(conv.property.chatStartHour ?? 9);
+    const chatEnd = Number(conv.property.chatEndHour ?? 22);
     const isWithinChatHours = isWithinAllowedHours(chatAllDay, chatStart, chatEnd);
-    const chatEnabled = isChatAllowedByPreference(conv.contactPreference);
+    const chatEnabled = isChatAllowedByPreference(conv.property.contactPreference);
 
     return NextResponse.json({
       success: true,
       conversation: {
         id: conv.id,
-        propertyId: Number(conv.propertyId),
-        propertyTitle: conv.propTitle,
-        propertyDistrict: conv.propDistrict,
+        propertyId: conv.propertyId,
+        propertyTitle: conv.property.title,
+        propertyDistrict: conv.property.district,
         isOwner,
         otherParty: {
           id: otherUserId,
-          fullName: isOwner ? conv.buyerFullName : conv.ownerFullName,
-          role: isOwner ? conv.buyerRole : conv.ownerRole,
+          fullName: isOwner ? conv.buyer.fullName : conv.owner.fullName,
+          role: isOwner ? conv.buyer.role : conv.owner.role,
           isOnline: otherPresence.isOnline || otherIsTyping,
           isTyping: otherIsTyping,
           lastSeenAt: otherPresence.lastSeenAt
@@ -209,10 +164,10 @@ export async function GET(
         chatEnabled,
         chatAllowedNow: isOwner || chatEnabled
       },
-      messages: visibleMsgRows.map((m) => ({
+      messages: msgRows.map((m) => ({
         id: m.id,
         senderId: m.senderId,
-        senderName: m.senderName,
+        senderName: m.sender.fullName,
         isMine: m.senderId === user.id,
         messageType: m.messageType || "text",
         body: m.body,
@@ -224,9 +179,9 @@ export async function GET(
         locationLat: m.locationLat !== null ? Number(m.locationLat) : null,
         locationLng: m.locationLng !== null ? Number(m.locationLng) : null,
         locationLabel: m.locationLabel || null,
-        editedAt: m.editedAt || null,
-        isRead: Boolean(m.isRead),
-        createdAt: m.createdAt
+        editedAt: m.editedAt ? m.editedAt.toISOString() : null,
+        isRead: m.isRead,
+        createdAt: m.createdAt.toISOString()
       }))
     });
   } catch (error) {
@@ -330,30 +285,19 @@ export async function POST(
         ? `📍 ${locationLabel || "موقعیت مکانی"}`
         : `📎 ${attachmentName || "فایل پیوست"}`);
 
-    const convRows = await prisma.$queryRaw<
-      Array<{
-        id: string;
-        propertyId: number;
-        buyerId: string;
-        ownerId: string;
-        propTitle: string;
-        contactPreference: string | null;
-      }>
-    >`
-      SELECT
-        c.id,
-        c.propertyId,
-        c.buyerId,
-        c.ownerId,
-        p.title AS propTitle,
-        p.contactPreference
-      FROM ChatConversation c
-      INNER JOIN Property p ON p.id = c.propertyId
-      WHERE c.id = ${id}
-      LIMIT 1
-    `;
+    const conv = await prisma.chatConversation.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        propertyId: true,
+        buyerId: true,
+        ownerId: true,
+        property: {
+          select: { title: true, contactPreference: true }
+        }
+      }
+    });
 
-    const conv = convRows[0];
     if (!conv) {
       return NextResponse.json({ error: "گفتگو یافت نشد." }, { status: 404 });
     }
@@ -364,59 +308,65 @@ export async function POST(
 
     const isOwner = conv.ownerId === user.id;
 
-    if (!isOwner && !isChatAllowedByPreference(conv.contactPreference)) {
+    if (!isOwner && !isChatAllowedByPreference(conv.property.contactPreference)) {
       return NextResponse.json(
         { error: "چت برای این آگهی توسط آگهی‌دهنده غیرفعال شده است." },
         { status: 403 }
       );
     }
 
-    const msgId = `msg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-    const nowIso = new Date().toISOString();
+    const createdMsg = await prisma.chatMessage.create({
+      data: {
+        conversationId: conv.id,
+        senderId: user.id,
+        messageType,
+        body: bodyText,
+        attachmentUrl,
+        attachmentName,
+        attachmentMime,
+        attachmentSize,
+        voiceDuration,
+        locationLat,
+        locationLng,
+        locationLabel
+      }
+    });
 
-    await prisma.$executeRaw`
-      INSERT INTO ChatMessage (
-        id, conversationId, senderId, messageType, body,
-        attachmentUrl, attachmentName, attachmentMime, attachmentSize,
-        voiceDuration, locationLat, locationLng, locationLabel,
-        isRead, createdAt
-      )
-      VALUES (
-        ${msgId}, ${conv.id}, ${user.id}, ${messageType}, ${bodyText},
-        ${attachmentUrl}, ${attachmentName}, ${attachmentMime}, ${attachmentSize},
-        ${voiceDuration}, ${locationLat}, ${locationLng}, ${locationLabel},
-        0, ${nowIso}
-      )
-    `;
-
-    await prisma.$executeRaw`
-      UPDATE ChatConversation
-      SET updatedAt = ${nowIso}, deletedForBuyer = 0, deletedForOwner = 0
-      WHERE id = ${conv.id}
-    `;
+    await prisma.chatConversation.update({
+      where: { id: conv.id },
+      data: {
+        updatedAt: createdMsg.createdAt,
+        deletedForBuyer: false,
+        deletedForOwner: false
+      }
+    });
 
     setUserTyping(conv.id, user.id, false);
 
     // Notify recipient via NotificationBell
     const recipientId = isOwner ? conv.buyerId : conv.ownerId;
     try {
-      const ntfId = `ntf_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
       const preview = bodyText.length > 60 ? `${bodyText.slice(0, 60)}...` : bodyText;
       const ntfTitle = isOwner
         ? `پاسخ جدید از ${user.fullName}`
         : `پیام جدید از ${user.fullName}`;
-      const ntfMessage = `درباره آگهی «${conv.propTitle}»: ${preview}`;
-      await prisma.$executeRaw`
-        INSERT INTO Notification (id, userId, type, title, message, propertyId, isRead, createdAt)
-        VALUES (${ntfId}, ${recipientId}, 'chat', ${ntfTitle}, ${ntfMessage}, ${Number(conv.propertyId)}, 0, ${nowIso})
-      `;
+      const ntfMessage = `درباره آگهی «${conv.property.title}»: ${preview}`;
+      await prisma.notification.create({
+        data: {
+          userId: recipientId,
+          type: "chat",
+          title: ntfTitle,
+          message: ntfMessage,
+          propertyId: conv.propertyId
+        }
+      });
       void sendMobilePushNotification(recipientId, {
         title: ntfTitle,
         body: preview,
         data: {
           type: "chat",
           conversationId: conv.id,
-          propertyId: Number(conv.propertyId),
+          propertyId: conv.propertyId,
           senderName: user.fullName,
         },
       });
@@ -427,7 +377,7 @@ export async function POST(
     return NextResponse.json({
       success: true,
       message: {
-        id: msgId,
+        id: createdMsg.id,
         senderId: user.id,
         senderName: user.fullName,
         isMine: true,
@@ -442,7 +392,7 @@ export async function POST(
         locationLng,
         locationLabel,
         isRead: false,
-        createdAt: nowIso
+        createdAt: createdMsg.createdAt.toISOString()
       }
     });
   } catch (error) {

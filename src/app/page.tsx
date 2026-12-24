@@ -6,7 +6,6 @@ import Link from "next/link";
 import AlgorithmShowcaseSection from "@/components/AlgorithmShowcaseSection";
 import HomeEcosystemShowcase from "@/components/HomeEcosystemShowcase";
 import NotificationBell from "@/components/NotificationBell";
-import ChatHeaderLink from "@/components/ChatHeaderLink";
 import PropertyChatModal from "@/components/PropertyChatModal";
 import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
 import CityLocationModal from "@/components/CityLocationModal";
@@ -714,7 +713,6 @@ export default function HomePage() {
                       : "آژانس"}
                   </span>
                 </Link>
-                <ChatHeaderLink />
                 <NotificationBell align="left" />
                 <button
                   type="button"

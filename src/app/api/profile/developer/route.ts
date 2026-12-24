@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import crypto from "crypto";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { sanitizeSafeMediaOrWebUrl } from "@/lib/urlSafety";
@@ -43,21 +42,7 @@ interface RawDeveloperProfile {
 }
 
 async function fetchDeveloperProfile(userId: string): Promise<RawDeveloperProfile | null> {
-  const devDelegate = (
-    prisma as unknown as {
-      developerProfile?: {
-        findUnique: (args: { where: { userId: string } }) => Promise<RawDeveloperProfile | null>;
-      };
-    }
-  ).developerProfile;
-
-  if (devDelegate && typeof devDelegate.findUnique === "function") {
-    return devDelegate.findUnique({ where: { userId } });
-  }
-  const rows = await prisma.$queryRaw<RawDeveloperProfile[]>`
-    SELECT * FROM DeveloperProfile WHERE userId = ${userId} LIMIT 1
-  `;
-  return rows[0] || null;
+  return prisma.developerProfile.findUnique({ where: { userId } }) as Promise<RawDeveloperProfile | null>;
 }
 
 export async function GET() {
@@ -301,46 +286,46 @@ export async function PUT(request: Request) {
         }
       });
     } else {
-      const existing = await fetchDeveloperProfile(user.id);
-      const nowIso = new Date().toISOString();
-      if (existing) {
-        await prisma.$executeRaw`
-          UPDATE DeveloperProfile SET
-            companyName = ${companyName},
-            logo = ${safeLogo !== undefined ? safeLogo : existing.logo},
-            legalEntityType = ${body?.legalEntityType !== undefined ? legalEntityType : existing.legalEntityType},
-            registrationNumber = ${body?.registrationNumber !== undefined ? registrationNumber : existing.registrationNumber},
-            nationalId = ${body?.nationalId !== undefined ? nationalId : existing.nationalId},
-            ceoName = ${body?.ceoName !== undefined ? ceoName : existing.ceoName},
-            constructionLicense = ${body?.constructionLicense !== undefined ? constructionLicense : existing.constructionLicense},
-            grade = ${body?.grade !== undefined ? grade : existing.grade},
-            officePhone = ${body?.officePhone !== undefined ? officePhone : existing.officePhone},
-            officeAddress = ${body?.officeAddress !== undefined ? officeAddress : existing.officeAddress},
-            website = ${body?.website !== undefined ? website : existing.website},
-            activeDistricts = ${activeDistrictsJson !== undefined ? activeDistrictsJson : existing.activeDistricts},
-            completedUnitsCount = ${body?.completedUnitsCount !== undefined ? completedUnitsCount : existing.completedUnitsCount},
-            yearsExperience = ${body?.yearsExperience !== undefined ? yearsExperience : existing.yearsExperience},
-            aboutCompany = ${body?.aboutCompany !== undefined ? aboutCompany : existing.aboutCompany},
-            portfolioProjectsJson = ${portfolioProjectsJson !== undefined ? portfolioProjectsJson : existing.portfolioProjectsJson},
-            updatedAt = ${nowIso}
-          WHERE userId = ${user.id}
-        `;
-      } else {
-        await prisma.$executeRaw`
-          INSERT INTO DeveloperProfile (
-            id, userId, companyName, logo, legalEntityType, registrationNumber, nationalId,
-            ceoName, constructionLicense, grade, officePhone, officeAddress, website,
-            activeDistricts, completedUnitsCount, yearsExperience, aboutCompany,
-            portfolioProjectsJson, isVerifiedDeveloper, createdAt, updatedAt
-          ) VALUES (
-            ${crypto.randomUUID()}, ${user.id}, ${companyName}, ${safeLogo ?? null}, ${legalEntityType}, ${registrationNumber}, ${nationalId},
-            ${ceoName}, ${constructionLicense}, ${grade}, ${officePhone}, ${officeAddress}, ${website},
-            ${activeDistrictsJson || "[]"}, ${completedUnitsCount}, ${yearsExperience}, ${aboutCompany},
-            ${portfolioProjectsJson || "[]"}, 0, ${nowIso}, ${nowIso}
-          )
-        `;
-      }
-      updated = await fetchDeveloperProfile(user.id);
+      updated = await prisma.developerProfile.upsert({
+        where: { userId: user.id },
+        create: {
+          userId: user.id,
+          companyName,
+          logo: safeLogo ?? null,
+          legalEntityType,
+          registrationNumber,
+          nationalId,
+          ceoName,
+          constructionLicense,
+          grade,
+          officePhone,
+          officeAddress,
+          website,
+          activeDistricts: activeDistrictsJson || "[]",
+          completedUnitsCount,
+          yearsExperience,
+          aboutCompany,
+          portfolioProjectsJson: portfolioProjectsJson || "[]"
+        },
+        update: {
+          companyName,
+          ...(safeLogo !== undefined ? { logo: safeLogo } : {}),
+          ...(body?.legalEntityType !== undefined ? { legalEntityType } : {}),
+          ...(body?.registrationNumber !== undefined ? { registrationNumber } : {}),
+          ...(body?.nationalId !== undefined ? { nationalId } : {}),
+          ...(body?.ceoName !== undefined ? { ceoName } : {}),
+          ...(body?.constructionLicense !== undefined ? { constructionLicense } : {}),
+          ...(body?.grade !== undefined ? { grade } : {}),
+          ...(body?.officePhone !== undefined ? { officePhone } : {}),
+          ...(body?.officeAddress !== undefined ? { officeAddress } : {}),
+          ...(body?.website !== undefined ? { website } : {}),
+          ...(activeDistrictsJson !== undefined ? { activeDistricts: activeDistrictsJson } : {}),
+          ...(body?.completedUnitsCount !== undefined ? { completedUnitsCount } : {}),
+          ...(body?.yearsExperience !== undefined ? { yearsExperience } : {}),
+          ...(body?.aboutCompany !== undefined ? { aboutCompany } : {}),
+          ...(portfolioProjectsJson !== undefined ? { portfolioProjectsJson } : {})
+        }
+      });
     }
 
     return NextResponse.json({

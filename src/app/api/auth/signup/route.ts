@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import crypto from "crypto";
 import prisma from "@/lib/prisma";
 import {
   ACCESS_TOKEN_TTL_SECONDS,
@@ -25,6 +24,7 @@ import {
   validatePersonName
 } from "@/lib/authValidation";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { BLACKLIST_BLOCK_MESSAGE, isBlacklisted } from "@/lib/evidenceBlacklist";
 import { verifyAndConsumeCaptcha } from "@/lib/captcha";
 import { isCmsFeatureEnabled } from "@/lib/cms/siteConfigService";
 import {
@@ -97,6 +97,10 @@ export async function POST(request: Request) {
 
     const allowedRegistrationRoles = ["buyer", "seller", "developer", "agent", "agency"];
     const safeRole = allowedRegistrationRoles.includes(role) ? role : "buyer";
+
+    if (contact && (await isBlacklisted({ phone: String(contact), contact: String(contact) }))) {
+      return NextResponse.json({ error: BLACKLIST_BLOCK_MESSAGE }, { status: 403 });
+    }
 
     // Mandatory server-signed one-time HMAC CAPTCHA verification (checked before DB lookups)
     const captchaCheck = verifyAndConsumeCaptcha(captchaToken, captchaAnswer);
@@ -287,21 +291,16 @@ export async function POST(request: Request) {
             phone: normalizedContact,
             officePhone: normalizedAgencyOfficePhone,
             address: agencyAddress ? String(agencyAddress).trim() : null,
+            province: province || DEFAULT_PROVINCE,
             city: city || DEFAULT_CITY,
+            officeType: safeOfficeType,
+            buildingUnit: safeBuildingUnit,
+            lat: safeAgencyLat,
+            lng: safeAgencyLng,
             isVerified: false
           }
         });
         createdAgencyId = createdAgency.id;
-        await tx.$executeRaw`
-          UPDATE Agency
-          SET province = ${province || DEFAULT_PROVINCE},
-              city = ${city || DEFAULT_CITY},
-              officeType = ${safeOfficeType},
-              buildingUnit = ${safeBuildingUnit},
-              lat = ${safeAgencyLat},
-              lng = ${safeAgencyLng}
-          WHERE id = ${createdAgency.id}
-        `;
       }
 
       const createdUser = await tx.user.create({
@@ -314,6 +313,8 @@ export async function POST(request: Request) {
           phone: !isEmail ? normalizedContact : null,
           passwordHash,
           role: safeRole,
+          province,
+          city,
           isVerified: false,
           agencyId: createdAgencyId,
           buyerProfile:
@@ -370,49 +371,22 @@ export async function POST(request: Request) {
         const devPhone = normalizedDevOfficePhone;
         const devAddr = developerOfficeAddress ? String(developerOfficeAddress).trim() : null;
 
-        const devProfileDelegate = (
-          tx as unknown as {
-            developerProfile?: {
-              create: (args: { data: Record<string, unknown> }) => Promise<unknown>;
-            };
+        await tx.developerProfile.create({
+          data: {
+            userId: createdUser.id,
+            companyName: devCompany,
+            legalEntityType: devLegal,
+            registrationNumber: devReg,
+            nationalId: devNat,
+            ceoName: devCeo,
+            constructionLicense: devLic,
+            grade: devGrade,
+            officePhone: devPhone,
+            officeAddress: devAddr,
+            isVerifiedDeveloper: false
           }
-        ).developerProfile;
-
-        if (devProfileDelegate && typeof devProfileDelegate.create === "function") {
-          await devProfileDelegate.create({
-            data: {
-              userId: createdUser.id,
-              companyName: devCompany,
-              legalEntityType: devLegal,
-              registrationNumber: devReg,
-              nationalId: devNat,
-              ceoName: devCeo,
-              constructionLicense: devLic,
-              grade: devGrade,
-              officePhone: devPhone,
-              officeAddress: devAddr,
-              isVerifiedDeveloper: false
-            }
-          });
-        } else {
-          const nowIso = new Date().toISOString();
-          await tx.$executeRaw`
-            INSERT INTO DeveloperProfile (
-              id, userId, companyName, legalEntityType, registrationNumber, nationalId,
-              ceoName, constructionLicense, grade, officePhone, officeAddress,
-              completedUnitsCount, yearsExperience, isVerifiedDeveloper, createdAt, updatedAt
-            ) VALUES (
-              ${crypto.randomUUID()}, ${createdUser.id}, ${devCompany}, ${devLegal}, ${devReg}, ${devNat},
-              ${devCeo}, ${devLic}, ${devGrade}, ${devPhone}, ${devAddr},
-              0, 0, 0, ${nowIso}, ${nowIso}
-            )
-          `;
-        }
+        });
       }
-
-      await tx.$executeRaw`
-        UPDATE User SET province = ${province}, city = ${city} WHERE id = ${createdUser.id}
-      `;
 
       // Notify the target agency manager(s) when an agent claims affiliation with their agency
       if (safeRole === "agent" && agentAffiliationType === "agency" && matchedAgency) {
@@ -427,24 +401,14 @@ export async function POST(request: Request) {
         if (agencyManagers.length > 0) {
           const notifTitle = "درخواست عضویت مشاور جدید";
           const notifMessage = `«${fullName}» هنگام ثبت‌نام خود را به‌عنوان مشاور «${matchedAgency.name}» معرفی کرده است. تا زمان تأیید شما، دسترسی ایشان محدود به کاربر مهمان است.`;
-          if (tx.notification && typeof tx.notification.createMany === "function") {
-            await tx.notification.createMany({
-              data: agencyManagers.map((mgr) => ({
-                userId: mgr.id,
-                type: "agency_agent_request",
-                title: notifTitle,
-                message: notifMessage
-              }))
-            });
-          } else {
-            const nowIso = new Date().toISOString();
-            for (const mgr of agencyManagers) {
-              await tx.$executeRaw`
-                INSERT INTO Notification (id, userId, type, title, message, isRead, createdAt)
-                VALUES (${crypto.randomUUID()}, ${mgr.id}, 'agency_agent_request', ${notifTitle}, ${notifMessage}, 0, ${nowIso})
-              `;
-            }
-          }
+          await tx.notification.createMany({
+            data: agencyManagers.map((mgr) => ({
+              userId: mgr.id,
+              type: "agency_agent_request",
+              title: notifTitle,
+              message: notifMessage
+            }))
+          });
         }
       }
 

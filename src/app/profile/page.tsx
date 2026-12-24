@@ -498,6 +498,10 @@ export default function ProfilePage() {
                 ? "chat"
                 : effectiveTab === "alerts"
                 ? "alerts"
+                : effectiveTab === "evidence"
+                ? "evidence"
+                : effectiveTab === "finance"
+                ? "finance"
                 : undefined
             }
           />

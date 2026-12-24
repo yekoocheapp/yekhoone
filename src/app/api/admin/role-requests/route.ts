@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import crypto from "crypto";
 import prisma from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/admin";
 
@@ -183,30 +182,21 @@ export async function PATCH(request: Request) {
             }
           });
         } else {
-          const nowIso = new Date().toISOString();
-          const existingDev = await tx.$queryRaw<Array<{ id: string }>>`
-            SELECT id FROM DeveloperProfile WHERE userId = ${existing.userId} LIMIT 1
-          `;
-          if (existingDev.length > 0) {
-            await tx.$executeRaw`
-              UPDATE DeveloperProfile SET
-                companyName = ${devCompany},
-                constructionLicense = COALESCE(${devLic}, constructionLicense),
-                isVerifiedDeveloper = 1,
-                updatedAt = ${nowIso}
-              WHERE userId = ${existing.userId}
-            `;
-          } else {
-            await tx.$executeRaw`
-              INSERT INTO DeveloperProfile (
-                id, userId, companyName, ceoName, constructionLicense,
-                completedUnitsCount, yearsExperience, isVerifiedDeveloper, createdAt, updatedAt
-              ) VALUES (
-                ${crypto.randomUUID()}, ${existing.userId}, ${devCompany}, ${existing.user.fullName}, ${devLic},
-                0, 0, 1, ${nowIso}, ${nowIso}
-              )
-            `;
-          }
+          await tx.developerProfile.upsert({
+            where: { userId: existing.userId },
+            create: {
+              userId: existing.userId,
+              companyName: devCompany,
+              ceoName: existing.user.fullName,
+              constructionLicense: devLic,
+              isVerifiedDeveloper: true
+            },
+            update: {
+              companyName: devCompany,
+              constructionLicense: devLic || undefined,
+              isVerifiedDeveloper: true
+            }
+          });
         }
       }
 

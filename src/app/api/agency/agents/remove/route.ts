@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import crypto from "crypto";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 
@@ -97,21 +96,14 @@ export async function POST(request: Request) {
       // 3. Notify the removed agent
       const notifTitle = "تغییر وضعیت همکاری با دپارتمان";
       const notifMessage = `مدیریت «${agencyName}» شما را از کادر مشاوران این دپارتمان خارج کرد. حساب شما هم‌اکنون به‌عنوان مشاور شخصی مستقل فعال است.`;
-      if (tx.notification && typeof tx.notification.create === "function") {
-        await tx.notification.create({
-          data: {
-            userId: targetUser.id,
-            type: "agency_agent_removed",
-            title: notifTitle,
-            message: notifMessage
-          }
-        });
-      } else {
-        await tx.$executeRaw`
-          INSERT INTO Notification (id, userId, type, title, message, isRead, createdAt)
-          VALUES (${crypto.randomUUID()}, ${targetUser.id}, 'agency_agent_removed', ${notifTitle}, ${notifMessage}, 0, ${new Date().toISOString()})
-        `;
-      }
+      await tx.notification.create({
+        data: {
+          userId: targetUser.id,
+          type: "agency_agent_removed",
+          title: notifTitle,
+          message: notifMessage
+        }
+      });
     });
 
     return NextResponse.json({

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { evaluatePropertyReports } from "@/lib/aiModerationLite";
 
 const VALID_TARGET_TYPES = ["property", "user", "agency"];
 const VALID_REASONS = [
@@ -109,6 +110,15 @@ export async function POST(request: Request) {
         status: "pending"
       }
     });
+
+    if (targetType === "property") {
+      const propId = Number(cleanTargetId);
+      if (!isNaN(propId)) {
+        void evaluatePropertyReports(propId).catch((err) => {
+          console.error("evaluatePropertyReports background error:", err);
+        });
+      }
+    }
 
     return NextResponse.json({
       success: true,

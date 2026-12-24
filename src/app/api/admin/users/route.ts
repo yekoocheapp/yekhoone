@@ -23,10 +23,10 @@ export async function GET(request: Request) {
 
     if (q) {
       whereClause.OR = [
-        { fullName: { contains: q } },
-        { contact: { contains: q } },
-        { phone: { contains: q } },
-        { email: { contains: q } },
+        { fullName: { contains: q, mode: "insensitive" } },
+        { contact: { contains: q, mode: "insensitive" } },
+        { phone: { contains: q, mode: "insensitive" } },
+        { email: { contains: q, mode: "insensitive" } },
       ];
     }
 
@@ -192,7 +192,7 @@ export async function PUT(request: Request) {
       } else {
         if (!isValidAdminRole(adminRole)) {
           return NextResponse.json(
-            { error: "نقش مدیریتی نامعتبر است. مقادیر مجاز: super_admin, editor, moderator, seo_manager" },
+            { error: "نقش مدیریتی نامعتبر است. مقادیر مجاز: super_admin, editor, moderator, seo_manager, finance_manager" },
             { status: 400 }
           );
         }

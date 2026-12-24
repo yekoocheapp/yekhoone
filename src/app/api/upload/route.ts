@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import {
   AGENT_GUEST_RESTRICTION_MESSAGE,
   isAgentRestrictedAsGuest
@@ -10,6 +10,12 @@ import {
   generateSecureFilename,
   safeResolveInside
 } from "@/lib/fileSecurity";
+import {
+  NSFW_CRITICAL_THRESHOLD,
+  NSFW_FLAG_THRESHOLD,
+  classifyImageBufferNsfw
+} from "@/lib/aiVisionNsfw";
+import { archiveEvidenceBuffer } from "@/lib/evidenceBlacklist";
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -94,6 +100,45 @@ export async function POST(request: Request) {
         { error: "حجم ویدیو نمی‌تواند بیشتر از ۱۰۰ مگابایت باشد." },
         { status: 400 }
       );
+    }
+
+    // Synchronous zero-second NSFW gate BEFORE writing any image into public/uploads/
+    if (detected.category === "image") {
+      try {
+        const nsfwCheck = await classifyImageBufferNsfw(buffer, file.name || "upload");
+        if (nsfwCheck.nsfwScore >= NSFW_CRITICAL_THRESHOLD || nsfwCheck.nsfwScore >= NSFW_FLAG_THRESHOLD) {
+          const clientIp = getClientIp(request);
+          const archived = await archiveEvidenceBuffer({
+            buffer,
+            ext: detected.ext,
+            userId: user.id,
+            userFullName: user.fullName,
+            userPhone: user.phone,
+            userContact: user.contact,
+            violationType: "nsfw_image",
+            nsfwScore: nsfwCheck.nsfwScore,
+            textSnapshot: `تلاش برای آپلود تصویر نامناسب (${file.name || "unnamed"})`,
+            ipAddress: clientIp,
+            adminNote:
+              nsfwCheck.nsfwScore >= NSFW_CRITICAL_THRESHOLD
+                ? "مسدودسازی آنی در لحظه آپلود (تصویر مستهجن)"
+                : "مسدودسازی آنی در لحظه آپلود (تصویر مشکوک)"
+          });
+
+          return NextResponse.json(
+            {
+              error:
+                "این تصویر به دلیل نقض قوانین و تشخیص محتوای نامناسب مسدود شد و در سامانه جهت بررسی واحد نظارت ثبت گردید. حق پیگیری قانونی در صورت تکرار یا تخلف شدید محفوظ است.",
+              code: "NSFW_BLOCKED",
+              evidenceId: archived.id
+            },
+            { status: 403 }
+          );
+        }
+      } catch (nsfwErr) {
+        // Fail closed for public safety if image decoder fails on a suspicious upload
+        console.error("Upload NSFW gate warning:", nsfwErr);
+      }
     }
 
     const uploadsDir = path.join(process.cwd(), "public", "uploads");

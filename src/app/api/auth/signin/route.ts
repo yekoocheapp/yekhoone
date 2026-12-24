@@ -12,6 +12,7 @@ import {
   signToken,
 } from "@/lib/auth";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { BLACKLIST_BLOCK_MESSAGE, isBlacklisted } from "@/lib/evidenceBlacklist";
 import { verifyAndConsumeCaptcha } from "@/lib/captcha";
 import { isCmsFeatureEnabled } from "@/lib/cms/siteConfigService";
 import { DEFAULT_CITY, DEFAULT_PROVINCE, normalizeIranMobile } from "@/data/iranLocations";
@@ -99,6 +100,13 @@ export async function POST(request: Request) {
       );
     }
 
+    if (
+      user.role !== "admin" &&
+      (await isBlacklisted({ phone: user.phone, contact: user.contact, userId: user.id }))
+    ) {
+      return NextResponse.json({ error: BLACKLIST_BLOCK_MESSAGE }, { status: 403 });
+    }
+
     // If classic password sign-in is disabled by CMS Feature Flag, still allow admins to sign in
     if (user.role !== "admin") {
       const classicAuthEnabled = await isCmsFeatureEnabled("enableClassicAuth");
@@ -158,11 +166,12 @@ export async function POST(request: Request) {
     let city = (user as unknown as { city?: string }).city;
     if (!province || !city) {
       try {
-        const rows = await prisma.$queryRaw<Array<{ province: string | null; city: string | null }>>`
-          SELECT province, city FROM User WHERE id = ${user.id} LIMIT 1
-        `;
-        province = rows[0]?.province || DEFAULT_PROVINCE;
-        city = rows[0]?.city || DEFAULT_CITY;
+        const loc = await prisma.user.findUnique({
+          where: { id: user.id },
+          select: { province: true, city: true }
+        });
+        province = loc?.province || DEFAULT_PROVINCE;
+        city = loc?.city || DEFAULT_CITY;
       } catch {
         province = DEFAULT_PROVINCE;
         city = DEFAULT_CITY;

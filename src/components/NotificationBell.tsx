@@ -2,8 +2,10 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
-import { Bell, Bookmark, MessageSquare, Share2, CheckCheck, Clock, ExternalLink, UserPlus, CheckCircle2, AlertTriangle } from "lucide-react";
+import { Bell, Bookmark, MessageSquare, Share2, CheckCheck, Clock, ExternalLink, UserPlus, CheckCircle2, AlertTriangle, ShieldCheck } from "lucide-react";
 import { useUser } from "@/context/UserContext";
+import SystemSupportDrawer from "@/components/SystemSupportDrawer";
+import VerifiedBadge from "@/components/VerifiedBadge";
 
 interface NotificationItem {
   id: string;
@@ -37,6 +39,8 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [supportOpen, setSupportOpen] = useState(false);
+  const [focusedSystemId, setFocusedSystemId] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const fetchNotifications = useCallback(async () => {
@@ -207,8 +211,10 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
                     }`}
                   >
                     <div
-                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
-                        item.isRead
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 overflow-hidden ${
+                        item.type === "system"
+                          ? "border border-sky-500/40 bg-slate-950"
+                          : item.isRead
                           ? "bg-slate-800 text-slate-400"
                           : item.type === "chat"
                           ? "bg-sky-500/20 text-sky-400 border border-sky-500/30"
@@ -221,7 +227,10 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
                           : "bg-amber-500/20 text-amber-400 border border-amber-500/30"
                       }`}
                     >
-                      {item.type === "chat" ? (
+                      {item.type === "system" ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src="/logo.jpg" alt="یه‌خونه" className="w-full h-full object-cover" />
+                      ) : item.type === "chat" ? (
                         <MessageSquare className="w-4 h-4" />
                       ) : item.type === "property_share" ? (
                         <Share2 className="w-4 h-4" />
@@ -242,6 +251,7 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
                             <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
                           )}
                           <span>{item.title}</span>
+                          {item.type === "system" && <VerifiedBadge size="xs" />}
                         </span>
                         <span className="text-[10px] text-slate-500 flex items-center gap-1 shrink-0">
                           <Clock className="w-3 h-3" />
@@ -251,7 +261,12 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
                       <p className="text-[11px] text-slate-300 leading-relaxed">
                         {item.message}
                       </p>
-                      {item.type === "chat" ? (
+                      {item.type === "system" ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-sky-300">
+                          <ShieldCheck className="w-3 h-3" />
+                          <span>مشاهده در پشتیبانی یه‌خونه</span>
+                        </span>
+                      ) : item.type === "chat" ? (
                         <span className="inline-flex items-center gap-1 text-[10px] font-bold text-sky-400">
                           <span>مشاهده و پاسخ در چت</span>
                           <ExternalLink className="w-3 h-3" />
@@ -285,6 +300,26 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
                     </div>
                   </div>
                 );
+
+                const isSystemSupportMsg = item.type === "system";
+
+                if (isSystemSupportMsg) {
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        if (!item.isRead) handleMarkAsRead(item.id);
+                        setFocusedSystemId(item.id);
+                        setSupportOpen(true);
+                        setOpen(false);
+                      }}
+                      className="block w-full text-right cursor-pointer"
+                    >
+                      {content}
+                    </button>
+                  );
+                }
 
                 const targetHref =
                   item.type === "chat"
@@ -338,6 +373,16 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
           </div>
         </div>
       )}
+
+      <SystemSupportDrawer
+        open={supportOpen}
+        onClose={() => setSupportOpen(false)}
+        focusNotificationId={focusedSystemId}
+        initialMessages={notifications.filter((n) => n.type === "system")}
+        onMessagesRead={() => {
+          void fetchNotifications();
+        }}
+      />
     </div>
   );
 }

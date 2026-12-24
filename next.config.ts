@@ -54,7 +54,7 @@ const globalSecurityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
-  serverExternalPackages: ["better-sqlite3"],
+  serverExternalPackages: ["pg", "@prisma/adapter-pg", "@huggingface/transformers", "onnxruntime-node", "sharp"],
   images: {
     // Kept strictly for static local fallback SVG with forced attachment + sandbox CSP
     dangerouslyAllowSVG: true,

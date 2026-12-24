@@ -169,21 +169,14 @@ export async function POST(request: Request) {
       const notifTitle = "دعوت‌نامه همکاری از دپارتمان املاک";
       const notifMessage = `مدیریت «${agency.name}» شما را برای پیوستن به کادر مشاوران این دپارتمان دعوت کرده است.`;
       try {
-        if (prisma.notification && typeof prisma.notification.create === "function") {
-          await prisma.notification.create({
-            data: {
-              userId: targetAgentUserId,
-              type: "agency_invitation_received",
-              title: notifTitle,
-              message: notifMessage
-            }
-          });
-        } else {
-          await prisma.$executeRaw`
-            INSERT INTO Notification (id, userId, type, title, message, isRead, createdAt)
-            VALUES (${crypto.randomUUID()}, ${targetAgentUserId}, 'agency_invitation_received', ${notifTitle}, ${notifMessage}, 0, ${new Date().toISOString()})
-          `;
-        }
+        await prisma.notification.create({
+          data: {
+            userId: targetAgentUserId,
+            type: "agency_invitation_received",
+            title: notifTitle,
+            message: notifMessage
+          }
+        });
       } catch (notifErr) {
         console.warn("Non-fatal agency invitation notification error:", notifErr);
       }

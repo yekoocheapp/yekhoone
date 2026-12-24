@@ -19,6 +19,8 @@ import {
 import { formatPersianNumber } from "@/data/properties";
 import { formatLastSeenFa } from "@/components/chat/ChatMessageBubble";
 import PropertyChatModal from "@/components/PropertyChatModal";
+import SystemSupportDrawer, { type SystemNotificationMsg } from "@/components/SystemSupportDrawer";
+import VerifiedBadge from "@/components/VerifiedBadge";
 
 interface ConversationHistoryItem {
   id: string;
@@ -98,6 +100,8 @@ export default function ChatHistoryPostsPanel() {
   });
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget>(null);
   const [deleting, setDeleting] = useState<boolean>(false);
+  const [systemMessages, setSystemMessages] = useState<SystemNotificationMsg[]>([]);
+  const [supportDrawerOpen, setSupportDrawerOpen] = useState<boolean>(false);
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   const fetchHistory = useCallback(async () => {
@@ -134,6 +138,26 @@ export default function ChatHistoryPostsPanel() {
     }, 0);
     return () => clearTimeout(t);
   }, [fetchHistory]);
+
+  // Fetch official YeKhoone system messages for the pinned verified support card
+  const fetchSystemMessages = useCallback(async () => {
+    try {
+      const res = await fetch("/api/notifications", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.success && Array.isArray(data.notifications)) {
+        const sys = (data.notifications as SystemNotificationMsg[]).filter((n) => n.type === "system");
+        setSystemMessages(sys);
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      void fetchSystemMessages();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [fetchSystemMessages]);
 
   // Listen for live clicks on chat notifications even while already on /profile?tab=chat
   useEffect(() => {
@@ -392,6 +416,41 @@ export default function ChatHistoryPostsPanel() {
           </div>
         </div>
       )}
+
+      {/* Pinned Official YeKhoone Support Channel Card (Non-Replyable) */}
+      <button
+        type="button"
+        onClick={() => setSupportDrawerOpen(true)}
+        className="w-full text-right p-4 rounded-3xl bg-gradient-to-l from-sky-950/60 via-slate-900/90 to-slate-900/90 border border-sky-500/35 hover:border-sky-400/70 transition-all flex items-center justify-between gap-3 cursor-pointer shadow-lg shadow-sky-950/30"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-12 h-12 rounded-2xl overflow-hidden border border-sky-400/50 bg-slate-950 shrink-0 shadow-md shadow-sky-500/20">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/logo.jpg" alt="لوگوی یه‌خونه" className="w-full h-full object-cover" />
+          </div>
+          <div className="min-w-0 space-y-1">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-sm font-black text-white">پشتیبانی یه‌خونه</span>
+              <VerifiedBadge size="xs" title="حساب رسمی و تأییدشده سامانه یه‌خونه" />
+              <span className="px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/30 text-[10px] font-bold text-sky-300">
+                کانال رسمی · یک‌طرفه
+              </span>
+            </div>
+            <p className="text-xs text-slate-300 truncate">
+              {systemMessages.length > 0
+                ? systemMessages[0].title
+                : "اطلاعیه‌های امنیتی و پیام‌های رسمی سامانه یه‌خونه"}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {systemMessages.filter((m) => !m.isRead).length > 0 && (
+            <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-sky-500 text-white text-[11px] font-black flex items-center justify-center shadow-md shadow-sky-500/30">
+              {formatPersianNumber(systemMessages.filter((m) => !m.isRead).length)}
+            </span>
+          )}
+        </div>
+      </button>
 
       {/* List States */}
       {loading ? (
@@ -673,6 +732,15 @@ export default function ChatHistoryPostsPanel() {
           </div>
         </div>
       )}
+
+      <SystemSupportDrawer
+        open={supportDrawerOpen}
+        onClose={() => setSupportDrawerOpen(false)}
+        initialMessages={systemMessages}
+        onMessagesRead={() => {
+          void fetchSystemMessages();
+        }}
+      />
     </div>
   );
 }

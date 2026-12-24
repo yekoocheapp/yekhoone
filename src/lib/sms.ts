@@ -294,3 +294,84 @@ export async function sendOtpSms(phone: string, code: string): Promise<SendOtpSm
 
   throw new Error(`Unsupported SMS_PROVIDER: ${provider}`);
 }
+
+export const ACCOUNT_BAN_LEGAL_NOTICE_TEXT =
+  "حساب کاربری شما در سامانه یه‌خونه به دلیل نقض شدید قوانین و انتشار محتوای غیرمجاز تعلیق و در لیست سیاه قرار گرفت. سامانه یه‌خونه حق پیگیری قانونی عمل مجرمانه انجام‌شده را برای خود محفوظ می‌دارد.";
+
+/**
+ * Sends a legal warning SMS when an account is blacklisted/suspended for severe violations.
+ * Supports Kavenegar, SMS.ir, Melipayamak, or Dev Sandbox fallback.
+ */
+export async function sendAccountBanLegalNoticeSms(params: {
+  phone: string;
+  customMessage?: string;
+}): Promise<SendInvitationSmsResult> {
+  const { phone, customMessage } = params;
+  const provider = (process.env.SMS_PROVIDER || "dev").trim().toLowerCase();
+  const apiKey = process.env.SMS_API_KEY?.trim();
+  const senderLine = process.env.SMS_LINE_NUMBER?.trim();
+  const message = customMessage?.trim() || ACCOUNT_BAN_LEGAL_NOTICE_TEXT;
+
+  if (!apiKey || provider === "dev") {
+    console.info(`[YeKhoone LEGAL BAN SMS DEV] phone=${phone} msg=${message}`);
+    return {
+      delivered: true,
+      provider: "dev",
+      devMessage: message,
+    };
+  }
+
+  try {
+    if (provider === "kavenegar") {
+      const url = `https://api.kavenegar.com/v1/${encodeURIComponent(apiKey)}/sms/send.json`;
+      const paramsObj: Record<string, string> = { receptor: phone, message };
+      if (senderLine) paramsObj.sender = senderLine;
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams(paramsObj).toString(),
+      });
+      if (!res.ok) {
+        const txt = await res.text().catch(() => "");
+        return { delivered: false, provider: "kavenegar", error: `Kavenegar (${res.status}): ${txt}` };
+      }
+      return { delivered: true, provider: "kavenegar" };
+    }
+
+    if (provider === "smsir" && senderLine) {
+      const res = await fetch("https://api.sms.ir/v1/send/bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-API-KEY": apiKey },
+        body: JSON.stringify({
+          lineNumber: Number(senderLine) || senderLine,
+          messageText: message,
+          mobiles: [phone],
+        }),
+      });
+      if (!res.ok) {
+        const txt = await res.text().catch(() => "");
+        return { delivered: false, provider: "smsir", error: `SMS.ir (${res.status}): ${txt}` };
+      }
+      return { delivered: true, provider: "smsir" };
+    }
+
+    if (provider === "melipayamak" && senderLine) {
+      const res = await fetch(`https://console.melipayamak.com/api/send/simple/${encodeURIComponent(apiKey)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ from: senderLine, to: phone, text: message }),
+      });
+      if (!res.ok) {
+        const txt = await res.text().catch(() => "");
+        return { delivered: false, provider: "melipayamak", error: `Melipayamak (${res.status}): ${txt}` };
+      }
+      return { delivered: true, provider: "melipayamak" };
+    }
+
+    return { delivered: false, provider, error: "سرویس ارسال پیامک خطی برای اعلان حقوقی پیکربندی نشده است." };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "SMS send error";
+    console.error("[YeKhoone LEGAL BAN SMS ERROR]", msg);
+    return { delivered: false, provider, error: msg };
+  }
+}

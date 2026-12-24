@@ -16,9 +16,12 @@ import {
   isValidIranProvinceCity
 } from "@/data/iranLocations";
 import { dispatchPropertyAlerts } from "@/lib/messenger";
+import { analyzeListingPure, runShadowModerationForProperty } from "@/lib/aiModerationLite";
+import { NSFW_FLAG_THRESHOLD, scanPropertyImagesForNsfw } from "@/lib/aiVisionNsfw";
+import { archivePublicUploadToEvidence, archiveTextEvidence } from "@/lib/evidenceBlacklist";
 import { applyLocationPrivacy } from "@/lib/propertyPrivacy";
 import { sanitizeSafeMediaOrWebUrl } from "@/lib/urlSafety";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import {
   AGENT_GUEST_RESTRICTION_MESSAGE,
   isAgentRestrictedAsGuest
@@ -84,7 +87,7 @@ export async function GET(request: Request) {
     }
 
     if (propertyType && propertyType !== "همه") {
-      where.propertyType = { contains: propertyType };
+      where.propertyType = { contains: propertyType, mode: "insensitive" };
     }
 
     if (district && district !== "همه") {
@@ -98,10 +101,10 @@ export async function GET(request: Request) {
     if (search && search.trim() !== "") {
       const q = search.trim();
       const searchConditions = [
-        { title: { contains: q } },
-        { address: { contains: q } },
-        { district: { contains: q } },
-        { description: { contains: q } }
+        { title: { contains: q, mode: "insensitive" } },
+        { address: { contains: q, mode: "insensitive" } },
+        { district: { contains: q, mode: "insensitive" } },
+        { description: { contains: q, mode: "insensitive" } }
       ];
       if (Array.isArray(where.OR)) {
         where.AND = [
@@ -153,10 +156,10 @@ export async function GET(request: Request) {
         },
         _count: { id: true }
       }),
-      prisma
-        .$queryRaw<Array<{ id: number; province: string | null; city: string | null }>>`
-          SELECT id, province, city FROM Property
-        `
+      prisma.property
+        .findMany({
+          select: { id: true, province: true, city: true }
+        })
         .catch(() => [] as Array<{ id: number; province: string | null; city: string | null }>)
     ]);
 
@@ -496,28 +499,11 @@ export async function POST(request: Request) {
     let developerCompanyName: string | null = null;
     if (user.role === "developer") {
       try {
-        const devDelegate = (
-          prisma as unknown as {
-            developerProfile?: {
-              findUnique: (args: {
-                where: { userId: string };
-                select: { companyName: true };
-              }) => Promise<{ companyName: string | null } | null>;
-            };
-          }
-        ).developerProfile;
-        if (devDelegate && typeof devDelegate.findUnique === "function") {
-          const devProf = await devDelegate.findUnique({
-            where: { userId: user.id },
-            select: { companyName: true }
-          });
-          developerCompanyName = devProf?.companyName || null;
-        } else {
-          const rows = await prisma.$queryRaw<Array<{ companyName: string | null }>>`
-            SELECT companyName FROM DeveloperProfile WHERE userId = ${user.id} LIMIT 1
-          `;
-          developerCompanyName = rows[0]?.companyName || null;
-        }
+        const devProf = await prisma.developerProfile.findUnique({
+          where: { userId: user.id },
+          select: { companyName: true }
+        });
+        developerCompanyName = devProf?.companyName || null;
       } catch {}
     }
     const dealTagLabel =
@@ -535,11 +521,12 @@ export async function POST(request: Request) {
     // Resolve property province & city (prefer explicit valid body value, else user's active province/city)
     let userLoc = { province: DEFAULT_PROVINCE, city: DEFAULT_CITY };
     try {
-      const uRows = await prisma.$queryRaw<Array<{ province: string | null; city: string | null }>>`
-        SELECT province, city FROM User WHERE id = ${user.id} LIMIT 1
-      `;
-      if (uRows[0]?.province && uRows[0]?.city) {
-        userLoc = { province: uRows[0].province, city: uRows[0].city };
+      const uRow = await prisma.user.findUnique({
+        where: { id: user.id },
+        select: { province: true, city: true }
+      });
+      if (uRow?.province && uRow?.city) {
+        userLoc = { province: uRow.province, city: uRow.city };
       }
     } catch {}
 
@@ -554,6 +541,47 @@ export async function POST(request: Request) {
         ? reqCity
         : userLoc.city;
     const defaultCenter = getCityCenter(resolvedProvince, resolvedCity);
+    const resolvedImagesArray = isBuyerRequest
+      ? ["/buyer-request-search.jpg"]
+      : sanitizedImages.length
+      ? sanitizedImages
+      : ["/property-default-cover.svg"];
+    const resolvedDescription = description
+      ? String(description)
+      : isBuyerRequest
+      ? `درخواست ملک ${propertyType} در محدوده ${trimmedDistrict}`
+      : `ملک ${propertyType} واقع در محله ${trimmedDistrict}`;
+
+    // Synchronous zero-second safety freeze gate for profanity & NSFW images
+    const preTextCheck = analyzeListingPure({
+      title: trimmedTitle,
+      description: resolvedDescription,
+      type: String(type),
+      propertyType: String(propertyType),
+      meters: parsedMeters,
+      bedrooms: Number(bedrooms) || 0,
+      floor: Number(floor) || 0,
+      totalFloors: Number(totalFloors) || 1,
+      totalPrice: totalPrice ? String(totalPrice) : null,
+      deposit: deposit ? String(deposit) : null,
+      rent: rent ? String(rent) : null,
+      district: trimmedDistrict,
+      city: resolvedCity,
+      isBuyerRequest
+    });
+    const hasAbusiveText = preTextCheck.reasons.some((r) => r.code === "abusive_language");
+    const preNsfwCheck = isBuyerRequest
+      ? { available: true, scannedCount: 0, maxNsfwScore: 0, flaggedImages: [] }
+      : await scanPropertyImagesForNsfw(JSON.stringify(resolvedImagesArray));
+    const hasNsfwImage =
+      preNsfwCheck.flaggedImages.length > 0 || preNsfwCheck.maxNsfwScore >= NSFW_FLAG_THRESHOLD;
+    const mustFreezeForReview = hasAbusiveText || hasNsfwImage;
+    const freezeReason =
+      hasAbusiveText && hasNsfwImage
+        ? "آگهی به دلیل تشخیص الفاظ نامناسب و تصویر غیرمجاز تا زمان بازبینی تیم نظارت مسدود و در صف بررسی قرار گرفت."
+        : hasNsfwImage
+        ? "آگهی به دلیل تشخیص تصویر نامناسب تا زمان بازبینی تیم نظارت مسدود و در صف بررسی قرار گرفت."
+        : "آگهی به دلیل تشخیص الفاظ نامناسب در متن تا زمان بازبینی تیم نظارت مسدود و در صف بررسی قرار گرفت.";
 
     // Derived strictly from authenticated identity — never trust client-supplied owner ID
     const property = await prisma.$transaction(async (tx) => {
@@ -587,18 +615,10 @@ export async function POST(request: Request) {
           heatingSystem: heatingSystem ? String(heatingSystem) : null,
           flooring: flooring ? String(flooring) : null,
           deedStatus: deedStatus ? String(deedStatus) : null,
-          description: description
-            ? String(description)
-            : isBuyerRequest
-            ? `درخواست ملک ${propertyType} در محدوده ${trimmedDistrict}`
-            : `ملک ${propertyType} واقع در محله ${trimmedDistrict}`,
-          images: JSON.stringify(
-            isBuyerRequest
-              ? ["/buyer-request-search.jpg"]
-              : sanitizedImages.length
-              ? sanitizedImages
-              : ["/property-default-cover.svg"]
-          ),
+          description: resolvedDescription,
+          images: JSON.stringify(resolvedImagesArray),
+          moderationStatus: mustFreezeForReview ? "pending" : "approved",
+          moderationComment: mustFreezeForReview ? freezeReason : null,
           videoTourUrl: sanitizeSafeMediaOrWebUrl(videoTourUrl || videoUrl),
           hasVirtualTour: Boolean(hasVirtualTour || virtualTour || virtualTourData),
           virtualTourData: virtualTourData
@@ -675,37 +695,87 @@ export async function POST(request: Request) {
         });
       }
 
-      await tx.$executeRaw`
-        UPDATE Property SET province = ${resolvedProvince}, city = ${resolvedCity} WHERE id = ${createdProperty.id}
-      `;
+      await tx.property.update({
+        where: { id: createdProperty.id },
+        data: { province: resolvedProvince, city: resolvedCity }
+      });
 
       return { ...createdProperty, province: resolvedProvince, city: resolvedCity };
     });
 
-    // Fire-and-forget omni-channel real-time alert dispatch (in-app, Telegram, Bale, Rubika, Eitaa)
-    void dispatchPropertyAlerts({
-      ...property,
-      barterTerms: isBarter && barterTerms
-        ? {
-            targetAssetLabel: barterTerms.targetAssetLabel || "تهاتر با ملک دیگر",
-            cashDeltaTomans: barterTerms.cashDeltaTomans ? String(barterTerms.cashDeltaTomans) : null,
-            isDirectSwap: Boolean(barterTerms.isDirectSwap)
-          }
-        : null,
-      partnershipTerms: isPartnership && partnershipTerms
-        ? {
-            ownerSharePercent: Number(partnershipTerms.ownerSharePercent) || 60,
-            builderSharePercent: Number(partnershipTerms.builderSharePercent) || 40,
-            belaAvazTomans: partnershipTerms.belaAvazTomans ? String(partnershipTerms.belaAvazTomans) : null
-          }
-        : null
-    }).catch((err) => {
-      console.error("Omni-channel alert dispatch error:", err);
+    // If frozen for profanity/NSFW, NEVER dispatch public messenger alerts — archive evidence immediately!
+    if (mustFreezeForReview) {
+      const clientIp = getClientIp(request);
+      const snapshot = `عنوان: ${trimmedTitle}\n\nتوضیحات:\n${resolvedDescription}`;
+      const vType: "nsfw_image" | "abusive_text" | "both" =
+        hasAbusiveText && hasNsfwImage ? "both" : hasNsfwImage ? "nsfw_image" : "abusive_text";
+
+      if (hasNsfwImage && preNsfwCheck.flaggedImages.length > 0) {
+        for (const fImg of preNsfwCheck.flaggedImages.slice(0, 4)) {
+          await archivePublicUploadToEvidence({
+            imageUrl: fImg.url,
+            userId: user.id,
+            userFullName: user.fullName,
+            userPhone: user.phone,
+            userContact: user.contact,
+            propertyId: property.id,
+            propertyTitle: trimmedTitle,
+            violationType: vType,
+            nsfwScore: fImg.nsfwScore,
+            textSnapshot: snapshot,
+            ipAddress: clientIp,
+            adminNote: freezeReason
+          }).catch(() => {});
+        }
+      } else {
+        await archiveTextEvidence({
+          userId: user.id,
+          userFullName: user.fullName,
+          userPhone: user.phone,
+          userContact: user.contact,
+          propertyId: property.id,
+          propertyTitle: trimmedTitle,
+          violationType: vType,
+          nsfwScore: preNsfwCheck.maxNsfwScore || null,
+          textSnapshot: snapshot,
+          ipAddress: clientIp,
+          adminNote: freezeReason
+        }).catch(() => {});
+      }
+    } else {
+      // Fire-and-forget omni-channel real-time alert dispatch (in-app, Telegram, Bale, Rubika, Eitaa)
+      void dispatchPropertyAlerts({
+        ...property,
+        barterTerms: isBarter && barterTerms
+          ? {
+              targetAssetLabel: barterTerms.targetAssetLabel || "تهاتر با ملک دیگر",
+              cashDeltaTomans: barterTerms.cashDeltaTomans ? String(barterTerms.cashDeltaTomans) : null,
+              isDirectSwap: Boolean(barterTerms.isDirectSwap)
+            }
+          : null,
+        partnershipTerms: isPartnership && partnershipTerms
+          ? {
+              ownerSharePercent: Number(partnershipTerms.ownerSharePercent) || 60,
+              builderSharePercent: Number(partnershipTerms.builderSharePercent) || 40,
+              belaAvazTomans: partnershipTerms.belaAvazTomans ? String(partnershipTerms.belaAvazTomans) : null
+            }
+          : null
+      }).catch((err) => {
+        console.error("Omni-channel alert dispatch error:", err);
+      });
+    }
+
+    // Store full analysis record immediately (stays in shadow/pending queue for moderator review)
+    void runShadowModerationForProperty(property.id).catch((err) => {
+      console.error("Shadow moderation error:", err);
     });
 
     return NextResponse.json({
       success: true,
-      message: "فایل ملکی با موفقیت در پایگاه‌داده سامانه یه خونه ثبت شد.",
+      frozenForReview: mustFreezeForReview,
+      message: mustFreezeForReview
+        ? freezeReason
+        : "فایل ملکی با موفقیت در پایگاه‌داده سامانه یه خونه ثبت شد.",
       property
     });
   } catch (error: unknown) {

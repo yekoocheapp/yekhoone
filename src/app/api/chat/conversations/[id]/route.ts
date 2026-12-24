@@ -21,16 +21,11 @@ export async function DELETE(
       return NextResponse.json({ error: "شناسه گفتگو نامعتبر است." }, { status: 400 });
     }
 
-    const rows = await prisma.$queryRaw<
-      Array<{ id: string; buyerId: string; ownerId: string }>
-    >`
-      SELECT id, buyerId, ownerId
-      FROM ChatConversation
-      WHERE id = ${convId}
-      LIMIT 1
-    `;
+    const conv = await prisma.chatConversation.findUnique({
+      where: { id: convId },
+      select: { id: true, buyerId: true, ownerId: true }
+    });
 
-    const conv = rows[0];
     if (!conv) {
       return NextResponse.json({ error: "گفتگو یافت نشد." }, { status: 404 });
     }
@@ -42,39 +37,45 @@ export async function DELETE(
     }
 
     if (isOwner) {
-      await prisma.$executeRaw`
-        UPDATE ChatConversation SET deletedForOwner = 1 WHERE id = ${conv.id}
-      `;
-      await prisma.$executeRaw`
-        UPDATE ChatMessage SET deletedForOwner = 1 WHERE conversationId = ${conv.id}
-      `;
+      await prisma.chatConversation.update({
+        where: { id: conv.id },
+        data: { deletedForOwner: true }
+      });
+      await prisma.chatMessage.updateMany({
+        where: { conversationId: conv.id },
+        data: { deletedForOwner: true }
+      });
     }
 
     if (isBuyer) {
-      await prisma.$executeRaw`
-        UPDATE ChatConversation SET deletedForBuyer = 1 WHERE id = ${conv.id}
-      `;
-      await prisma.$executeRaw`
-        UPDATE ChatMessage SET deletedForBuyer = 1 WHERE conversationId = ${conv.id}
-      `;
+      await prisma.chatConversation.update({
+        where: { id: conv.id },
+        data: { deletedForBuyer: true }
+      });
+      await prisma.chatMessage.updateMany({
+        where: { conversationId: conv.id },
+        data: { deletedForBuyer: true }
+      });
     }
 
     // Mark incoming unread messages as read so badges clear immediately
-    await prisma.$executeRaw`
-      UPDATE ChatMessage
-      SET isRead = 1
-      WHERE conversationId = ${conv.id}
-        AND senderId != ${user.id}
-        AND isRead = 0
-    `;
+    await prisma.chatMessage.updateMany({
+      where: {
+        conversationId: conv.id,
+        senderId: { not: user.id },
+        isRead: false
+      },
+      data: { isRead: true }
+    });
 
     // Hard-delete conversation when both participants have deleted it
-    await prisma.$executeRaw`
-      DELETE FROM ChatConversation
-      WHERE id = ${conv.id}
-        AND deletedForBuyer = 1
-        AND deletedForOwner = 1
-    `;
+    await prisma.chatConversation.deleteMany({
+      where: {
+        id: conv.id,
+        deletedForBuyer: true,
+        deletedForOwner: true
+      }
+    });
 
     return NextResponse.json({ success: true, id: conv.id });
   } catch (error) {

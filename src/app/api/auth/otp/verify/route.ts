@@ -10,6 +10,7 @@ import {
   verifyOtpHash,
 } from "@/lib/auth";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { BLACKLIST_BLOCK_MESSAGE, isBlacklisted } from "@/lib/evidenceBlacklist";
 import { DEFAULT_CITY, DEFAULT_PROVINCE } from "@/data/iranLocations";
 import {
   getAgentAgencyApprovalState,
@@ -38,6 +39,10 @@ export async function POST(request: Request) {
         { error: phoneCheck.error || "شماره موبایل معتبر نیست." },
         { status: 400 }
       );
+    }
+
+    if (await isBlacklisted({ phone: phoneCheck.canonical09, contact: phoneCheck.canonical09 })) {
+      return NextResponse.json({ error: BLACKLIST_BLOCK_MESSAGE }, { status: 403 });
     }
 
     const code = extractOtpDigits(String(body.code || ""), 5);

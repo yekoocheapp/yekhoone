@@ -168,23 +168,15 @@ export async function POST(request: Request) {
       try {
         const notifTitle = "آگهی شما نشان شد";
         const notifMessage = `یک نفر آگهی «${property.title}» شما را نشان کرد.`;
-        if (prisma.notification) {
-          await prisma.notification.create({
-            data: {
-              userId: property.userId,
-              type: "bookmark",
-              title: notifTitle,
-              message: notifMessage,
-              propertyId: property.id
-            }
-          });
-        } else {
-          const id = `ntf_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-          await prisma.$executeRaw`
-            INSERT INTO Notification (id, userId, type, title, message, propertyId, isRead, createdAt)
-            VALUES (${id}, ${property.userId}, 'bookmark', ${notifTitle}, ${notifMessage}, ${property.id}, 0, ${new Date().toISOString()})
-          `;
-        }
+        await prisma.notification.create({
+          data: {
+            userId: property.userId,
+            type: "bookmark",
+            title: notifTitle,
+            message: notifMessage,
+            propertyId: property.id
+          }
+        });
       } catch (notifErr) {
         console.warn("Non-fatal notification insert error:", notifErr);
       }

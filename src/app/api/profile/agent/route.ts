@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import crypto from "crypto";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import {
@@ -470,24 +469,14 @@ export async function PATCH(request: Request) {
           const notifMessage = currentlyRestricted
             ? `«${user.fullName}» درخواست عضویت در «${targetAgency.name}» را ارسال کرده است. تا زمان تأیید شما، دسترسی ایشان محدود به کاربر مهمان است.`
             : `مشاور شخصی «${user.fullName}» درخواست پیوستن به «${targetAgency.name}» را ارسال کرده است. با تأیید شما ایشان به کادر مشاوران دپارتمان اضافه می‌شوند.`;
-          if (tx.notification && typeof tx.notification.createMany === "function") {
-            await tx.notification.createMany({
-              data: agencyManagers.map((mgr) => ({
-                userId: mgr.id,
-                type: "agency_agent_request",
-                title: notifTitle,
-                message: notifMessage
-              }))
-            });
-          } else {
-            const nowIso = new Date().toISOString();
-            for (const mgr of agencyManagers) {
-              await tx.$executeRaw`
-                INSERT INTO Notification (id, userId, type, title, message, isRead, createdAt)
-                VALUES (${crypto.randomUUID()}, ${mgr.id}, 'agency_agent_request', ${notifTitle}, ${notifMessage}, 0, ${nowIso})
-              `;
-            }
-          }
+          await tx.notification.createMany({
+            data: agencyManagers.map((mgr) => ({
+              userId: mgr.id,
+              type: "agency_agent_request",
+              title: notifTitle,
+              message: notifMessage
+            }))
+          });
         }
 
         return upserted;

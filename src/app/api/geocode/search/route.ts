@@ -219,8 +219,8 @@ export async function GET(request: Request) {
         locationVisibility: "exact",
         ...(city ? { city } : {}),
         OR: [
-          { district: { contains: rawQuery } },
-          { address: { contains: rawQuery } },
+          { district: { contains: rawQuery, mode: "insensitive" } },
+          { address: { contains: rawQuery, mode: "insensitive" } },
         ],
       },
       take: 5,

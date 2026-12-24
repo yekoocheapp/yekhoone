@@ -24,10 +24,10 @@ export async function PUT(request: Request) {
       );
     }
 
-    await prisma.$executeRaw`
-      UPDATE User SET province = ${province}, city = ${city}, updatedAt = ${new Date().toISOString()}
-      WHERE id = ${user.id}
-    `;
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { province, city }
+    });
 
     return NextResponse.json({
       success: true,

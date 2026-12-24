@@ -1,8 +1,19 @@
+import dotenv from "dotenv";
+import { Pool } from "pg";
+import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { initialProperties } from "../src/data/properties";
 
-const prisma = new PrismaClient();
+dotenv.config({ path: ".env.local" });
+dotenv.config({ path: ".env" });
+
+const pool = new Pool({
+  connectionString:
+    process.env.DATABASE_URL ||
+    "postgresql://postgres:postgres@localhost:5432/yekhoone?schema=public"
+});
+const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
 
 async function main() {
   console.log("🌱 Starting YeKhoone database seeding...");
@@ -233,4 +244,5 @@ main()
   })
   .finally(async () => {
     await prisma.$disconnect();
+    await pool.end();
   });

@@ -26,23 +26,18 @@ export async function PATCH(
       return NextResponse.json({ error: "حداکثر طول هر پیام ۲۰۰۰ کاراکتر است." }, { status: 400 });
     }
 
-    const msgRows = await prisma.$queryRaw<
-      Array<{
-        id: string;
-        conversationId: string;
-        senderId: string;
-        messageType: string | null;
-        deletedForAll: number | boolean;
-      }>
-    >`
-      SELECT id, conversationId, senderId, messageType, deletedForAll
-      FROM ChatMessage
-      WHERE id = ${messageId} AND conversationId = ${conversationId}
-      LIMIT 1
-    `;
+    const msg = await prisma.chatMessage.findFirst({
+      where: { id: messageId, conversationId },
+      select: {
+        id: true,
+        conversationId: true,
+        senderId: true,
+        messageType: true,
+        deletedForAll: true
+      }
+    });
 
-    const msg = msgRows[0];
-    if (!msg || Boolean(msg.deletedForAll)) {
+    if (!msg || msg.deletedForAll) {
       return NextResponse.json({ error: "پیام مورد نظر یافت نشد." }, { status: 404 });
     }
 
@@ -60,19 +55,18 @@ export async function PATCH(
       );
     }
 
-    const editedAtIso = new Date().toISOString();
-    await prisma.$executeRaw`
-      UPDATE ChatMessage
-      SET body = ${newBody}, editedAt = ${editedAtIso}
-      WHERE id = ${messageId} AND conversationId = ${conversationId}
-    `;
+    const editedAt = new Date();
+    await prisma.chatMessage.updateMany({
+      where: { id: messageId, conversationId },
+      data: { body: newBody, editedAt }
+    });
 
     return NextResponse.json({
       success: true,
       message: {
         id: messageId,
         body: newBody,
-        editedAt: editedAtIso
+        editedAt: editedAt.toISOString()
       }
     });
   } catch (error) {
@@ -98,61 +92,43 @@ export async function DELETE(
     const reqBody = await request.json().catch(() => ({}));
     const scope = reqBody?.scope === "both" ? "both" : "me";
 
-    const rows = await prisma.$queryRaw<
-      Array<{
-        msgId: string;
-        senderId: string;
-        buyerId: string;
-        ownerId: string;
-      }>
-    >`
-      SELECT
-        m.id AS msgId,
-        m.senderId,
-        c.buyerId,
-        c.ownerId
-      FROM ChatMessage m
-      INNER JOIN ChatConversation c ON c.id = m.conversationId
-      WHERE m.id = ${messageId} AND m.conversationId = ${conversationId}
-      LIMIT 1
-    `;
+    const msg = await prisma.chatMessage.findFirst({
+      where: { id: messageId, conversationId },
+      select: {
+        id: true,
+        senderId: true,
+        conversation: {
+          select: { buyerId: true, ownerId: true }
+        }
+      }
+    });
 
-    const row = rows[0];
-    if (!row) {
+    if (!msg) {
       return NextResponse.json({ error: "پیام مورد نظر یافت نشد." }, { status: 404 });
     }
 
-    if (row.buyerId !== user.id && row.ownerId !== user.id) {
+    const { buyerId, ownerId } = msg.conversation;
+    if (buyerId !== user.id && ownerId !== user.id) {
       return NextResponse.json({ error: "دسترسی غیرمجاز." }, { status: 403 });
     }
 
     if (scope === "both") {
-      if (row.senderId !== user.id) {
+      if (msg.senderId !== user.id) {
         return NextResponse.json(
           { error: "حذف دوطرفه فقط برای پیام‌های ارسالی خودتان امکان‌پذیر است." },
           { status: 403 }
         );
       }
-      await prisma.$executeRaw`
-        UPDATE ChatMessage
-        SET deletedForAll = 1
-        WHERE id = ${messageId} AND conversationId = ${conversationId}
-      `;
+      await prisma.chatMessage.updateMany({
+        where: { id: messageId, conversationId },
+        data: { deletedForAll: true }
+      });
     } else {
-      const isOwner = row.ownerId === user.id;
-      if (isOwner) {
-        await prisma.$executeRaw`
-          UPDATE ChatMessage
-          SET deletedForOwner = 1
-          WHERE id = ${messageId} AND conversationId = ${conversationId}
-        `;
-      } else {
-        await prisma.$executeRaw`
-          UPDATE ChatMessage
-          SET deletedForBuyer = 1
-          WHERE id = ${messageId} AND conversationId = ${conversationId}
-        `;
-      }
+      const isOwner = ownerId === user.id;
+      await prisma.chatMessage.updateMany({
+        where: { id: messageId, conversationId },
+        data: isOwner ? { deletedForOwner: true } : { deletedForBuyer: true }
+      });
     }
 
     return NextResponse.json({

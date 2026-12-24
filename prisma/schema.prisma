@@ -5,7 +5,7 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
 }
 
 model User {
@@ -259,7 +259,9 @@ model Property {
   neshasstSessions NeshasstSession[]
   views            PropertyView[]
   conversations    ChatConversation[]
-  alertLogs        AlertDeliveryLog[]
+  alertLogs          AlertDeliveryLog[]
+  moderationAnalysis ModerationAnalysis?
+  moderationFeedback ModerationFeedback[]
 
   @@index([province, city])
 }
@@ -676,4 +678,203 @@ model CmsMediaAsset {
   createdAt      DateTime @default(now())
 
   @@index([category, createdAt])
+}
+
+// ==================== EXPERIMENTAL SHADOW AI MODERATION ====================
+
+model ModerationAnalysis {
+  id             String   @id @default(cuid())
+  propertyId     Int      @unique
+  property       Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  mode           String   @default("shadow") // shadow | active
+  riskScore      Int      @default(0) // 0..100
+  verdict        String   @default("approve") // approve | review | hold_soft | block_pending_review
+  reasonsJson    String   @default("[]") // JSON array of { code, severity, weight, labelFa, detailFa }
+  adminSummaryFa String   @default("")
+  userHintFa     String?
+  textHash       String?
+  trustScore     Int      @default(50) // 0..100 snapshot of submitter trust
+  reportScore    Float    @default(0) // weighted open report score
+  suspectedRaid  Boolean  @default(false)
+  engineVersion  String   @default("v1-lite")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([riskScore])
+  @@index([verdict])
+  @@index([textHash])
+}
+
+model ModerationFeedback {
+  id            String   @id @default(cuid())
+  propertyId    Int
+  property      Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  actorId       String
+  actorName     String
+  aiRiskScore   Int?
+  aiVerdict     String?
+  humanStatus   String   // approved | pending | rejected | suspended
+  reasonTag     String?  // template key or custom
+  comment       String?
+  engineVersion String   @default("v1-lite")
+  createdAt     DateTime @default(now())
+
+  @@index([propertyId])
+  @@index([humanStatus])
+  @@index([createdAt])
+}
+
+model EvidenceRecord {
+  id            String   @id @default(cuid())
+  userId        String?
+  userFullName  String?
+  userPhone     String?
+  userContact   String?
+  propertyId    Int?
+  propertyTitle String?
+  violationType String   // nsfw_image | abusive_text | both | fraud
+  nsfwScore     Float?
+  textSnapshot  String?  // exact offending title + description snapshot
+  fileName      String?  // stored strictly under private storage/evidence/
+  fileSha256    String?
+  ipAddress     String?
+  status        String   @default("archived") // archived | legal_hold | reviewed
+  adminNote     String?
+  createdAt     DateTime @default(now())
+
+  @@index([userId])
+  @@index([userPhone])
+  @@index([violationType])
+  @@index([createdAt])
+}
+
+model BlacklistedIdentifier {
+  id         String   @id @default(cuid())
+  phone      String?  @unique // canonical 09XXXXXXXXX
+  contact    String?  @unique // normalized contact (phone or email)
+  userId     String?
+  userName   String?
+  reason     String
+  evidenceId String?
+  bannedBy   String
+  isActive   Boolean  @default(true)
+  smsSent    Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([isActive])
+  @@index([userId])
+}
+
+// ==================== FINANCE, ACCOUNTING & PAYMENT GATEWAY ====================
+
+model FinanceSettings {
+  id                  String   @id @default("global")
+  currency            String   @default("TOMAN")
+  vatPercent          Float    @default(10)
+  invoicePrefix       String   @default("YK")
+  nextEntrySequence   Int      @default(1001)
+  nextInvoiceSequence Int      @default(1001)
+  companyLegalName    String?
+  companyNationalId   String?
+  companyEconomicCode String?
+  companyAddress      String?
+  companyPhone        String?
+  smsUnitCostTomans   Int      @default(180)
+  activeGateway       String   @default("sandbox") // zarinpal | zibal | sandbox
+  gatewaySandboxMode  Boolean  @default(true)
+  updatedAt           DateTime @updatedAt
+}
+
+model FinanceCategory {
+  id        String         @id @default(cuid())
+  type      String         // income | expense
+  slug      String         @unique
+  titleFa   String
+  isActive  Boolean        @default(true)
+  entries   FinanceEntry[]
+  createdAt DateTime       @default(now())
+}
+
+model FinanceEntry {
+  id            String           @id @default(cuid())
+  entryNumber   String           @unique // e.g. YK-E-1001
+  type          String           // income | expense | refund | adjustment
+  status        String           @default("confirmed") // pending | confirmed | voided
+  categoryId    String?
+  category      FinanceCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  amountTomans  BigInt
+  vatTomans     BigInt           @default(0)
+  totalTomans   BigInt
+  paymentMethod String           @default("bank_transfer") // bank_transfer | card_to_card | gateway | cash | manual
+  referenceCode String?
+  description   String
+  userId        String?
+  agencyId      String?
+  receiptFile   String?          // stored strictly under private storage/finance/
+  occurredAt    DateTime         @default(now())
+  createdById   String
+  createdByName String
+  reversedOfId  String?
+  createdAt     DateTime         @default(now())
+
+  @@index([type, occurredAt])
+  @@index([status])
+  @@index([agencyId])
+  @@index([reversedOfId])
+}
+
+model FinanceInvoice {
+  id                  String               @id @default(cuid())
+  invoiceNumber       String               @unique // e.g. YK-INV-1001
+  planType            String               @default("custom") // agency_subscription | developer_subscription | custom
+  buyerName           String
+  buyerPhone          String?
+  buyerUserId         String?
+  agencyId            String?
+  itemsJson           String               // JSON array of { title, qty, unitTomans }
+  subtotalTomans      BigInt
+  vatPercent          Float                @default(10)
+  vatTomans           BigInt
+  totalTomans         BigInt
+  status              String               @default("draft") // draft | issued | paid | cancelled
+  paidEntryId         String?
+  dueAt               DateTime?
+  issuedAt            DateTime?
+  createdById         String
+  createdByName       String
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  paymentTransactions PaymentTransaction[]
+
+  @@index([status, createdAt])
+  @@index([agencyId])
+}
+
+model PaymentTransaction {
+  id             String          @id @default(cuid())
+  provider       String          // zarinpal | zibal | sandbox
+  status         String          @default("initiated") // initiated | verified | failed | cancelled
+  amountTomans   BigInt
+  amountRials    BigInt          // strictly amountTomans * 10
+  authority      String?         @unique
+  refId          String?
+  cardPan        String?
+  description    String
+  callbackUrl    String
+  invoiceId      String?
+  invoice        FinanceInvoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  userId         String?
+  agencyId       String?
+  financeEntryId String?
+  errorMessage   String?
+  rawVerifyJson  String?
+  verifiedAt     DateTime?
+  createdById    String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@index([status, createdAt])
+  @@index([invoiceId])
+  @@index([provider])
 }

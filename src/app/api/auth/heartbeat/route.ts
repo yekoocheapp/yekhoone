@@ -9,12 +9,13 @@ export async function POST() {
       return NextResponse.json({ success: false }, { status: 401 });
     }
 
-    const nowIso = new Date().toISOString();
-    await prisma.$executeRaw`
-      UPDATE User SET lastSeenAt = ${nowIso} WHERE id = ${user.id}
-    `;
+    const now = new Date();
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { lastSeenAt: now }
+    });
 
-    return NextResponse.json({ success: true, lastSeenAt: nowIso });
+    return NextResponse.json({ success: true, lastSeenAt: now.toISOString() });
   } catch (error) {
     console.warn("Heartbeat update warning:", error);
     return NextResponse.json({ success: false }, { status: 200 });

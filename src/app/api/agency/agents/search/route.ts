@@ -53,17 +53,17 @@ export async function GET(request: Request) {
 
     const digitsOnly = normalizedQ.replace(/\D/g, "");
     const orConditions: Array<Record<string, unknown>> = [
-      { fullName: { contains: rawQ } },
-      { firstName: { contains: rawQ } },
-      { lastName: { contains: rawQ } }
+      { fullName: { contains: rawQ, mode: "insensitive" } },
+      { firstName: { contains: rawQ, mode: "insensitive" } },
+      { lastName: { contains: rawQ, mode: "insensitive" } }
     ];
     if (digitsOnly.length >= 3) {
       const mobileSearch = digitsOnly.startsWith("9") && digitsOnly.length >= 9
         ? `0${digitsOnly}`
         : digitsOnly;
       orConditions.push(
-        { phone: { contains: mobileSearch } },
-        { contact: { contains: mobileSearch } }
+        { phone: { contains: mobileSearch, mode: "insensitive" } },
+        { contact: { contains: mobileSearch, mode: "insensitive" } }
       );
     }
 

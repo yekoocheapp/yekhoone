@@ -15,6 +15,9 @@ import {
   isAgentRestrictedAsGuest
 } from "@/lib/agentStatus";
 import { sanitizePartnershipTermsForDb } from "@/lib/partnershipSpecs";
+import { analyzeListingPure, runShadowModerationForProperty } from "@/lib/aiModerationLite";
+import { NSFW_FLAG_THRESHOLD, scanPropertyImagesForNsfw } from "@/lib/aiVisionNsfw";
+import { archivePublicUploadToEvidence, archiveTextEvidence } from "@/lib/evidenceBlacklist";
 
 const ALLOWED_DEAL_TYPES = ["sale", "rent", "barter", "partnership"];
 
@@ -135,25 +138,6 @@ export async function GET(
             ]);
             viewIncremented = true;
           }
-        } else {
-          const recentRows = await prisma.$queryRaw<Array<{ id: string }>>`
-            SELECT id FROM PropertyView
-            WHERE propertyId = ${propId} AND viewerKey = ${viewerKey} AND createdAt >= ${fiveSecondsAgo.toISOString()}
-            LIMIT 1
-          `;
-          recentlyViewed = recentRows.length > 0;
-          if (!recentlyViewed) {
-            const vid = `pv_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-            await prisma.$executeRaw`
-              INSERT INTO PropertyView (id, propertyId, viewerKey, createdAt)
-              VALUES (${vid}, ${propId}, ${viewerKey}, ${new Date().toISOString()})
-            `;
-            await prisma.property.update({
-              where: { id: propId },
-              data: { viewsCount: { increment: 1 } }
-            });
-            viewIncremented = true;
-          }
         }
       }
     } catch (viewErr) {
@@ -267,11 +251,12 @@ export async function GET(
     let propCity = (property as unknown as { city?: string }).city;
     if (!propProvince || !propCity) {
       try {
-        const locRows = await prisma.$queryRaw<Array<{ province: string | null; city: string | null }>>`
-          SELECT province, city FROM Property WHERE id = ${property.id} LIMIT 1
-        `;
-        propProvince = locRows[0]?.province || "تهران";
-        propCity = locRows[0]?.city || "تهران";
+        const locRow = await prisma.property.findUnique({
+          where: { id: property.id },
+          select: { province: true, city: true }
+        });
+        propProvince = locRow?.province || "تهران";
+        propCity = locRow?.city || "تهران";
       } catch {
         propProvince = "تهران";
         propCity = "تهران";
@@ -613,6 +598,73 @@ export async function PUT(
       updateData.images = JSON.stringify(sanitizedImages);
     }
 
+    // Synchronous zero-second freeze gate on edits too (profanity / NSFW images)
+    const nextTitleForCheck = typeof updateData.title === "string" ? updateData.title : property.title;
+    const nextDescForCheck = typeof updateData.description === "string" ? updateData.description : property.description;
+    const nextImagesForCheck = typeof updateData.images === "string" ? updateData.images : property.images;
+    const editTextCheck = analyzeListingPure({
+      title: nextTitleForCheck,
+      description: nextDescForCheck,
+      type: nextType,
+      propertyType: typeof updateData.propertyType === "string" ? updateData.propertyType : property.propertyType,
+      meters: typeof updateData.meters === "number" ? updateData.meters : property.meters,
+      bedrooms: typeof updateData.bedrooms === "number" ? updateData.bedrooms : property.bedrooms,
+      floor: typeof updateData.floor === "number" ? updateData.floor : property.floor,
+      totalFloors: typeof updateData.totalFloors === "number" ? updateData.totalFloors : property.totalFloors
+    });
+    const editHasAbusive = editTextCheck.reasons.some((r) => r.code === "abusive_language");
+    const editNsfwCheck = images !== undefined
+      ? await scanPropertyImagesForNsfw(nextImagesForCheck)
+      : { available: true, scannedCount: 0, maxNsfwScore: 0, flaggedImages: [] };
+    const editHasNsfw = editNsfwCheck.flaggedImages.length > 0 || editNsfwCheck.maxNsfwScore >= NSFW_FLAG_THRESHOLD;
+    if (editHasAbusive || editHasNsfw) {
+      const reasonText =
+        editHasAbusive && editHasNsfw
+          ? "به دلیل ویرایش حاوی الفاظ و تصویر نامناسب، آگهی تا زمان بازبینی تیم نظارت فریز شد."
+          : editHasNsfw
+          ? "به دلیل تصویر نامناسب، آگهی تا زمان بازبینی تیم نظارت فریز شد."
+          : "به دلیل الفاظ نامناسب در متن، آگهی تا زمان بازبینی تیم نظارت فریز شد.";
+      updateData.moderationStatus = "pending";
+      updateData.moderationComment = reasonText;
+
+      const snapshot = `عنوان: ${nextTitleForCheck}\n\nتوضیحات:\n${nextDescForCheck}`;
+      const vType: "nsfw_image" | "abusive_text" | "both" =
+        editHasAbusive && editHasNsfw ? "both" : editHasNsfw ? "nsfw_image" : "abusive_text";
+      const ip = getClientIp(request);
+      if (editHasNsfw && editNsfwCheck.flaggedImages.length > 0) {
+        for (const fImg of editNsfwCheck.flaggedImages.slice(0, 4)) {
+          await archivePublicUploadToEvidence({
+            imageUrl: fImg.url,
+            userId: user.id,
+            userFullName: user.fullName,
+            userPhone: user.phone,
+            userContact: user.contact,
+            propertyId: property.id,
+            propertyTitle: nextTitleForCheck,
+            violationType: vType,
+            nsfwScore: fImg.nsfwScore,
+            textSnapshot: snapshot,
+            ipAddress: ip,
+            adminNote: reasonText
+          }).catch(() => {});
+        }
+      } else {
+        await archiveTextEvidence({
+          userId: user.id,
+          userFullName: user.fullName,
+          userPhone: user.phone,
+          userContact: user.contact,
+          propertyId: property.id,
+          propertyTitle: nextTitleForCheck,
+          violationType: vType,
+          textSnapshot: snapshot,
+          ipAddress: ip,
+          adminNote: reasonText
+        }).catch(() => {});
+      }
+      void runShadowModerationForProperty(property.id).catch(() => {});
+    }
+
     if (videoUrl !== undefined || videoTourUrl !== undefined) {
       updateData.videoTourUrl = sanitizeSafeMediaOrWebUrl(videoTourUrl || videoUrl);
     }
@@ -640,9 +692,10 @@ export async function PUT(
       });
 
       if (typeof province === "string" && province.trim() && typeof city === "string" && city.trim()) {
-        await tx.$executeRaw`
-          UPDATE Property SET province = ${province.trim()}, city = ${city.trim()} WHERE id = ${propId}
-        `;
+        await tx.property.update({
+          where: { id: propId },
+          data: { province: province.trim(), city: city.trim() }
+        });
       }
 
       // Handle BarterTerms sync

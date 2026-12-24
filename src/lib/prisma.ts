@@ -1,34 +1,27 @@
-import fs from "node:fs";
-import path from "node:path";
+import dotenv from "dotenv";
 import { PrismaClient } from "@prisma/client";
-import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { Pool } from "pg";
 
-function resolveSqliteDatabasePath(): string {
-  const defaultPath = path.join(process.cwd(), "prisma", "dev.db");
-  const rawUrl = (process.env.DATABASE_URL || "").trim();
-  if (!rawUrl) return defaultPath;
-
-  const stripped = rawUrl.startsWith("file:") ? rawUrl.slice("file:".length) : rawUrl;
-  const withoutQuery = stripped.split("?")[0]?.trim() || "";
-  if (!withoutQuery) return defaultPath;
-  if (withoutQuery === ":memory:") return ":memory:";
-  if (path.isAbsolute(withoutQuery)) return withoutQuery;
-
-  const fromRoot = path.resolve(process.cwd(), withoutQuery);
-  if (fs.existsSync(fromRoot)) return fromRoot;
-
-  // Support legacy Prisma schema-relative URLs like "file:./dev.db" -> "<cwd>/prisma/dev.db"
-  const fromPrismaDir = path.resolve(process.cwd(), "prisma", withoutQuery);
-  if (fs.existsSync(fromPrismaDir)) return fromPrismaDir;
-
-  return fromRoot;
+function resolvePostgresConnectionString(): string {
+  let url = (process.env.DATABASE_URL || "").trim();
+  if (!url) {
+    // Support standalone CLI/tsx scripts outside Next.js runtime
+    dotenv.config({ path: ".env.local" });
+    dotenv.config({ path: ".env" });
+    url = (process.env.DATABASE_URL || "").trim();
+  }
+  if (!url) {
+    throw new Error(
+      "[FATAL] DATABASE_URL is not set. Configure a PostgreSQL connection string in .env.local or .env."
+    );
+  }
+  return url;
 }
-
-const dbPath = resolveSqliteDatabasePath();
-const adapter = new PrismaBetterSqlite3({ url: dbPath });
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
+  pgPool: Pool | undefined;
 };
 
 const existingPrisma = globalForPrisma.prisma;
@@ -41,15 +34,41 @@ const hasLatestModels = Boolean(
   "developerProfile" in existingPrisma &&
   "cmsSiteConfig" in existingPrisma &&
   "cmsConfigVersion" in existingPrisma &&
-  "cmsMediaAsset" in existingPrisma
+  "cmsMediaAsset" in existingPrisma &&
+  "moderationAnalysis" in existingPrisma &&
+  "evidenceRecord" in existingPrisma &&
+  "blacklistedIdentifier" in existingPrisma &&
+  "financeSettings" in existingPrisma &&
+  "financeEntry" in existingPrisma &&
+  "financeInvoice" in existingPrisma &&
+  "paymentTransaction" in existingPrisma
 );
 
-export const prisma = hasLatestModels
-  ? existingPrisma!
-  : new PrismaClient({
-      adapter,
-      log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
+function createPrismaClient(): PrismaClient {
+  const connectionString = resolvePostgresConnectionString();
+  let pool = globalForPrisma.pgPool;
+  if (!pool) {
+    pool = new Pool({
+      connectionString,
+      max: Number(process.env.PG_POOL_MAX || 15),
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 10_000,
     });
+    pool.on("error", (err) => {
+      console.error("[PostgreSQL Pool] Unexpected error on idle client:", err);
+    });
+    if (process.env.NODE_ENV !== "production") {
+      globalForPrisma.pgPool = pool;
+    }
+  }
+  const adapter = new PrismaPg(pool);
+  return new PrismaClient({
+    adapter,
+    log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
+  });
+}
+
+export const prisma = hasLatestModels ? existingPrisma! : createPrismaClient();
 
 if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prisma = prisma;

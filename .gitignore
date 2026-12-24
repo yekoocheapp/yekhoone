@@ -25,6 +25,8 @@
 *.pem
 *.db
 *.db-journal
+*.bak
+/prisma/backups/
 
 # debug
 npm-debug.log*
@@ -46,8 +48,13 @@ next-env.d.ts
 /public/uploads/chat/
 /storage/chat-uploads/
 /storage/dev-builds/
+/storage/evidence/
+/storage/finance/
 
 # local compiled mobile binaries (distribute via GitHub Releases / server storage)
 /public/downloads/*.apk
 /public/downloads/*.aab
 /public/downloads/*.ipa
+
+# local cached AI/ONNX models (copy to VPS directly; never commit large binaries to git)
+/models/

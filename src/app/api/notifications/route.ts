@@ -45,26 +45,6 @@ export async function GET() {
       ]);
       notifications = list;
       unreadCount = count;
-    } else {
-      const rows = await prisma.$queryRaw<
-        Array<{
-          id: string;
-          type: string;
-          title: string;
-          message: string;
-          propertyId: number | null;
-          isRead: number | boolean;
-          createdAt: string;
-        }>
-      >`
-        SELECT id, type, title, message, propertyId, isRead, createdAt
-        FROM Notification
-        WHERE userId = ${user.id}
-        ORDER BY createdAt DESC
-        LIMIT 40
-      `;
-      notifications = rows.map((r) => ({ ...r, isRead: Boolean(r.isRead) }));
-      unreadCount = notifications.filter((n) => !n.isRead).length;
     }
 
     return NextResponse.json({
@@ -95,47 +75,26 @@ export async function PATCH(request: Request) {
 
     let unreadCount = 0;
 
-    if (prisma.notification) {
-      if (body?.markAll) {
-        await prisma.notification.updateMany({
-          where: { userId: user.id, isRead: false },
-          data: { isRead: true }
-        });
-      } else if (typeof body?.id === "string" && body.id.trim()) {
-        await prisma.notification.updateMany({
-          where: { id: body.id.trim(), userId: user.id },
-          data: { isRead: true }
-        });
-      } else {
-        return NextResponse.json(
-          { error: "شناسه اعلان مشخص نشده است." },
-          { status: 400 }
-        );
-      }
-
-      unreadCount = await prisma.notification.count({
-        where: { userId: user.id, isRead: false }
+    if (body?.markAll) {
+      await prisma.notification.updateMany({
+        where: { userId: user.id, isRead: false },
+        data: { isRead: true }
+      });
+    } else if (typeof body?.id === "string" && body.id.trim()) {
+      await prisma.notification.updateMany({
+        where: { id: body.id.trim(), userId: user.id },
+        data: { isRead: true }
       });
     } else {
-      if (body?.markAll) {
-        await prisma.$executeRaw`
-          UPDATE Notification SET isRead = 1 WHERE userId = ${user.id} AND isRead = 0
-        `;
-      } else if (typeof body?.id === "string" && body.id.trim()) {
-        await prisma.$executeRaw`
-          UPDATE Notification SET isRead = 1 WHERE id = ${body.id.trim()} AND userId = ${user.id}
-        `;
-      } else {
-        return NextResponse.json(
-          { error: "شناسه اعلان مشخص نشده است." },
-          { status: 400 }
-        );
-      }
-      const countRows = await prisma.$queryRaw<Array<{ cnt: number }>>`
-        SELECT COUNT(*) as cnt FROM Notification WHERE userId = ${user.id} AND isRead = 0
-      `;
-      unreadCount = Number(countRows[0]?.cnt ?? 0);
+      return NextResponse.json(
+        { error: "شناسه اعلان مشخص نشده است." },
+        { status: 400 }
+      );
     }
+
+    unreadCount = await prisma.notification.count({
+      where: { userId: user.id, isRead: false }
+    });
 
     return NextResponse.json({
       success: true,

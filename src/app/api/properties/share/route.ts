@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import crypto from "crypto";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -117,7 +116,7 @@ export async function GET(request: Request) {
         const canonicalPhone = normalizeIranMobile(q);
         whereClause.OR = [{ contact: canonicalPhone }, { phone: canonicalPhone }];
       } else {
-        whereClause.fullName = { contains: q };
+        whereClause.fullName = { contains: q, mode: "insensitive" };
       }
 
       users = await prisma.user.findMany({
@@ -242,7 +241,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "کاربر مقصد یافت نشد." }, { status: 404 });
     }
 
-    const nowIso = new Date().toISOString();
+    const now = new Date();
 
     // 1. Find or create a ChatConversation between sender and recipient.
     // Respect @@unique([propertyId, buyerId]) by checking existing pairs first,
@@ -250,64 +249,71 @@ export async function POST(request: Request) {
     // can share the same property with unlimited different members!
     let conversationId: string | null = null;
 
-    const existingSameProperty = await prisma.$queryRaw<Array<{ id: string }>>`
-      SELECT id FROM ChatConversation
-      WHERE propertyId = ${property.id}
-        AND (
-          (buyerId = ${recipient.id} AND ownerId = ${user.id})
-          OR (buyerId = ${user.id} AND ownerId = ${recipient.id})
-        )
-      LIMIT 1
-    `;
+    const existingSameProperty = await prisma.chatConversation.findFirst({
+      where: {
+        propertyId: property.id,
+        OR: [
+          { buyerId: recipient.id, ownerId: user.id },
+          { buyerId: user.id, ownerId: recipient.id }
+        ]
+      },
+      select: { id: true }
+    });
 
-    if (existingSameProperty[0]?.id) {
-      conversationId = existingSameProperty[0].id;
-      await prisma.$executeRaw`
-        UPDATE ChatConversation SET updatedAt = ${nowIso} WHERE id = ${conversationId}
-      `;
+    if (existingSameProperty?.id) {
+      conversationId = existingSameProperty.id;
+      await prisma.chatConversation.update({
+        where: { id: conversationId },
+        data: { updatedAt: now }
+      });
     } else {
-      // Check if (propertyId, recipient.id) slot is available
-      const recipientSlot = await prisma.$queryRaw<Array<{ id: string }>>`
-        SELECT id FROM ChatConversation
-        WHERE propertyId = ${property.id} AND buyerId = ${recipient.id}
-        LIMIT 1
-      `;
+      const recipientSlot = await prisma.chatConversation.findFirst({
+        where: { propertyId: property.id, buyerId: recipient.id },
+        select: { id: true }
+      });
 
-      if (recipientSlot.length === 0) {
-        const newConvId = `conv_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
-        await prisma.$executeRaw`
-          INSERT INTO ChatConversation (id, propertyId, buyerId, ownerId, createdAt, updatedAt)
-          VALUES (${newConvId}, ${property.id}, ${recipient.id}, ${user.id}, ${nowIso}, ${nowIso})
-        `;
-        conversationId = newConvId;
+      if (!recipientSlot) {
+        const createdConv = await prisma.chatConversation.create({
+          data: {
+            propertyId: property.id,
+            buyerId: recipient.id,
+            ownerId: user.id
+          },
+          select: { id: true }
+        });
+        conversationId = createdConv.id;
       } else {
-        // Check if (propertyId, user.id) slot is available
-        const senderSlot = await prisma.$queryRaw<Array<{ id: string }>>`
-          SELECT id FROM ChatConversation
-          WHERE propertyId = ${property.id} AND buyerId = ${user.id}
-          LIMIT 1
-        `;
-        if (senderSlot.length === 0) {
-          const newConvId = `conv_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
-          await prisma.$executeRaw`
-            INSERT INTO ChatConversation (id, propertyId, buyerId, ownerId, createdAt, updatedAt)
-            VALUES (${newConvId}, ${property.id}, ${user.id}, ${recipient.id}, ${nowIso}, ${nowIso})
-          `;
-          conversationId = newConvId;
+        const senderSlot = await prisma.chatConversation.findFirst({
+          where: { propertyId: property.id, buyerId: user.id },
+          select: { id: true }
+        });
+        if (!senderSlot) {
+          const createdConv = await prisma.chatConversation.create({
+            data: {
+              propertyId: property.id,
+              buyerId: user.id,
+              ownerId: recipient.id
+            },
+            select: { id: true }
+          });
+          conversationId = createdConv.id;
         } else {
-          // Fallback: reuse any existing conversation between these two users
-          const anyBetweenUsers = await prisma.$queryRaw<Array<{ id: string }>>`
-            SELECT id FROM ChatConversation
-            WHERE (buyerId = ${user.id} AND ownerId = ${recipient.id})
-               OR (buyerId = ${recipient.id} AND ownerId = ${user.id})
-            ORDER BY updatedAt DESC
-            LIMIT 1
-          `;
-          if (anyBetweenUsers[0]?.id) {
-            conversationId = anyBetweenUsers[0].id;
-            await prisma.$executeRaw`
-              UPDATE ChatConversation SET updatedAt = ${nowIso} WHERE id = ${conversationId}
-            `;
+          const anyBetweenUsers = await prisma.chatConversation.findFirst({
+            where: {
+              OR: [
+                { buyerId: user.id, ownerId: recipient.id },
+                { buyerId: recipient.id, ownerId: user.id }
+              ]
+            },
+            orderBy: { updatedAt: "desc" },
+            select: { id: true }
+          });
+          if (anyBetweenUsers?.id) {
+            conversationId = anyBetweenUsers.id;
+            await prisma.chatConversation.update({
+              where: { id: conversationId },
+              data: { updatedAt: now }
+            });
           }
         }
       }
@@ -365,31 +371,35 @@ export async function POST(request: Request) {
       const messageBody = note
         ? `🏡 ${property.title} — ${note}`
         : `🏡 آگهی به اشتراک گذاشته‌شده: ${property.title}`;
-      const msgId = `msg_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
       const propUrl = `/property/${property.id}`;
 
-      await prisma.$executeRaw`
-        INSERT INTO ChatMessage (
-          id, conversationId, senderId, messageType, body, attachmentUrl, attachmentName,
-          deletedForBuyer, deletedForOwner, deletedForAll, isRead, createdAt
-        ) VALUES (
-          ${msgId}, ${conversationId}, ${user.id}, 'property_card', ${messageBody}, ${propUrl}, ${cardPayload},
-          0, 0, 0, 0, ${nowIso}
-        )
-      `;
+      await prisma.chatMessage.create({
+        data: {
+          conversationId,
+          senderId: user.id,
+          messageType: "property_card",
+          body: messageBody,
+          attachmentUrl: propUrl,
+          attachmentName: cardPayload
+        }
+      });
     }
 
-    // 3. Send a Notification to the recipient (exact schema columns: id, userId, type, title, message, propertyId, isRead, createdAt)
-    const notifId = `ntf_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+    // 3. Send a Notification to the recipient
     const notifTitle = "اشتراک‌گذاری آگهی جدید";
     const notifMessage = note
       ? `${user.fullName} آگهی «${property.title}» را با شما به اشتراک گذاشت: «${note.slice(0, 90)}»`
       : `${user.fullName} آگهی «${property.title}» (${property.district}) را با شما به اشتراک گذاشت.`;
 
-    await prisma.$executeRaw`
-      INSERT INTO Notification (id, userId, type, title, message, propertyId, isRead, createdAt)
-      VALUES (${notifId}, ${recipient.id}, 'property_share', ${notifTitle}, ${notifMessage}, ${property.id}, 0, ${nowIso})
-    `;
+    await prisma.notification.create({
+      data: {
+        userId: recipient.id,
+        type: "property_share",
+        title: notifTitle,
+        message: notifMessage,
+        propertyId: property.id
+      }
+    });
 
     return NextResponse.json({
       success: true,

@@ -94,33 +94,16 @@ export async function GET(request: Request) {
     let viewRows: Array<{ propertyId: number; createdAt: Date }> = [];
 
     if (ownedIds.length > 0) {
-      if (prisma.propertyView) {
-        viewRows = await prisma.propertyView.findMany({
-          where: {
-            propertyId: { in: ownedIds },
-            createdAt: { gte: thirtyDaysAgo }
-          },
-          select: {
-            propertyId: true,
-            createdAt: true
-          }
-        });
-      } else {
-        const rawRows = await prisma.$queryRaw<
-          Array<{ propertyId: number; createdAt: string }>
-        >`
-          SELECT propertyId, createdAt
-          FROM PropertyView
-          WHERE createdAt >= ${thirtyDaysAgo.toISOString()}
-        `;
-        const ownedSet = new Set(ownedIds);
-        viewRows = rawRows
-          .filter((r) => ownedSet.has(Number(r.propertyId)))
-          .map((r) => ({
-            propertyId: Number(r.propertyId),
-            createdAt: new Date(r.createdAt)
-          }));
-      }
+      viewRows = await prisma.propertyView.findMany({
+        where: {
+          propertyId: { in: ownedIds },
+          createdAt: { gte: thirtyDaysAgo }
+        },
+        select: {
+          propertyId: true,
+          createdAt: true
+        }
+      });
     }
 
     // Build per-property todayViews map

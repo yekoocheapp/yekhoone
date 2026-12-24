@@ -1,25 +1,27 @@
 /**
  * Secure Terminal-Only Super Admin Bootstrapper (`npm run admin:create`)
  *
- * Enterprise best practice (similar to Django `createsuperuser`):
- * - Runs strictly locally via server/SSH terminal (never exposed as a public web API)
- * - ASCII-only English CLI output so it renders cleanly in Windows CMD, PowerShell, and SSH
- * - Creates a dedicated, isolated `super_admin` identity separate from personal buyer/seller phones
- * - Enforces strong password policy (min 14 chars, upper/lower/digit/symbol) with hidden terminal input
+ * Uses PostgreSQL (`DATABASE_URL`) via `pg` Pool.
+ * - Creates a dedicated, isolated `super_admin` identity separate from personal phones
+ * - Enforces strong password policy (min 14 chars, upper/lower/digit/symbol)
  * - Uses bcrypt cost 12 and writes a tamper-evident AuditLog entry
- * - Leaves `totpEnabled = false` so the admin MUST complete Google Authenticator 2FA enrollment on first login
+ * - Leaves `totpEnabled = false` so 2FA enrollment is required on first login
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
 import { createRequire } from "node:module";
+import dotenv from "dotenv";
+
+dotenv.config({ path: ".env.local" });
+dotenv.config({ path: ".env" });
 
 const require = createRequire(import.meta.url);
-const Database = require("better-sqlite3");
+const { Pool } = require("pg");
 const bcrypt = require("bcryptjs");
 
-const DB_PATH = path.join(process.cwd(), "prisma", "dev.db");
+const DATABASE_URL = process.env.DATABASE_URL;
 
 function readSecretAdminPathFromEnv() {
   for (const fname of [".env.local", ".env"]) {
@@ -127,25 +129,30 @@ function isValidAdminContact(contact) {
 }
 
 async function main() {
+  if (!DATABASE_URL) {
+    console.error("[ERROR] DATABASE_URL is not configured in .env.local or .env.");
+    process.exit(1);
+  }
+
   console.log("\n==============================================================");
-  console.log("  YeKhoone - Secure Super Admin Bootstrapper (Terminal CLI)");
+  console.log("  YeKhoone - Secure Super Admin Bootstrapper (PostgreSQL CLI)");
   console.log("==============================================================");
   console.log("Security tip: Use a dedicated admin email (e.g. admin@yekhoone.ir)");
   console.log("separate from your personal buyer/seller phone number.\n");
 
-  const db = new Database(DB_PATH);
+  const pool = new Pool({ connectionString: DATABASE_URL });
+  const client = await pool.connect();
   try {
-    const existingSuperAdmins = db
-      .prepare(
-        "SELECT id, fullName, contact FROM User WHERE role = 'admin' AND (adminRole IS NULL OR adminRole = 'super_admin')"
-      )
-      .all();
+    const existingRes = await client.query(
+      `SELECT id, "fullName", contact FROM "User"
+       WHERE role = 'admin' AND ("adminRole" IS NULL OR "adminRole" = 'super_admin')`
+    );
 
-    if (existingSuperAdmins.length > 0) {
+    if (existingRes.rowCount > 0) {
       console.log(
-        `[WARN] There are already ${existingSuperAdmins.length} super_admin account(s) in the database:`
+        `[WARN] There are already ${existingRes.rowCount} super_admin account(s) in the database:`
       );
-      for (const a of existingSuperAdmins) {
+      for (const a of existingRes.rows) {
         console.log(`   - ${a.contact} (${a.id})`);
       }
       const confirmMore = await promptText(
@@ -171,10 +178,13 @@ async function main() {
       process.exit(1);
     }
 
-    const duplicate = db.prepare("SELECT id, role FROM User WHERE contact = ?").get(contact);
-    if (duplicate) {
+    const dupRes = await client.query(
+      `SELECT id, role FROM "User" WHERE contact = $1`,
+      [contact]
+    );
+    if (dupRes.rowCount > 0) {
       console.error(
-        `[ERROR] An account with "${contact}" already exists (role: ${duplicate.role}).\n` +
+        `[ERROR] An account with "${contact}" already exists (role: ${dupRes.rows[0].role}).\n` +
           "For Separation of Duties, please choose a dedicated admin email not used by regular accounts."
       );
       process.exit(1);
@@ -195,43 +205,47 @@ async function main() {
     }
 
     const userId = `adm_${crypto.randomBytes(12).toString("hex")}`;
+    const auditId = `aud_${crypto.randomBytes(12).toString("hex")}`;
     const passwordHash = bcrypt.hashSync(password, 12);
-    const nowIso = new Date().toISOString();
+    const now = new Date();
 
-    const insertTx = db.transaction(() => {
-      db.prepare(
-        `INSERT INTO User (
-          id, firstName, lastName, fullName, contact, email, phone, passwordHash,
-          role, adminRole, totpEnabled, province, city, isVerified, createdAt, updatedAt
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'admin', 'super_admin', 0, 'تهران', 'تهران', 1, ?, ?)`
-      ).run(
-        userId,
-        firstName,
-        lastName,
-        fullName,
-        contact,
-        contactCheck.isEmail ? contact : null,
-        contactCheck.isEmail ? null : contact,
-        passwordHash,
-        nowIso,
-        nowIso
+    await client.query("BEGIN");
+    try {
+      await client.query(
+        `INSERT INTO "User" (
+          id, "firstName", "lastName", "fullName", contact, email, phone, "passwordHash",
+          "hasPassword", role, "adminRole", "totpEnabled", province, city, "isVerified", "createdAt", "updatedAt"
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true, 'admin', 'super_admin', false, 'تهران', 'تهران', true, $9, $9)`,
+        [
+          userId,
+          firstName,
+          lastName,
+          fullName,
+          contact,
+          contactCheck.isEmail ? contact : null,
+          contactCheck.isEmail ? null : contact,
+          passwordHash,
+          now,
+        ]
       );
 
-      const auditId = `aud_${crypto.randomBytes(12).toString("hex")}`;
-      db.prepare(
-        `INSERT INTO AuditLog (id, actorId, actorName, actorRole, action, targetType, targetId, details, createdAt)
-         VALUES (?, ?, ?, 'system:cli', 'SUPER_ADMIN_CLI_BOOTSTRAP', 'User', ?, ?, ?)`
-      ).run(
-        auditId,
-        userId,
-        fullName,
-        userId,
-        JSON.stringify({ contact, adminRole: "super_admin", totpRequiredOnFirstLogin: true }),
-        nowIso
+      await client.query(
+        `INSERT INTO "AuditLog" (id, "actorId", "actorName", "actorRole", action, "targetType", "targetId", details, "createdAt")
+         VALUES ($1, $2, $3, 'system:cli', 'SUPER_ADMIN_CLI_BOOTSTRAP', 'User', $4, $5, $6)`,
+        [
+          auditId,
+          userId,
+          fullName,
+          userId,
+          JSON.stringify({ contact, adminRole: "super_admin", totpRequiredOnFirstLogin: true }),
+          now,
+        ]
       );
-    });
-
-    insertTx();
+      await client.query("COMMIT");
+    } catch (txErr) {
+      await client.query("ROLLBACK");
+      throw txErr;
+    }
 
     const secretPath = readSecretAdminPathFromEnv();
     console.log("\n[OK] Dedicated super_admin account created successfully!");
@@ -240,12 +254,10 @@ async function main() {
     console.log(`   - Session TTL      : 8 hours (short-lived admin session)`);
     console.log(`   - Stealth Login URL: http://localhost:3000${secretPath}/login`);
     console.log(`   - Stealth Panel URL: http://localhost:3000${secretPath}`);
-    console.log("   - Note             : Public /admin is an isolated Honeypot decoy.");
-    console.log("\nNext step:");
-    console.log(`   Open http://localhost:3000${secretPath}/login in your browser,`);
-    console.log("   sign in, scan the Google Authenticator QR code, and save your 8 backup codes.\n");
+    console.log("   - Note             : Public /admin is an isolated Honeypot decoy.\n");
   } finally {
-    db.close();
+    client.release();
+    await pool.end();
   }
 }
 

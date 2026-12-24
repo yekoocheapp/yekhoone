@@ -5,6 +5,7 @@ import { hashOtpCode } from "@/lib/auth";
 import { verifyAndConsumeCaptcha } from "@/lib/captcha";
 import { sendOtpSms } from "@/lib/sms";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { BLACKLIST_BLOCK_MESSAGE, isBlacklisted } from "@/lib/evidenceBlacklist";
 import { validateIranMobileSubscriber } from "@yekhoone/shared";
 
 const OTP_TTL_SECONDS = 120;
@@ -52,6 +53,10 @@ export async function POST(request: Request) {
         { error: phoneCheck.error || "شماره موبایل معتبر نیست." },
         { status: 400 }
       );
+    }
+
+    if (await isBlacklisted({ phone: phoneCheck.canonical09, contact: phoneCheck.canonical09 })) {
+      return NextResponse.json({ error: BLACKLIST_BLOCK_MESSAGE }, { status: 403 });
     }
 
     const now = Date.now();

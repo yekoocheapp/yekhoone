@@ -19,11 +19,12 @@ export async function GET() {
     let city = (user as unknown as { city?: string }).city;
     if (!province || !city) {
       try {
-        const rows = await prisma.$queryRaw<Array<{ province: string | null; city: string | null }>>`
-          SELECT province, city FROM User WHERE id = ${user.id} LIMIT 1
-        `;
-        province = rows[0]?.province || DEFAULT_PROVINCE;
-        city = rows[0]?.city || DEFAULT_CITY;
+        const loc = await prisma.user.findUnique({
+          where: { id: user.id },
+          select: { province: true, city: true }
+        });
+        province = loc?.province || DEFAULT_PROVINCE;
+        city = loc?.city || DEFAULT_CITY;
       } catch {
         province = DEFAULT_PROVINCE;
         city = DEFAULT_CITY;

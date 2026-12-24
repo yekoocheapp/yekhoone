@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireAdminPermission, recordAuditLog } from "@/lib/admin";
+import { MODERATION_ENGINE_VERSION } from "@/lib/aiModerationLite";
+import { deletePropertyAndMedia } from "@/lib/evidenceBlacklist";
+import { getClientIp } from "@/lib/rate-limit";
 
 export async function GET(request: Request) {
   try {
@@ -19,10 +22,10 @@ export async function GET(request: Request) {
 
     if (q) {
       whereClause.OR = [
-        { title: { contains: q } },
-        { address: { contains: q } },
-        { district: { contains: q } },
-        { agentName: { contains: q } }
+        { title: { contains: q, mode: "insensitive" } },
+        { address: { contains: q, mode: "insensitive" } },
+        { district: { contains: q, mode: "insensitive" } },
+        { agentName: { contains: q, mode: "insensitive" } }
       ];
     }
 
@@ -58,6 +61,7 @@ export async function GET(request: Request) {
         },
         barterTerms: true,
         partnershipTerms: true,
+        moderationAnalysis: true,
         _count: {
           select: {
             neshasstSessions: true,
@@ -87,7 +91,7 @@ export async function PUT(request: Request) {
     }
 
     const body = await request.json();
-    const { propertyId, moderationStatus, moderationComment } = body || {};
+    const { propertyId, moderationStatus, moderationComment, reasonTag } = body || {};
 
     const numPropId = Number(propertyId);
     if (!numPropId || isNaN(numPropId)) {
@@ -103,7 +107,8 @@ export async function PUT(request: Request) {
     }
 
     const property = await prisma.property.findUnique({
-      where: { id: numPropId }
+      where: { id: numPropId },
+      include: { moderationAnalysis: true }
     });
 
     if (!property) {
@@ -117,6 +122,45 @@ export async function PUT(request: Request) {
         moderationComment: moderationComment !== undefined ? String(moderationComment).trim() : property.moderationComment
       }
     });
+
+    // Save human feedback sample for future local model training on 4060 Ti
+    await prisma.moderationFeedback.create({
+      data: {
+        propertyId: numPropId,
+        actorId: auth.user.id,
+        actorName: auth.user.fullName,
+        aiRiskScore: property.moderationAnalysis?.riskScore ?? null,
+        aiVerdict: property.moderationAnalysis?.verdict ?? null,
+        humanStatus: moderationStatus,
+        reasonTag: typeof reasonTag === "string" && reasonTag.trim() ? reasonTag.trim().slice(0, 64) : null,
+        comment: updatedProperty.moderationComment || null,
+        engineVersion: property.moderationAnalysis?.engineVersion || MODERATION_ENGINE_VERSION
+      }
+    }).catch((err) => {
+      console.error("ModerationFeedback log error:", err);
+    });
+
+    // Notify listing owner automatically on status change
+    if (property.userId && property.moderationStatus !== moderationStatus) {
+      const statusLabel =
+        moderationStatus === "approved"
+          ? "تأیید و منتشر شد"
+          : moderationStatus === "rejected"
+          ? "رد شد"
+          : moderationStatus === "suspended"
+          ? "موقتاً تعلیق شد"
+          : "در انتظار بررسی قرار گرفت";
+      const note = updatedProperty.moderationComment ? ` دلیل: ${updatedProperty.moderationComment}` : "";
+      await prisma.notification.create({
+        data: {
+          userId: property.userId,
+          type: "system",
+          title: `وضعیت آگهی شما: ${statusLabel}`,
+          message: `آگهی «${property.title}» توسط تیم نظارت ${statusLabel}.${note}`,
+          propertyId: numPropId
+        }
+      }).catch(() => {});
+    }
 
     // Record audit trail
     await recordAuditLog({
@@ -156,5 +200,76 @@ export async function PUT(request: Request) {
   } catch (error: unknown) {
     console.error("PUT /api/admin/properties error:", error);
     return NextResponse.json({ error: "خطا در ممیزی فایل ملکی" }, { status: 500 });
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const auth = await requireAdminPermission("moderation:properties");
+    if (auth.error || !auth.user) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
+    }
+
+    const body = (await request.json().catch(() => ({}))) as {
+      propertyId?: number | string;
+      archiveFirst?: boolean;
+      blacklistUser?: boolean;
+      sendLegalSms?: boolean;
+      notifyNetwork?: boolean;
+      suspendOtherListings?: boolean;
+      reason?: string;
+    };
+
+    const numPropId = Number(body.propertyId);
+    if (!numPropId || isNaN(numPropId)) {
+      return NextResponse.json({ error: "شناسه فایل ملکی نامعتبر است." }, { status: 400 });
+    }
+
+    const res = await deletePropertyAndMedia({
+      propertyId: numPropId,
+      adminUser: {
+        id: auth.user.id,
+        fullName: auth.user.fullName,
+        role: auth.user.role
+      },
+      archiveFirst: Boolean(body.archiveFirst),
+      blacklistUser: Boolean(body.blacklistUser),
+      sendLegalSms: body.sendLegalSms !== false,
+      notifyNetwork: body.notifyNetwork !== false,
+      suspendOtherListings: Boolean(body.suspendOtherListings),
+      reason: body.reason,
+      ipAddress: getClientIp(request)
+    });
+
+    if (res.notFound) {
+      return NextResponse.json({ error: "فایل ملکی مورد نظر یافت نشد." }, { status: 404 });
+    }
+
+    const parts = ["فایل ملکی و تصاویر عمومی آن با موفقیت حذف شدند"];
+    if (res.archivedEvidenceIds.length > 0) {
+      parts.push(`${res.archivedEvidenceIds.length} مدرک به‌صورت خصوصی بایگانی شد`);
+    }
+    if (res.blacklisted) {
+      parts.push("حساب و شماره کاربر در لیست سیاه قرار گرفت");
+    }
+    if (res.smsSent) {
+      parts.push("پیامک اخطار قانونی به کاربر متخلف ارسال شد");
+    }
+    if (res.suspendedOtherListings > 0) {
+      parts.push(`${res.suspendedOtherListings} آگهی فعال دیگر او موقتاً تعلیق شد`);
+    }
+    const netTotal = res.notifiedAgencyManagers + res.notifiedRecentContacts;
+    if (netTotal > 0) {
+      parts.push(`به ${res.notifiedAgencyManagers} مدیر آژانس و ${res.notifiedRecentContacts} مخاطب ۷ روز اخیر اعلان امنیتی بی‌طرف ارسال شد`);
+    }
+
+    return NextResponse.json({
+      success: true,
+      message: parts.join("؛ ") + ".",
+      result: res
+    });
+  } catch (error: unknown) {
+    console.error("DELETE /api/admin/properties error:", error);
+    return NextResponse.json({ error: "خطا در حذف فایل ملکی" }, { status: 500 });
   }
 }

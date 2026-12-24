@@ -17,12 +17,12 @@ export async function GET(request: Request) {
 
     if (q) {
       whereClause.OR = [
-        { name: { contains: q } },
-        { managerName: { contains: q } },
-        { supervisorName: { contains: q } },
-        { licenseNumber: { contains: q } },
-        { phone: { contains: q } },
-        { officePhone: { contains: q } }
+        { name: { contains: q, mode: "insensitive" } },
+        { managerName: { contains: q, mode: "insensitive" } },
+        { supervisorName: { contains: q, mode: "insensitive" } },
+        { licenseNumber: { contains: q, mode: "insensitive" } },
+        { phone: { contains: q, mode: "insensitive" } },
+        { officePhone: { contains: q, mode: "insensitive" } }
       ];
     }
 
