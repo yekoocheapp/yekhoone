@@ -52,7 +52,8 @@ import {
   Key,
   Settings,
   Share2,
-  Clock
+  Clock,
+  Edit3
 } from "lucide-react";
 import { formatPersianNumber } from "@/data/properties";
 
@@ -1242,6 +1243,15 @@ export default function AgencyDashboardView({
                           مشاهده
                         </Link>
 
+                        <Link
+                          href={`/property/${prop.id}/edit`}
+                          className="px-3 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 text-xs font-bold flex items-center gap-1.5 transition-all"
+                          title="ویرایش کامل آگهی"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          <span>ویرایش</span>
+                        </Link>
+
                         <button
                           type="button"
                           onClick={() =>
@@ -1255,11 +1265,10 @@ export default function AgencyDashboardView({
                                   : prop.totalPrice || "توافقی"
                             })
                           }
-                          className="px-3 py-2 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 text-sky-300 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+                          className="p-2 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 text-sky-300 transition-all cursor-pointer"
                           title="اشتراک‌گذاری آگهی"
                         >
-                          <Share2 className="w-3.5 h-3.5" />
-                          <span>اشتراک</span>
+                          <Share2 className="w-4 h-4" />
                         </button>
 
                         <button

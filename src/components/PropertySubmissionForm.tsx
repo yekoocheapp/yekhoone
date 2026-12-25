@@ -55,6 +55,7 @@ interface PropertySubmissionFormProps {
 
 interface InitialPropertyInput {
   id?: number | string;
+  postKind?: string;
   images?: string | string[];
   type?: string;
   isBarter?: boolean;
@@ -162,7 +163,12 @@ export default function PropertySubmissionForm({
   const isGuest = !baseUser || currentRole === "guest";
   const isBuyer = !isGuest && currentRole === "buyer";
   const [selectedPostKind, setSelectedPostKind] = useState<"property_listing" | "buyer_request">(
-    forcePostKind || (isBuyer ? "buyer_request" : "property_listing")
+    forcePostKind ||
+      (initProp.postKind === "buyer_request"
+        ? "buyer_request"
+        : isBuyer
+        ? "buyer_request"
+        : "property_listing")
   );
   const isDemandMode = isBuyer || forcePostKind === "buyer_request" || selectedPostKind === "buyer_request";
 
@@ -537,7 +543,7 @@ export default function PropertySubmissionForm({
 
       setSuccessMsg(
         isEditing
-          ? "تغییرات فایل ملکی با موفقیت ذخیره شد."
+          ? data.message || "تغییرات فایل ملکی با موفقیت ذخیره شد."
           : isDemandMode
           ? "آگهی درخواست ملک شما با موفقیت در سامانه «یه خونه» ثبت و منتشر شد."
           : "فایل ملکی شما با موفقیت در سامانه «یه خونه» ثبت شد و پس از بررسی منتشر خواهد شد."
@@ -556,8 +562,8 @@ export default function PropertySubmissionForm({
 
   return (
     <form onSubmit={handleSubmit} className={isModal ? "space-y-5" : "space-y-6"}>
-      {/* Dual-mode Post Kind Toggle for Agents / Sellers / Agencies (when not forced) */}
-      {!isBuyer && !forcePostKind && (
+      {/* Dual-mode Post Kind Toggle for Agents / Sellers / Agencies (when not forced or editing) */}
+      {!isBuyer && !forcePostKind && !isEditing && (
         <div className="p-2 rounded-2xl bg-slate-900 border border-slate-800 grid grid-cols-2 gap-2">
           <button
             type="button"
@@ -611,7 +617,9 @@ export default function PropertySubmissionForm({
         >
           <AlertTriangle className="w-5 h-5 shrink-0 text-amber-400 mt-0.5" />
           <div className="space-y-1 flex-1">
-            <div className="font-black text-red-300 text-xs sm:text-sm">امکان ثبت آگهی وجود ندارد</div>
+            <div className="font-black text-red-300 text-xs sm:text-sm">
+              {isEditing ? "امکان ذخیره تغییرات وجود ندارد" : "امکان ثبت آگهی وجود ندارد"}
+            </div>
             <div>{errorMsg}</div>
           </div>
         </div>

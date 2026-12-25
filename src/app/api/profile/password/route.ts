@@ -38,6 +38,13 @@ export async function POST(request: Request) {
       );
     }
 
+    if (user.role === "admin") {
+      return NextResponse.json(
+        { error: "تغییر رمز عبور حساب‌های مدیریت از طریق وب مجاز نیست؛ از دستور CLI سرور (`npm run admin:manage`) استفاده کنید." },
+        { status: 403 }
+      );
+    }
+
     const rate = checkRateLimit(`profile-pwd:${user.id}`, 10, 15 * 60 * 1000);
     if (!rate.success) {
       return NextResponse.json(

@@ -1243,14 +1243,13 @@ export default function SellerDashboardView({
                         </div>
 
                         <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEditModal(prop)}
-                            className="flex-1 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-slate-300 border border-slate-800 text-xs font-medium flex items-center justify-center gap-1.5 transition-all"
+                          <Link
+                            href={`/property/${prop.id}/edit`}
+                            className="flex-1 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-slate-300 border border-slate-800 hover:border-amber-500/40 text-xs font-medium flex items-center justify-center gap-1.5 transition-all"
                           >
-                            <Edit3 className="w-3.5 h-3.5 text-emerald-400" />
-                            <span>ویرایش مشخصات</span>
-                          </button>
+                            <Edit3 className="w-3.5 h-3.5 text-amber-400" />
+                            <span>ویرایش کامل آگهی</span>
+                          </Link>
 
                           <button
                             type="button"

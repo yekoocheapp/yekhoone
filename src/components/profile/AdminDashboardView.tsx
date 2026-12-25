@@ -2,13 +2,13 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import BookmarkedPropertiesPanel from "@/components/profile/BookmarkedPropertiesPanel";
-import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
 import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
 import MessengerAlertsPanel from "@/components/MessengerAlertsPanel";
 import CmsSiteControlPanel from "@/components/profile/cms/CmsSiteControlPanel";
 import AdminEvidencePanel from "@/components/profile/AdminEvidencePanel";
 import AdminFinancePanel from "@/components/profile/AdminFinancePanel";
+import AdminUsersPanel from "@/components/profile/AdminUsersPanel";
+import AdminReportsPanel from "@/components/profile/AdminReportsPanel";
 import AdminOverviewPanel, {
   type AdminOverviewAuditLog,
   type AdminOverviewMetrics
@@ -24,7 +24,6 @@ import {
   ShieldAlert,
   Sliders,
   Bookmark,
-  BarChart3,
   MessageSquare,
   Radio,
   Users,
@@ -277,9 +276,7 @@ export type AdminDashboardTab =
   | "evidence"
   | "audit_logs"
   | "chat"
-  | "alerts"
-  | "analytics"
-  | "favorites";
+  | "alerts";
 
 export default function AdminDashboardView({
   initialTab = "overview",
@@ -1148,9 +1145,7 @@ export default function AdminDashboardView({
           { id: "evidence", label: "بایگانی مدارک و لیست سیاه", icon: ShieldAlert, allowed: hasAdminPermission(effectiveAdminRole, "moderation:properties") },
           { id: "audit_logs", label: "دفترچه ثبت وقایع", icon: History, allowed: hasAdminPermission(effectiveAdminRole, "audit:read") },
           { id: "chat", label: "گفتگوها و چت", icon: MessageSquare, allowed: true },
-          { id: "alerts", label: "ربات‌ها و گوش‌به‌زنگ", icon: Radio, allowed: true },
-          { id: "analytics", label: "آمار بازدید", icon: BarChart3, allowed: true },
-          { id: "favorites", label: "نشان‌شده‌ها", icon: Bookmark, allowed: true }
+          { id: "alerts", label: "ربات‌ها و گوش‌به‌زنگ", icon: Radio, allowed: true }
         ].filter(t => t.allowed).map(t => {
           const Icon = t.icon;
           const isActive = activeTab === t.id;
@@ -1198,12 +1193,6 @@ export default function AdminDashboardView({
       {/* TAB: MESSENGER BOTS & ALERTS */}
       {activeTab === "alerts" && <MessengerAlertsPanel />}
 
-      {/* TAB: VIEWS ANALYTICS */}
-      {activeTab === "analytics" && <ViewsAnalyticsPanel />}
-
-      {/* TAB: BOOKMARKED PROPERTIES */}
-      {activeTab === "favorites" && <BookmarkedPropertiesPanel />}
-
       {/* TAB 1: OVERVIEW */}
       {activeTab === "overview" && (
         <AdminOverviewPanel
@@ -1222,124 +1211,11 @@ export default function AdminDashboardView({
 
       {/* TAB 2: USERS */}
       {activeTab === "users" && (
-        <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="relative flex-1 max-w-md">
-              <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                placeholder="جستجوی کاربر با نام، شماره تماس یا ایمیل..."
-                value={userSearch}
-                onChange={e => setUserSearch(e.target.value)}
-                className="w-full pl-3 pr-10 py-2.5 rounded-xl bg-slate-900/80 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-500"
-              />
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Filter className="w-4 h-4 text-slate-400" />
-              <select
-                value={userRoleFilter}
-                onChange={e => setUserRoleFilter(e.target.value)}
-                className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-500"
-              >
-                <option value="">همه نقش‌ها</option>
-                <option value="buyer">متقاضی مسکن</option>
-                <option value="seller">مالک</option>
-                <option value="developer">انبوه‌ساز / شرکت سازنده</option>
-                <option value="agent">مشاور املاک</option>
-                <option value="agency">مدیر املاک</option>
-                <option value="admin">مدیر ارشد</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            {usersList.map(u => (
-              <div
-                key={u.id}
-                className="p-4 sm:p-5 rounded-3xl bg-slate-900/60 border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:border-slate-700 transition-all"
-              >
-                <div className="space-y-1.5 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-sm text-white">{u.fullName}</span>
-                    <span className="px-2 py-0.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-400 text-[10px] font-bold">
-                      {ROLE_LABELS[u.role] || u.role}
-                    </span>
-                    {u.role === "admin" && (
-                      <span
-                        className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold ${
-                          ADMIN_ROLE_META[u.effectiveAdminRole || "super_admin"].badgeClass
-                        }`}
-                      >
-                        {ADMIN_ROLE_META[u.effectiveAdminRole || "super_admin"].shortLabel}
-                      </span>
-                    )}
-                    {u.isVerified ? (
-                      <span className="flex items-center gap-1 text-[11px] text-emerald-400">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>احراز شده</span>
-                      </span>
-                    ) : (
-                      <span className="flex items-center gap-1 text-[11px] text-slate-500">
-                        <Clock className="w-3.5 h-3.5" />
-                        <span>تأیید نشده</span>
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-4 text-xs text-slate-400 font-mono">
-                    <span>همراه: {u.contact}</span>
-                    {u.agency && <span className="font-sans text-purple-300">دپارتمان: {u.agency.name}</span>}
-                    <span className="font-sans text-slate-500">فایل‌ها: {formatPersianNumber(u._count?.properties || 0)}</span>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    value={u.role}
-                    disabled={updatingUserId === u.id || !canManageUsers}
-                    onChange={e => handleUpdateUserRole(u.id, e.target.value)}
-                    className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500 disabled:opacity-50"
-                  >
-                    <option value="buyer">متقاضی مسکن</option>
-                    <option value="seller">مالک / سازنده</option>
-                    <option value="agent">مشاور املاک</option>
-                    <option value="agency">مدیر دپارتمان</option>
-                    {canManageAdminRoles && <option value="admin">تیم مدیریت (Admin)</option>}
-                  </select>
-
-                  {u.role === "admin" && canManageAdminRoles && (
-                    <select
-                      value={u.effectiveAdminRole || "super_admin"}
-                      disabled={updatingUserId === u.id}
-                      onChange={e => handleUpdateAdminSubRole(u.id, e.target.value as AdminRole)}
-                      title="سطح دسترسی نقش مدیریتی (RBAC)"
-                      className="px-3 py-1.5 rounded-xl bg-slate-950 border border-amber-500/40 text-xs text-amber-200 focus:outline-none focus:border-amber-400 disabled:opacity-50"
-                    >
-                      {VALID_ADMIN_ROLES.map(r => (
-                        <option key={r} value={r}>
-                          {ADMIN_ROLE_META[r].shortLabel}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-
-                  <button
-                    type="button"
-                    disabled={updatingUserId === u.id || !canManageUsers}
-                    onClick={() => handleToggleUserVerification(u)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all disabled:opacity-40 ${
-                      u.isVerified
-                        ? "bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30"
-                        : "bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
-                    }`}
-                  >
-                    {u.isVerified ? "لغو احراز" : "تأیید احراز هویت"}
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+        <AdminUsersPanel
+          canManageUsers={canManageUsers}
+          canReset2fa={canManageAdminRoles}
+          currentAdminId={baseUser?.id}
+        />
       )}
 
       {/* TAB 3: AGENCIES */}
@@ -1541,101 +1417,7 @@ export default function AdminDashboardView({
       )}
 
       {/* TAB 5: CITIZEN REPORTS */}
-      {activeTab === "reports" && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-400">
-              صف رسیدگی به شکایات و گزارش‌های تخلف ثبت‌شده توسط متقاضیان و کاربران
-            </span>
-
-            <select
-              value={reportStatusFilter}
-              onChange={e => setReportStatusFilter(e.target.value)}
-              className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-500"
-            >
-              <option value="">همه گزارش‌ها</option>
-              <option value="pending">در انتظار بررسی</option>
-              <option value="reviewing">در حال بررسی</option>
-              <option value="resolved">مختومه شده</option>
-              <option value="dismissed">رد شده</option>
-            </select>
-          </div>
-
-          {reportsList.length === 0 ? (
-            <div className="p-12 rounded-3xl bg-slate-900/40 border border-slate-800 text-center space-y-2">
-              <CheckCircle2 className="w-8 h-8 text-emerald-400 mx-auto" />
-              <p className="text-sm font-bold text-slate-300">هیچ گزارش تخلفی در صف بررسی وجود ندارد.</p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {reportsList.map(report => (
-                <div
-                  key={report.id}
-                  className="p-5 rounded-3xl bg-slate-900/60 border border-slate-800 space-y-3 flex flex-col justify-between"
-                >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs font-bold">
-                        {REPORT_REASONS[report.reason] || report.reason}
-                      </span>
-                      <span className="text-xs text-slate-400">
-                        موجودیت: <strong className="text-white">{report.targetType} #{report.targetId}</strong>
-                      </span>
-                    </div>
-
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                        report.status === "pending"
-                          ? "bg-amber-500/10 text-amber-400 border-amber-500/20"
-                          : report.status === "resolved"
-                          ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
-                          : "bg-slate-500/10 text-slate-400 border-slate-500/20"
-                      }`}
-                    >
-                      {report.status === "pending"
-                        ? "در انتظار رسیدگی"
-                        : report.status === "resolved"
-                        ? "رسیدگی و مختومه شده"
-                        : report.status === "dismissed"
-                        ? "رد شده / فاقد تخلف"
-                        : "در حال بررسی"}
-                    </span>
-                  </div>
-
-                  {report.description && (
-                    <p className="text-xs text-slate-300 leading-relaxed bg-slate-950 p-3 rounded-2xl border border-slate-800/80">
-                      شرح گزارش: {report.description}
-                    </p>
-                  )}
-
-                  <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-3 text-xs">
-                    <span className="text-slate-500">
-                      گزارش‌دهنده: {report.reporter?.fullName || "کاربر سامانه"} ({report.reporter?.contact}) • زمان: {new Date(report.createdAt).toLocaleDateString("fa-IR")}
-                    </span>
-
-                    {report.status === "pending" || report.status === "reviewing" ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setResolvingReport(report);
-                          setResolutionNoteInput(report.resolutionNote || "");
-                        }}
-                        className="px-4 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs"
-                      >
-                        ثبت رسیدگی
-                      </button>
-                    ) : (
-                      <span className="text-emerald-400 text-[11px]">
-                        مختومه توسط: {report.resolvedBy || "کارشناس نظارت"}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+      {activeTab === "reports" && <AdminReportsPanel showToast={(msg) => showToast(msg)} />}
 
       {/* TAB 6: AUDIT TRAIL */}
       {activeTab === "audit_logs" && (

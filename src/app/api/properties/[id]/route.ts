@@ -81,25 +81,29 @@ export async function GET(
 
     const currentUser = await getCurrentUser();
 
-    // Moderation gate: Non-approved listings are only visible to the owner, assigned agent, agency manager, or admin
-    if (property.moderationStatus && property.moderationStatus !== "approved") {
-      const isOwner = Boolean(currentUser && property.userId && property.userId === currentUser.id);
-      const isAssignedAgent = Boolean(
-        currentUser &&
+    const isOwner = Boolean(currentUser && property.userId && property.userId === currentUser.id);
+    const isAssignedAgent = Boolean(
+      currentUser &&
         currentUser.role === "agent" &&
         (property.userId === currentUser.id ||
-         (currentUser.phone && property.agentPhone === currentUser.phone) ||
-         (currentUser.contact && property.agentPhone === currentUser.contact))
-      );
-      const isAgencyManager = Boolean(
-        currentUser &&
+          (currentUser.phone && property.agentPhone === currentUser.phone) ||
+          (currentUser.contact && property.agentPhone === currentUser.contact))
+    );
+    const isAgencyManager = Boolean(
+      currentUser &&
         currentUser.role === "agency" &&
         currentUser.agencyId &&
         property.agencyId === currentUser.agencyId
-      );
-      const isAdmin = currentUser?.role === "admin";
+    );
+    const isAdmin = currentUser?.role === "admin";
+    const canManageProperty = isOwner || isAssignedAgent || isAgencyManager || isAdmin;
+    const canEdit = Boolean(
+      currentUser && !isAgentRestrictedAsGuest(currentUser) && canManageProperty
+    );
 
-      if (!isOwner && !isAssignedAgent && !isAgencyManager && !isAdmin) {
+    // Moderation gate: Non-approved listings are only visible to the owner, assigned agent, agency manager, or admin
+    if (property.moderationStatus && property.moderationStatus !== "approved") {
+      if (!canManageProperty) {
         return NextResponse.json(
           { error: "این فایل ملکی در حال حاضر در حالت انتشار عمومی قرار ندارد." },
           { status: 404 }
@@ -230,12 +234,7 @@ export async function GET(
     );
 
     const pref = normalizeContactPreference(property.contactPreference);
-    const isOwnerOrAdmin = Boolean(
-      currentUser &&
-        (currentUser.role === "admin" ||
-          (property.userId && property.userId === currentUser.id) ||
-          (currentUser.role === "agency" && currentUser.agencyId && property.agencyId === currentUser.agencyId))
-    );
+    const isOwnerOrAdmin = canManageProperty;
     const canSeePhone =
       isOwnerOrAdmin ||
       (Boolean(currentUser) &&
@@ -327,7 +326,8 @@ export async function GET(
       meritTierLabel: merit.meritTierLabel,
       priceDiffPercent: merit.priceDiffPercent,
       meritBreakdown: merit.meritBreakdown,
-      meritTips: merit.meritTips
+      meritTips: merit.meritTips,
+      canEdit
     };
 
     return NextResponse.json({ success: true, property: formatted });
@@ -617,13 +617,16 @@ export async function PUT(
       ? await scanPropertyImagesForNsfw(nextImagesForCheck)
       : { available: true, scannedCount: 0, maxNsfwScore: 0, flaggedImages: [] };
     const editHasNsfw = editNsfwCheck.flaggedImages.length > 0 || editNsfwCheck.maxNsfwScore >= NSFW_FLAG_THRESHOLD;
-    if (editHasAbusive || editHasNsfw) {
+    const frozenForReview = Boolean(editHasAbusive || editHasNsfw);
+    let freezeReasonText: string | null = null;
+    if (frozenForReview) {
       const reasonText =
         editHasAbusive && editHasNsfw
           ? "به دلیل ویرایش حاوی الفاظ و تصویر نامناسب، آگهی تا زمان بازبینی تیم نظارت فریز شد."
           : editHasNsfw
           ? "به دلیل تصویر نامناسب، آگهی تا زمان بازبینی تیم نظارت فریز شد."
           : "به دلیل الفاظ نامناسب در متن، آگهی تا زمان بازبینی تیم نظارت فریز شد.";
+      freezeReasonText = reasonText;
       updateData.moderationStatus = "pending";
       updateData.moderationComment = reasonText;
 
@@ -662,7 +665,9 @@ export async function PUT(
           adminNote: reasonText
         }).catch(() => {});
       }
-      void runShadowModerationForProperty(property.id).catch(() => {});
+    } else if (property.moderationStatus === "rejected") {
+      updateData.moderationStatus = "pending";
+      updateData.moderationComment = "ویرایش‌شده توسط آگهی‌دهنده؛ در صف بازبینی مجدد قرار گرفت.";
     }
 
     if (videoUrl !== undefined || videoTourUrl !== undefined) {
@@ -753,9 +758,18 @@ export async function PUT(
       }
     });
 
+    void runShadowModerationForProperty(property.id).catch(() => {});
+
+    const resubmittedForReview = !frozenForReview && property.moderationStatus === "rejected";
     return NextResponse.json({
       success: true,
-      message: "مشخصات فایل ملکی با موفقیت به‌روزرسانی شد.",
+      frozenForReview,
+      resubmittedForReview,
+      message: frozenForReview
+        ? freezeReasonText
+        : resubmittedForReview
+        ? "تغییرات ذخیره شد و آگهی شما برای بازبینی مجدد در صف ممیزی قرار گرفت."
+        : "مشخصات فایل ملکی با موفقیت به‌روزرسانی شد.",
       property: fullUpdated
     });
   } catch (error: unknown) {

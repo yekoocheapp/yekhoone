@@ -62,45 +62,63 @@ export default function SystemSupportDrawer({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
-  // Fetch system messages whenever opened
+  // Fetch system messages whenever opened & keep live-synced every 4s while open
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
+    let inFlight = false;
     const startTimer = setTimeout(() => {
       if (!cancelled) setLoading(true);
     }, 0);
-    fetch("/api/notifications", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (cancelled || !data?.success || !Array.isArray(data.notifications)) return;
-        const sysList = (data.notifications as SystemNotificationMsg[])
-          .filter((n) => n.type === "system")
-          .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
-        setMessages(sysList);
 
-        if (focusNotificationId) {
-          const target = sysList.find((m) => m.id === focusNotificationId);
-          if (target && !target.isRead) {
-            fetch("/api/notifications", {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ id: focusNotificationId })
-            })
-              .then(() => {
-                if (!cancelled) onMessagesRead?.();
+    const loadMessages = (markFocus: boolean) => {
+      if (inFlight) return;
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      inFlight = true;
+      fetch("/api/notifications", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (cancelled || !data?.success || !Array.isArray(data.notifications)) return;
+          const sysList = (data.notifications as SystemNotificationMsg[])
+            .filter((n) => n.type === "system")
+            .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+          setMessages(sysList);
+
+          if (markFocus && focusNotificationId) {
+            const target = sysList.find((m) => m.id === focusNotificationId);
+            if (target && !target.isRead) {
+              fetch("/api/notifications", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ id: focusNotificationId })
               })
-              .catch(() => {});
+                .then(() => {
+                  if (!cancelled) onMessagesRead?.();
+                })
+                .catch(() => {});
+            }
           }
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        clearTimeout(startTimer);
-        if (!cancelled) setLoading(false);
-      });
+        })
+        .catch(() => {})
+        .finally(() => {
+          inFlight = false;
+          clearTimeout(startTimer);
+          if (!cancelled) setLoading(false);
+        });
+    };
+
+    loadMessages(true);
+    const interval = setInterval(() => loadMessages(false), 4000);
+    const onRefresh = () => loadMessages(false);
+    window.addEventListener("yekhoone:refresh-notifications", onRefresh);
+    window.addEventListener("focus", onRefresh);
+
     return () => {
       cancelled = true;
       clearTimeout(startTimer);
+      clearInterval(interval);
+      window.removeEventListener("yekhoone:refresh-notifications", onRefresh);
+      window.removeEventListener("focus", onRefresh);
     };
   }, [open, focusNotificationId, onMessagesRead]);
 

@@ -1159,15 +1159,14 @@ export default function AgentDashboardView({
                       </button>
 
                       {/* Edit Button */}
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEditModal(prop)}
-                        className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white text-xs font-bold transition-all"
-                        title="ویرایش مشخصات فایل ملکی"
+                      <Link
+                        href={`/property/${prop.id}/edit`}
+                        className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700/60 hover:border-amber-500/40 text-slate-200 hover:text-amber-300 text-xs font-bold transition-all"
+                        title="ویرایش کامل فایل ملکی"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                         <span>ویرایش</span>
-                      </button>
+                      </Link>
 
                       {/* Delete Button - Only shown if authenticated agent is creator/owner */}
                       {(!prop.userId || prop.userId === currentUser?.id) && (
@@ -1293,6 +1292,14 @@ export default function AgentDashboardView({
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
                           <span>مشاهده</span>
+                        </Link>
+                        <Link
+                          href={`/property/${req.id}/edit`}
+                          className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs font-bold transition-all"
+                          title="ویرایش آگهی درخواست"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          <span>ویرایش</span>
                         </Link>
                         <button
                           type="button"

@@ -1,11 +1,8 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireAdminPermission, recordAuditLog } from "@/lib/admin";
-import {
-  hasAdminPermission,
-  isValidAdminRole,
-  resolveAdminRole,
-} from "@/lib/cms/permissions";
+import { resolveAdminRole } from "@/lib/cms/permissions";
+import { banAndBlacklistUser, deletePropertyAndMedia } from "@/lib/evidenceBlacklist";
 
 export async function GET(request: Request) {
   try {
@@ -18,6 +15,8 @@ export async function GET(request: Request) {
     const q = searchParams.get("q")?.trim() || "";
     const role = searchParams.get("role")?.trim() || "";
     const verified = searchParams.get("verified");
+    const banned = searchParams.get("banned");
+    const sort = searchParams.get("sort") || "newest";
 
     const whereClause: Record<string, unknown> = {};
 
@@ -40,46 +39,116 @@ export async function GET(request: Request) {
       whereClause.isVerified = false;
     }
 
-    const users = await prisma.user.findMany({
-      where: whereClause,
-      select: {
-        id: true,
-        firstName: true,
-        lastName: true,
-        fullName: true,
-        contact: true,
-        phone: true,
-        email: true,
-        role: true,
-        adminRole: true,
-        isVerified: true,
-        agencyId: true,
-        agency: {
-          select: {
-            id: true,
-            name: true,
-            isVerified: true,
+    const orderBy =
+      sort === "last_seen"
+        ? [{ lastSeenAt: "desc" as const }, { createdAt: "desc" as const }]
+        : sort === "properties"
+        ? [{ properties: { _count: "desc" as const } }, { createdAt: "desc" as const }]
+        : [{ createdAt: "desc" as const }];
+
+    const [users, activeBlacklists, evidenceCounts, activeTokens] = await Promise.all([
+      prisma.user.findMany({
+        where: whereClause,
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          fullName: true,
+          contact: true,
+          phone: true,
+          email: true,
+          role: true,
+          adminRole: true,
+          province: true,
+          city: true,
+          isVerified: true,
+          totpEnabled: true,
+          hasPassword: true,
+          lastSeenAt: true,
+          agencyId: true,
+          agency: {
+            select: { id: true, name: true, isVerified: true },
           },
-        },
-        _count: {
-          select: {
-            properties: true,
+          _count: {
+            select: {
+              properties: true,
+              reports: true,
+              sentChatMessages: true,
+              adminNotes: true,
+            },
           },
+          createdAt: true,
+          updatedAt: true,
         },
-        createdAt: true,
-        updatedAt: true,
-      },
-      orderBy: { createdAt: "desc" },
+        orderBy,
+      }),
+      prisma.blacklistedIdentifier.findMany({
+        where: { isActive: true },
+        select: { id: true, userId: true, phone: true, contact: true, reason: true },
+      }),
+      prisma.evidenceRecord.groupBy({
+        by: ["userId"],
+        where: { userId: { not: null } },
+        _count: { _all: true },
+      }),
+      prisma.refreshToken.findMany({
+        where: { revokedAt: null, expiresAt: { gt: new Date() } },
+        select: { userId: true, platform: true },
+      }),
+    ]);
+
+    const bannedUserIds = new Set<string>();
+    const bannedPhones = new Set<string>();
+    const bannedContacts = new Set<string>();
+    for (const b of activeBlacklists) {
+      if (b.userId) bannedUserIds.add(b.userId);
+      if (b.phone) bannedPhones.add(b.phone);
+      if (b.contact) bannedContacts.add(b.contact.toLowerCase());
+    }
+
+    const evidenceMap = new Map<string, number>();
+    for (const e of evidenceCounts) {
+      if (e.userId) evidenceMap.set(e.userId, e._count._all);
+    }
+
+    const platformMap = new Map<string, Set<string>>();
+    for (const tok of activeTokens) {
+      if (!platformMap.has(tok.userId)) platformMap.set(tok.userId, new Set());
+      if (tok.platform) platformMap.get(tok.userId)!.add(tok.platform.toLowerCase());
+    }
+
+    let normalizedUsers = users.map((u) => {
+      const isBlacklisted =
+        bannedUserIds.has(u.id) ||
+        (u.phone ? bannedPhones.has(u.phone) : false) ||
+        bannedContacts.has(u.contact.toLowerCase());
+      return {
+        ...u,
+        effectiveAdminRole: resolveAdminRole(u.role, u.adminRole),
+        isBlacklisted,
+        evidenceCount: evidenceMap.get(u.id) || 0,
+        platforms: Array.from(platformMap.get(u.id) || []),
+      };
     });
 
-    const normalizedUsers = users.map((u) => ({
-      ...u,
-      effectiveAdminRole: resolveAdminRole(u.role, u.adminRole),
-    }));
+    if (banned === "true") {
+      normalizedUsers = normalizedUsers.filter((u) => u.isBlacklisted);
+    } else if (banned === "false") {
+      normalizedUsers = normalizedUsers.filter((u) => !u.isBlacklisted);
+    }
+
+    const summary = {
+      total: normalizedUsers.length,
+      verified: normalizedUsers.filter((u) => u.isVerified).length,
+      blacklisted: normalizedUsers.filter((u) => u.isBlacklisted).length,
+      admins: normalizedUsers.filter((u) => u.role === "admin").length,
+      with2fa: normalizedUsers.filter((u) => u.totpEnabled).length,
+    };
 
     return NextResponse.json({
       success: true,
       count: normalizedUsers.length,
+      summary,
       users: normalizedUsers,
     });
   } catch (error: unknown) {
@@ -102,129 +171,45 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: "شناسه کاربر الزامی است." }, { status: 400 });
     }
 
-    const targetUser = await prisma.user.findUnique({
-      where: { id: userId },
-    });
-
+    const targetUser = await prisma.user.findUnique({ where: { id: userId } });
     if (!targetUser) {
       return NextResponse.json({ error: "کاربر مورد نظر یافت نشد." }, { status: 404 });
     }
 
-    const currentEffectiveAdminRole = resolveAdminRole(targetUser.role, targetUser.adminRole);
+    // Strict Policy: Admin accounts are read-only via web UI and managed exclusively via CLI (`npm run admin:manage`)
+    if (targetUser.role === "admin" || role === "admin" || adminRole !== undefined) {
+      return NextResponse.json(
+        {
+          error:
+            "مدیریت، انتصاب، تغییر نقش یا ویرایش حساب‌های مدیر ارشد از طریق وب مجاز نیست؛ از دستور CLI سرور (`npm run admin:manage`) استفاده کنید.",
+        },
+        { status: 403 }
+      );
+    }
+
     const updateData: Record<string, unknown> = {};
     const auditChanges: Record<string, unknown> = {
       targetUserId: userId,
       targetUserContact: targetUser.contact,
       before: {
         role: targetUser.role,
-        adminRole: currentEffectiveAdminRole,
         isVerified: targetUser.isVerified,
         agencyId: targetUser.agencyId,
       },
     };
 
-    const nextRole = role !== undefined ? String(role) : targetUser.role;
-
-    // Helper: count remaining super_admins (admin users whose adminRole is null or "super_admin")
-    const countSuperAdmins = async () =>
-      prisma.user.count({
-        where: {
-          role: "admin",
-          OR: [{ adminRole: null }, { adminRole: "super_admin" }],
-        },
-      });
-
-    // 1. Role Change Guardrails
     if (role !== undefined) {
-      const validRoles = ["buyer", "seller", "developer", "agent", "agency", "admin"];
-      if (!validRoles.includes(nextRole)) {
+      const validRoles = ["buyer", "seller", "developer", "agent", "agency"];
+      if (!validRoles.includes(String(role))) {
         return NextResponse.json({ error: "نقش کاربری درخواستی نامعتبر است." }, { status: 400 });
       }
-
-      // Elevating to or demoting from admin requires super_admin permission
-      if (
-        (targetUser.role === "admin" || nextRole === "admin") &&
-        !hasAdminPermission(auth.user.adminRole, "users:manage_admin_roles")
-      ) {
-        return NextResponse.json(
-          { error: "تنها مدیر ارشد کل مجاز به انتصاب یا تغییر نقش‌های مدیریتی است." },
-          { status: 403 }
-        );
-      }
-
-      // Guardrail: Cannot demote the last super_admin in the platform
-      if (currentEffectiveAdminRole === "super_admin" && nextRole !== "admin") {
-        const totalSuperAdmins = await countSuperAdmins();
-        if (totalSuperAdmins <= 1) {
-          return NextResponse.json(
-            { error: "امکان خلع تنها مدیر ارشد کل سامانه وجود ندارد. ابتدا مدیر ارشد دیگری منصوب نمایید." },
-            { status: 400 }
-          );
-        }
-      }
-
-      updateData.role = nextRole;
-      if (nextRole !== "admin") {
-        updateData.adminRole = null;
-      } else if (adminRole === undefined && targetUser.role !== "admin") {
-        // New admin promotion defaults safely to moderator unless explicitly assigned
-        updateData.adminRole = "moderator";
-      }
+      updateData.role = String(role);
     }
 
-    // 2. Granular AdminRole Change Guardrails
-    if (adminRole !== undefined) {
-      if (!hasAdminPermission(auth.user.adminRole, "users:manage_admin_roles")) {
-        return NextResponse.json(
-          { error: "تنها مدیر ارشد کل مجاز به تغییر سطح دسترسی اعضای تیم مدیریت است." },
-          { status: 403 }
-        );
-      }
-
-      if (adminRole === null || adminRole === "") {
-        if (nextRole === "admin") {
-          return NextResponse.json(
-            { error: "برای کاربر با رسته مدیر باید یکی از نقش‌های مدیریتی مشخص شود." },
-            { status: 400 }
-          );
-        }
-        updateData.adminRole = null;
-      } else {
-        if (!isValidAdminRole(adminRole)) {
-          return NextResponse.json(
-            { error: "نقش مدیریتی نامعتبر است. مقادیر مجاز: super_admin, editor, moderator, seo_manager, finance_manager" },
-            { status: 400 }
-          );
-        }
-
-        if (nextRole !== "admin") {
-          return NextResponse.json(
-            { error: "تخصیص نقش مدیریتی تنها برای کاربران با رسته admin امکان‌پذیر است." },
-            { status: 400 }
-          );
-        }
-
-        // Guardrail: Cannot demote the last super_admin to a lower adminRole
-        if (currentEffectiveAdminRole === "super_admin" && adminRole !== "super_admin") {
-          const totalSuperAdmins = await countSuperAdmins();
-          if (totalSuperAdmins <= 1) {
-            return NextResponse.json(
-              { error: "امکان کاهش سطح دسترسی تنها مدیر ارشد کل سامانه وجود ندارد." },
-              { status: 400 }
-            );
-          }
-        }
-
-        updateData.adminRole = adminRole;
-      }
-    }
-
-    // 3. Verification Toggle
     if (typeof isVerified === "boolean") {
       updateData.isVerified = isVerified;
     }
 
-    // 4. Agency Assignment
     if (agencyId !== undefined) {
       if (agencyId === null || agencyId === "") {
         updateData.agencyId = null;
@@ -260,26 +245,17 @@ export async function PUT(request: Request) {
       },
     });
 
-    const updatedEffectiveAdminRole = resolveAdminRole(updatedUser.role, updatedUser.adminRole);
     auditChanges.after = {
       role: updatedUser.role,
-      adminRole: updatedEffectiveAdminRole,
       isVerified: updatedUser.isVerified,
       agencyId: updatedUser.agencyId,
     };
-
-    const auditAction =
-      adminRole !== undefined
-        ? "ADMIN_SUBROLE_UPDATE"
-        : role !== undefined
-        ? "USER_ROLE_UPDATE"
-        : "USER_VERIFY_TOGGLE";
 
     await recordAuditLog({
       actorId: auth.user.id,
       actorName: auth.user.fullName,
       actorRole: `admin:${auth.user.adminRole}`,
-      action: auditAction,
+      action: role !== undefined ? "USER_ROLE_UPDATE" : "USER_VERIFY_TOGGLE",
       targetType: "User",
       targetId: userId,
       details: auditChanges,
@@ -290,11 +266,162 @@ export async function PUT(request: Request) {
       message: "مشخصات و سطح دسترسی کاربر با موفقیت به‌روزرسانی شد.",
       user: {
         ...updatedUser,
-        effectiveAdminRole: updatedEffectiveAdminRole,
+        effectiveAdminRole: resolveAdminRole(updatedUser.role, updatedUser.adminRole),
       },
     });
   } catch (error: unknown) {
     console.error("PUT /api/admin/users error:", error);
     return NextResponse.json({ error: "خطا در به‌روزرسانی مشخصات کاربر" }, { status: 500 });
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const auth = await requireAdminPermission("users:manage");
+    if (auth.error || !auth.user) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
+    }
+
+    const body = (await request.json().catch(() => ({}))) as {
+      userId?: string;
+      mode?: "ban" | "delete";
+      reason?: string;
+      deleteProperties?: boolean;
+      sendSms?: boolean;
+      notifyNetwork?: boolean;
+      suspendOtherListings?: boolean;
+    };
+
+    const userId = typeof body.userId === "string" ? body.userId.trim() : "";
+    const mode = body.mode === "delete" ? "delete" : "ban";
+    const reason =
+      typeof body.reason === "string" && body.reason.trim()
+        ? body.reason.trim().slice(0, 300)
+        : "مدیریت و بررسی تخلف توسط تیم نظارت یه‌خونه";
+
+    if (!userId) {
+      return NextResponse.json({ error: "شناسه کاربر الزامی است." }, { status: 400 });
+    }
+    if (userId === auth.user.id) {
+      return NextResponse.json(
+        { error: "امکان حذف یا مسدودسازی حساب کاربری خودتان وجود ندارد." },
+        { status: 400 }
+      );
+    }
+
+    const target = await prisma.user.findUnique({ where: { id: userId } });
+    if (!target) {
+      return NextResponse.json({ error: "کاربر مورد نظر یافت نشد." }, { status: 404 });
+    }
+    if (target.role === "admin") {
+      return NextResponse.json(
+        {
+          error:
+            "حذف یا مسدودسازی حساب‌های مدیریت از وب مجاز نیست؛ از دستور CLI سرور (`npm run admin:manage`) استفاده کنید.",
+        },
+        { status: 403 }
+      );
+    }
+
+    if (mode === "ban") {
+      const banRes = await banAndBlacklistUser({
+        userId: target.id,
+        reason,
+        adminUser: {
+          id: auth.user.id,
+          fullName: auth.user.fullName,
+          role: auth.user.role,
+        },
+        sendLegalSms: Boolean(body.sendSms),
+        notifyNetwork: body.notifyNetwork !== false,
+        suspendOtherListings: body.suspendOtherListings !== false,
+      });
+
+      await recordAuditLog({
+        actorId: auth.user.id,
+        actorName: auth.user.fullName,
+        actorRole: `admin:${auth.user.adminRole}`,
+        action: "USER_BLACKLIST",
+        targetType: "User",
+        targetId: target.id,
+        details: {
+          userName: target.fullName,
+          contact: target.contact,
+          reason,
+          smsSent: banRes.smsSent,
+          suspendedListings: banRes.suspendedOtherListings,
+          alertedContacts: banRes.notifiedAgencyManagers + banRes.notifiedRecentContacts,
+        },
+      });
+
+      return NextResponse.json({
+        success: true,
+        mode: "ban",
+        message: `کاربر «${target.fullName}» مسدود و به لیست سیاه منتقل شد (سوابق و مدارک محفوظ ماند).`,
+        result: banRes,
+      });
+    }
+
+    // Hard delete non-admin user (preserves EvidenceRecord & FinanceEntry)
+    const ownedProps = await prisma.property.findMany({
+      where: { userId: target.id },
+      select: { id: true },
+    });
+
+    if (body.deleteProperties) {
+      for (const prop of ownedProps) {
+        await deletePropertyAndMedia({
+          propertyId: prop.id,
+          adminUser: {
+            id: auth.user.id,
+            fullName: auth.user.fullName,
+            role: auth.user.role,
+          },
+          archiveFirst: true,
+          blacklistUser: false,
+          reason,
+        });
+      }
+    }
+
+    await prisma.$transaction(async (tx) => {
+      if (!body.deleteProperties && ownedProps.length > 0) {
+        await tx.property.updateMany({
+          where: { userId: target.id },
+          data: { userId: null, moderationStatus: "suspended" },
+        });
+      }
+      await tx.agencyInvitation.updateMany({
+        where: { acceptedById: target.id },
+        data: { acceptedById: null },
+      });
+      await tx.user.delete({ where: { id: target.id } });
+    });
+
+    await recordAuditLog({
+      actorId: auth.user.id,
+      actorName: auth.user.fullName,
+      actorRole: `admin:${auth.user.adminRole}`,
+      action: "USER_HARD_DELETE",
+      targetType: "User",
+      targetId: target.id,
+      details: {
+        userName: target.fullName,
+        contact: target.contact,
+        role: target.role,
+        propertiesDeleted: Boolean(body.deleteProperties),
+        propertiesCount: ownedProps.length,
+        reason,
+      },
+    });
+
+    return NextResponse.json({
+      success: true,
+      mode: "delete",
+      message: `حساب کاربری «${target.fullName}» به‌طور کامل حذف شد (سوابق مالی و مدارک جرم محفوظ ماندند).`,
+    });
+  } catch (error: unknown) {
+    console.error("DELETE /api/admin/users error:", error);
+    return NextResponse.json({ error: "خطا در حذف یا مسدودسازی کاربر" }, { status: 500 });
   }
 }

@@ -8,6 +8,7 @@ import HomeEcosystemShowcase from "@/components/HomeEcosystemShowcase";
 import NotificationBell from "@/components/NotificationBell";
 import PropertyChatModal from "@/components/PropertyChatModal";
 import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
+import ReportViolationModal from "@/components/ReportViolationModal";
 import CityLocationModal from "@/components/CityLocationModal";
 import GuestCityOnboardingModal from "@/components/GuestCityOnboardingModal";
 import HeroCalligraphyTitle from "@/components/HeroCalligraphyTitle";
@@ -93,7 +94,9 @@ import {
   Link2,
   Mail,
   Ruler,
-  SlidersHorizontal
+  SlidersHorizontal,
+  MoreVertical,
+  Flag
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
 import { useCmsConfig } from "@/context/CmsConfigContext";
@@ -263,6 +266,19 @@ export default function HomePage() {
   const [contactModalProperty, setContactModalProperty] = useState<Property | null>(null);
   const [chatModalProperty, setChatModalProperty] = useState<Property | null>(null);
   const [shareModalProperty, setShareModalProperty] = useState<ShareableProperty | null>(null);
+  const [openCardMenuId, setOpenCardMenuId] = useState<number | null>(null);
+  const [reportPreviewProperty, setReportPreviewProperty] = useState<{
+    id: number;
+    title: string;
+    district: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (openCardMenuId === null) return;
+    const onDocClick = () => setOpenCardMenuId(null);
+    window.addEventListener("click", onDocClick);
+    return () => window.removeEventListener("click", onDocClick);
+  }, [openCardMenuId]);
 
   // Saved Filters Command Center states
   const [activeSavedFilterId, setActiveSavedFilterId] = useState<string | null>(null);
@@ -1376,6 +1392,50 @@ export default function HomePage() {
                     >
                       <Bookmark className={`w-4 h-4 ${isFavorite(prop.id) ? "fill-current" : ""}`} />
                     </button>
+
+                    {/* Sleek YouTube-style overflow menu for Preview Card Report */}
+                    <div className="relative">
+                      <button
+                        type="button"
+                        title="گزینه‌های بیشتر"
+                        aria-label="گزینه‌های بیشتر"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setOpenCardMenuId((cur) => (cur === prop.id ? null : prop.id));
+                        }}
+                        className={`w-8 h-8 rounded-xl flex items-center justify-center backdrop-blur-md border transition-all cursor-pointer ${
+                          openCardMenuId === prop.id
+                            ? "bg-slate-900 text-white border-rose-400/50"
+                            : "bg-slate-950/75 text-slate-200 border-white/20 hover:text-white hover:border-white/40 hover:bg-slate-950/90"
+                        }`}
+                      >
+                        <MoreVertical className="w-3.5 h-3.5" />
+                      </button>
+
+                      {openCardMenuId === prop.id && (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="absolute top-10 left-0 w-48 p-1.5 rounded-2xl bg-slate-900/95 backdrop-blur-xl border border-slate-700/80 shadow-2xl z-30 animate-in fade-in zoom-in-95 duration-150"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenCardMenuId(null);
+                              setReportPreviewProperty({
+                                id: prop.id,
+                                title: prop.title,
+                                district: prop.district,
+                              });
+                            }}
+                            className="w-full px-3 py-2 rounded-xl hover:bg-rose-500/15 text-slate-200 hover:text-rose-300 text-[11px] font-bold flex items-center gap-2 transition-colors cursor-pointer"
+                          >
+                            <Flag className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                            <span>گزارش پیش‌نمایش آگهی</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -2416,6 +2476,18 @@ export default function HomePage() {
         property={shareModalProperty}
         onClose={() => setShareModalProperty(null)}
       />
+
+      {reportPreviewProperty && (
+        <ReportViolationModal
+          open={Boolean(reportPreviewProperty)}
+          onClose={() => setReportPreviewProperty(null)}
+          targetType="property"
+          targetId={reportPreviewProperty.id}
+          targetTitle={reportPreviewProperty.title}
+          targetPreviewText={`${reportPreviewProperty.title} — ${reportPreviewProperty.district}`}
+          mode="preview"
+        />
+      )}
 
       <CityLocationModal
         isOpen={cityModalOpen}

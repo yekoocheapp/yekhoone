@@ -54,6 +54,9 @@ model User {
   messengerConnections MessengerConnection[]
   messengerLinkTokens  MessengerLinkToken[]
   alertDeliveryLogs    AlertDeliveryLog[]
+  adminNotes           AdminUserNote[]
+  availabilityReports  PropertyAvailabilityReport[]
+  supportTickets       SupportTicket[]
 }
 
 model BuyerProfile {
@@ -255,8 +258,9 @@ model Property {
 
   barterTerms      BarterTerms?
   partnershipTerms PartnershipTerms?
-  favorites        Favorite[]
-  neshasstSessions NeshasstSession[]
+  favorites           Favorite[]
+  neshasstSessions    NeshasstSession[]
+  availabilityReports PropertyAvailabilityReport[]
   views            PropertyView[]
   conversations    ChatConversation[]
   alertLogs          AlertDeliveryLog[]
@@ -408,23 +412,85 @@ model AgencyInvitation {
 }
 
 model Report {
-  id             String    @id @default(cuid())
-  reporterId     String
-  reporter       User      @relation("UserReports", fields: [reporterId], references: [id], onDelete: Cascade)
-  targetType     String    // property, user, agency
-  targetId       String
-  reason         String    // fraud, incorrect_price, duplicate, inappropriate, other
-  description    String?
-  status         String    @default("pending") // pending, reviewing, resolved, dismissed
-  resolutionNote String?
-  resolvedBy     String?
-  resolvedAt     DateTime?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  id               String    @id @default(cuid())
+  reporterId       String
+  reporter         User      @relation("UserReports", fields: [reporterId], references: [id], onDelete: Cascade)
+  targetType       String    // property, user, agency, chat_message
+  targetId         String
+  conversationId   String?
+  snapshotJson     String?   // immutable JSON snapshot (e.g. chat message body, sender, timestamp, attachment)
+  attachmentFiles  String?   // JSON array of private filenames under storage/report-evidence/
+  reason           String    // fraud, incorrect_price, duplicate, inappropriate, non_responsive, harassment, phishing, other
+  description      String?
+  status           String    @default("pending") // pending, reviewing, resolved, dismissed
+  priority         String    @default("normal") // critical, high, normal
+  actionTaken      String?   // none, property_suspended, property_deleted, user_banned, agency_unverified, warning_sent, archived_to_evidence
+  reporterNotified Boolean   @default(false)
+  resolutionNote   String?
+  resolvedBy       String?
+  resolvedAt       DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   @@index([reporterId])
   @@index([targetType, targetId])
+  @@index([conversationId])
   @@index([status])
+  @@index([priority])
+}
+
+model PropertyAvailabilityReport {
+  id              String    @id @default(cuid())
+  propertyId      Int
+  property        Property  @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  reporterId      String
+  reporter        User      @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+  reason          String    // sold_or_rented, unavailable, wrong_number
+  note            String?
+  status          String    @default("open") // open, owner_confirmed_active, owner_marked_done, stale
+  ownerNotifiedAt DateTime?
+  handledBy       String?
+  handledAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([propertyId, status])
+  @@index([reporterId])
+  @@index([status, createdAt])
+}
+
+model SupportTicket {
+  id              String    @id @default(cuid())
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category        String    // appeal_property, appeal_account, payment_issue, bug, general_complaint
+  targetType      String?   // property, account, invoice, other
+  targetId        String?
+  subject         String
+  description     String
+  attachmentFiles String?   // JSON array of private filenames under storage/report-evidence/
+  status          String    @default("open") // open, in_review, answered, approved_restored, rejected, closed
+  adminReply      String?
+  handledBy       String?
+  handledAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([category])
+}
+
+model AdminUserNote {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  authorId   String
+  authorName String
+  note       String
+  createdAt  DateTime @default(now())
+
+  @@index([userId, createdAt])
 }
 
 model AuditLog {

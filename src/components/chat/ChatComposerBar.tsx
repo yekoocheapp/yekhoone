@@ -868,7 +868,10 @@ export default function ChatComposerBar({
           </div>
         </div>
       ) : (
-        <form onSubmit={handleSubmitText} className="flex items-center gap-1.5 sm:gap-2">
+        <form
+          onSubmit={handleSubmitText}
+          className="flex items-center gap-1 p-1.5 rounded-2xl bg-slate-950/90 border border-slate-700/80 focus-within:border-sky-500/60 focus-within:shadow-[0_0_20px_rgba(14,165,233,0.12)] transition-all"
+        >
           {/* Emoji Button */}
           <button
             type="button"
@@ -879,10 +882,10 @@ export default function ChatComposerBar({
               setLocationPanelOpen(false);
             }}
             title="ایموجی"
-            className={`p-2.5 rounded-xl border transition-colors shrink-0 cursor-pointer ${
+            className={`p-2 rounded-xl transition-colors shrink-0 cursor-pointer ${
               emojiOpen
-                ? "bg-sky-500/20 border-sky-500/45 text-sky-300"
-                : "bg-slate-900 border-slate-800 text-slate-400 hover:text-amber-300 hover:border-slate-700"
+                ? "bg-sky-500/20 text-sky-300"
+                : "text-slate-400 hover:text-sky-300 hover:bg-slate-800/80"
             }`}
           >
             <Smile className="w-4 h-4" />
@@ -898,14 +901,14 @@ export default function ChatComposerBar({
               setLocationPanelOpen(false);
             }}
             title="انتخاب فایل یا ارسال لوکیشن"
-            className={`p-2.5 rounded-xl border transition-colors shrink-0 cursor-pointer ${
+            className={`p-2 rounded-xl transition-colors shrink-0 cursor-pointer ${
               attachOpen || locationPanelOpen
-                ? "bg-amber-500/20 border-amber-500/45 text-amber-300"
-                : "bg-slate-900 border-slate-800 text-slate-400 hover:text-white hover:border-slate-700"
+                ? "bg-sky-500/20 text-sky-300"
+                : "text-slate-400 hover:text-white hover:bg-slate-800/80"
             }`}
           >
             {uploading ? (
-              <RefreshCw className="w-4 h-4 animate-spin text-amber-400" />
+              <RefreshCw className="w-4 h-4 animate-spin text-sky-400" />
             ) : (
               <Paperclip className="w-4 h-4" />
             )}
@@ -926,7 +929,7 @@ export default function ChatComposerBar({
             }}
             placeholder={uploading ? "در حال ارسال فایل..." : placeholder}
             maxLength={2000}
-            className="flex-1 min-w-0 px-3.5 py-2.5 rounded-2xl bg-slate-900 border border-slate-700/90 focus:border-amber-500 text-xs sm:text-sm text-white placeholder-slate-500 outline-none"
+            className="flex-1 min-w-0 px-2.5 py-2 bg-transparent text-xs sm:text-sm text-white placeholder-slate-500 outline-none"
           />
 
           {/* Voice Message Mic Button (when draft is empty) OR Send Button */}
@@ -934,9 +937,9 @@ export default function ChatComposerBar({
             <button
               type="submit"
               disabled={sending || uploading || disabled}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 font-black text-xs transition-colors shrink-0 cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-slate-950 font-black text-xs shadow-md shadow-sky-500/25 transition-all shrink-0 cursor-pointer"
             >
-              <Send className="w-4 h-4" />
+              <Send className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">ارسال</span>
             </button>
           ) : (
@@ -945,10 +948,10 @@ export default function ChatComposerBar({
               disabled={disabled || uploading}
               onClick={startVoiceRecording}
               title="ضبط و ارسال پیام صوتی"
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-2xl bg-slate-900 hover:bg-amber-500/15 border border-slate-700 hover:border-amber-500/45 text-slate-200 hover:text-amber-300 font-bold text-xs transition-colors shrink-0 cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-sky-500/20 border border-slate-700/70 hover:border-sky-500/40 text-slate-200 hover:text-sky-300 font-bold text-xs transition-all shrink-0 cursor-pointer whitespace-nowrap"
             >
               <Mic className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline">پیام صوتی</span>
+              <span className="hidden sm:inline">صدا</span>
             </button>
           )}
         </form>

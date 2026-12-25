@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { Bell, Bookmark, MessageSquare, Share2, CheckCheck, Clock, ExternalLink, UserPlus, CheckCircle2, AlertTriangle, ShieldCheck } from "lucide-react";
 import { useUser } from "@/context/UserContext";
@@ -41,18 +42,24 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
   const [loading, setLoading] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
   const [focusedSystemId, setFocusedSystemId] = useState<string | null>(null);
+  const [liveToast, setLiveToast] = useState<NotificationItem | null>(null);
+  const [bellPulse, setBellPulse] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const seenIdsRef = useRef<Set<string> | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const fetchNotifications = useCallback(async () => {
     if (!baseUser) return;
     try {
       setLoading(true);
-      const res = await fetch("/api/notifications");
+      const res = await fetch("/api/notifications", { cache: "no-store" });
       if (!res.ok) return;
       const data = await res.json();
       if (data.success) {
-        setNotifications(Array.isArray(data.notifications) ? data.notifications : []);
+        const list = Array.isArray(data.notifications) ? data.notifications : [];
+        setNotifications(list);
         setUnreadCount(typeof data.unreadCount === "number" ? data.unreadCount : 0);
+        seenIdsRef.current = new Set(list.map((n: NotificationItem) => n.id));
       }
     } catch {
       // ignore transient network errors
@@ -61,25 +68,71 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
     }
   }, [baseUser]);
 
-  // Initial fetch & periodic lightweight poll (every 45s)
+  // Live visibility-aware polling (every 4s while tab is active + instant focus/event refresh)
   useEffect(() => {
     if (!baseUser) return;
     let active = true;
-    const poll = () => {
-      fetch("/api/notifications")
+    let inFlight = false;
+
+    const poll = (force = false) => {
+      if (inFlight) return;
+      if (!force && typeof document !== "undefined" && document.visibilityState !== "visible") {
+        return;
+      }
+      inFlight = true;
+      fetch("/api/notifications", { cache: "no-store" })
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (!active || !data?.success) return;
-          setNotifications(Array.isArray(data.notifications) ? data.notifications : []);
-          setUnreadCount(typeof data.unreadCount === "number" ? data.unreadCount : 0);
+          const list: NotificationItem[] = Array.isArray(data.notifications)
+            ? data.notifications
+            : [];
+          const count = typeof data.unreadCount === "number" ? data.unreadCount : 0;
+
+          // Detect brand-new unread notifications arriving live (skip initial mount)
+          if (seenIdsRef.current !== null) {
+            const freshUnread = list.find(
+              (n) => !n.isRead && !seenIdsRef.current!.has(n.id)
+            );
+            if (freshUnread) {
+              setLiveToast(freshUnread);
+              setBellPulse(true);
+              if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+              toastTimerRef.current = setTimeout(() => {
+                setLiveToast(null);
+                setBellPulse(false);
+              }, 5500);
+            }
+          }
+          seenIdsRef.current = new Set(list.map((n) => n.id));
+          setNotifications(list);
+          setUnreadCount(count);
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          inFlight = false;
+        });
     };
-    poll();
-    const interval = setInterval(poll, 45000);
+
+    poll(true);
+    const interval = setInterval(() => poll(false), 4000);
+    const onFocus = () => poll(true);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") poll(true);
+    };
+    const onCustomRefresh = () => poll(true);
+
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("yekhoone:refresh-notifications", onCustomRefresh);
+
     return () => {
       active = false;
       clearInterval(interval);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("yekhoone:refresh-notifications", onCustomRefresh);
     };
   }, [baseUser]);
 
@@ -141,18 +194,67 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
         title="اعلان‌ها"
         aria-label="اعلان‌ها"
         className={`relative flex items-center justify-center w-9 h-9 rounded-xl border transition-all cursor-pointer ${
-          open || unreadCount > 0
+          bellPulse
+            ? "bg-sky-500/25 border-sky-400 text-sky-300 scale-110 shadow-lg shadow-sky-500/30"
+            : open || unreadCount > 0
             ? "bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/20"
             : "bg-slate-900 border-slate-800 text-slate-300 hover:text-white hover:bg-slate-800"
         }`}
       >
-        <Bell className="w-4 h-4" />
+        <Bell className={`w-4 h-4 ${bellPulse ? "animate-bounce" : ""}`} />
         {unreadCount > 0 && (
           <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center shadow-md shadow-rose-500/40 border border-slate-950">
             {unreadCount > 99 ? "+۹۹" : unreadCount.toLocaleString("fa-IR")}
           </span>
         )}
       </button>
+
+      {/* Live Incoming Notification Toast (portaled to body so header backdrop-blur never traps fixed positioning!) */}
+      {liveToast &&
+        !open &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            dir="rtl"
+            role="status"
+            onClick={() => {
+              const target = liveToast;
+              setLiveToast(null);
+              setBellPulse(false);
+              if (target.type === "system") {
+                setFocusedSystemId(target.id);
+                setSupportOpen(true);
+              } else {
+                setOpen(true);
+                void fetchNotifications();
+              }
+            }}
+            className="fixed bottom-5 left-5 z-[140] w-[min(340px,calc(100vw-2rem))] p-3.5 rounded-2xl bg-slate-900/95 backdrop-blur-xl border border-sky-500/45 shadow-2xl shadow-sky-950/60 flex items-start gap-3 cursor-pointer animate-in slide-in-from-bottom-4 fade-in duration-200"
+          >
+            <div className="w-9 h-9 rounded-xl overflow-hidden border border-sky-500/40 bg-slate-950 shrink-0">
+              {liveToast.type === "system" ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src="/logo.jpg" alt="یه‌خونه" className="w-full h-full object-cover" />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-amber-400">
+                  <Bell className="w-4 h-4" />
+                </div>
+              )}
+            </div>
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] font-black text-sky-300 truncate">
+                  {liveToast.title}
+                </span>
+                {liveToast.type === "system" && <VerifiedBadge size="xs" />}
+              </div>
+              <p className="text-[11px] text-slate-300 line-clamp-2 leading-relaxed">
+                {liveToast.message}
+              </p>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {open && (
         <div

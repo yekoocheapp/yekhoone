@@ -11,6 +11,13 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: "شما وارد حساب کاربری خود نشده‌اید." }, { status: 401 });
     }
 
+    if (user.role === "admin") {
+      return NextResponse.json(
+        { error: "حذف حساب‌های مدیریت از طریق وب مجاز نیست؛ از دستور CLI سرور (`npm run admin:manage`) استفاده کنید." },
+        { status: 403 }
+      );
+    }
+
     const rateCheck = checkRateLimit(`delete-account:${user.id}`, 3, 60 * 60 * 1000);
     if (!rateCheck.success) {
       return NextResponse.json(

@@ -26,7 +26,8 @@ import {
   Bookmark,
   HardHat,
   MapPin,
-  Radio
+  Radio,
+  LifeBuoy
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
 import CityLocationModal from "@/components/CityLocationModal";
@@ -139,7 +140,9 @@ export default function ProfilePage() {
   const isPendingAgencyAgent = Boolean(
     currentRole === "agent" && baseUser?.isRestrictedAsGuest
   );
-  const isOfficiallyVerified = Boolean(baseUser?.isVerified || brandVerified);
+  const isOfficiallyVerified = Boolean(
+    baseUser?.isVerified || brandVerified || currentRole === "admin"
+  );
 
   const handleSettingsLogoChange = async (nextLogo: string | null) => {
     setSettingsBrandLogo(nextLogo);
@@ -327,36 +330,32 @@ export default function ProfilePage() {
               <Radio className="w-3.5 h-3.5 text-sky-400" />
               <span className="hidden md:inline">ربات‌های پیام‌رسان</span>
             </a>
-            <Link
-              href="/profile/favorites"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-amber-500/40 text-xs font-semibold text-slate-300 hover:text-amber-300 transition-all shadow-sm"
-              title="مشاهده آگهی‌های نشان‌شده"
-            >
-              <Bookmark className="w-3.5 h-3.5 text-amber-400" />
-              <span className="hidden sm:inline">نشان‌شده‌ها</span>
-              {buyerProfile.favoritePropertyIds.length > 0 && (
-                <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 text-[10px] font-black">
-                  {buyerProfile.favoritePropertyIds.length.toLocaleString("fa-IR")}
-                </span>
-              )}
-            </Link>
-            {currentRole !== "buyer" && currentRole !== "agent" && currentRole !== "seller" && currentRole !== "developer" && currentRole !== "agency" && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedNewRole(toSwitchableRole(currentRole));
-                  setRoleErrorMsg(null);
-                  setRoleSuccessMsg(null);
-                  setConfirmDelete(false);
-                  setSettingsModalOpen(true);
-                }}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-slate-300 hover:text-white transition-all shadow-sm"
-                title="تنظیمات حساب کاربری و تغییر نقش"
-              >
-                <Settings className="w-3.5 h-3.5 text-amber-400" />
-                <span>تنظیمات</span>
-              </button>
+            {currentRole !== "admin" && (
+              <>
+                <Link
+                  href="/support"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-sky-500/40 text-xs font-semibold text-slate-300 hover:text-sky-300 transition-all shadow-sm"
+                  title="پشتیبانی، اعتراض به تعلیق و گزارش‌های من"
+                >
+                  <LifeBuoy className="w-3.5 h-3.5 text-sky-400" />
+                  <span className="hidden lg:inline">پشتیبانی و اعتراض</span>
+                </Link>
+                <Link
+                  href="/profile/favorites"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-amber-500/40 text-xs font-semibold text-slate-300 hover:text-amber-300 transition-all shadow-sm"
+                  title="مشاهده آگهی‌های نشان‌شده"
+                >
+                  <Bookmark className="w-3.5 h-3.5 text-amber-400" />
+                  <span className="hidden sm:inline">نشان‌شده‌ها</span>
+                  {buyerProfile.favoritePropertyIds.length > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 text-[10px] font-black">
+                      {buyerProfile.favoritePropertyIds.length.toLocaleString("fa-IR")}
+                    </span>
+                  )}
+                </Link>
+              </>
             )}
+            {/* Admin password, role changes, and deletion are strictly CLI-only (`npm run admin:manage`) */}
             <button
               type="button"
               onClick={() => logout()}
@@ -410,7 +409,9 @@ export default function ProfilePage() {
                       <VerifiedBadge
                         size="lg"
                         title={
-                          currentRole === "agency"
+                          currentRole === "admin"
+                            ? "حساب رسمی مدیریت سامانه یه خونه"
+                            : currentRole === "agency"
                             ? "این دپارتمان املاک توسط سوپر ادمین سامانه یه خونه تأیید رسمی شده است"
                             : currentRole === "developer"
                             ? "این شرکت سازنده توسط سوپر ادمین سامانه یه خونه تأیید رسمی شده است"
@@ -436,7 +437,9 @@ export default function ProfilePage() {
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#1D9BF0]/15 text-sky-300 border border-[#1D9BF0]/35">
                       <VerifiedBadge size="xs" />
                       <span>
-                        {currentRole === "agency"
+                        {currentRole === "admin"
+                          ? "حساب رسمی مدیریت"
+                          : currentRole === "agency"
                           ? "دپارتمان تأییدشده"
                           : currentRole === "developer"
                           ? "سازنده تأییدشده"
@@ -452,14 +455,26 @@ export default function ProfilePage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-4 text-xs text-slate-400">
-                  <span className="flex items-center gap-1.5">
-                    <Phone className="w-3.5 h-3.5 text-slate-500" />
-                    <span dir="ltr">{baseUser?.contact || "—"}</span>
-                  </span>
+                  {baseUser?.phone && (
+                    <span className="flex items-center gap-1.5">
+                      <Phone className="w-3.5 h-3.5 text-slate-500" />
+                      <span dir="ltr">{baseUser.phone}</span>
+                    </span>
+                  )}
                   {baseUser?.email && (
                     <span className="flex items-center gap-1.5">
                       <Mail className="w-3.5 h-3.5 text-slate-500" />
-                      <span>{baseUser.email}</span>
+                      <span dir="ltr">{baseUser.email}</span>
+                    </span>
+                  )}
+                  {!baseUser?.phone && !baseUser?.email && baseUser?.contact && (
+                    <span className="flex items-center gap-1.5">
+                      {baseUser.contact.includes("@") ? (
+                        <Mail className="w-3.5 h-3.5 text-slate-500" />
+                      ) : (
+                        <Phone className="w-3.5 h-3.5 text-slate-500" />
+                      )}
+                      <span dir="ltr">{baseUser.contact}</span>
                     </span>
                   )}
                   <span className="flex items-center gap-1.5 text-slate-500">
@@ -593,7 +608,7 @@ export default function ProfilePage() {
       </main>
 
       {/* ==================== SETTINGS MODAL: ROLE CHANGE & DANGER ZONE ==================== */}
-      {settingsModalOpen && (
+      {settingsModalOpen && currentRole !== "admin" && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200">
           <div className="fixed inset-0" onClick={() => setSettingsModalOpen(false)} />
 

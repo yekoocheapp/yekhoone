@@ -11,6 +11,7 @@
     "test:security": "node scripts/test-security-advanced.mjs",
     "test:cms": "node scripts/test-cms.mjs",
     "admin:create": "node scripts/create-super-admin.mjs",
+    "admin:manage": "node scripts/manage-admin.mjs",
     "bot:dev": "node scripts/telegram-dev-poller.mjs",
     "bot:rubika": "node scripts/rubika-dev-poller.mjs",
     "studio": "prisma studio"

@@ -1,9 +1,12 @@
 "use client";
 
-import React, { useRef } from "react";
+import React, { useRef, useState } from "react";
 import Link from "next/link";
 import WebThanosOverlay from "@/components/chat/WebThanosOverlay";
+import ReportViolationModal from "@/components/ReportViolationModal";
 import {
+  Flag,
+  Clock,
   Check,
   CheckCheck,
   FileText,
@@ -127,6 +130,7 @@ export default function ChatMessageBubble({
   const canEdit = Boolean(m.isMine && type === "text" && onStartEdit);
   const canDelete = Boolean(onRequestDelete);
   const bubbleRef = useRef<HTMLDivElement | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
 
   // In RTL (dir="rtl"):
   // - justify-end => LEFT side (پیغام‌دهنده / من)
@@ -140,14 +144,14 @@ export default function ChatMessageBubble({
     >
       {/* Hover Action Buttons placed neatly beside the bubble (Right of left-aligned sent bubbles) */}
       {m.isMine && (canEdit || canDelete) && (
-        <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0 mb-1">
+        <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0 mb-1.5">
           {canEdit && (
             <button
               type="button"
               onClick={() => onStartEdit?.(m)}
               title="ویرایش پیام"
               aria-label="ویرایش پیام"
-              className="p-1.5 rounded-lg bg-slate-900/90 hover:bg-amber-500/20 border border-slate-800 hover:border-amber-500/40 text-slate-400 hover:text-amber-300 transition-colors cursor-pointer"
+              className="p-1.5 rounded-lg bg-slate-900/90 hover:bg-sky-500/20 border border-slate-800 hover:border-sky-500/40 text-slate-400 hover:text-sky-300 transition-colors cursor-pointer"
             >
               <Pencil className="w-3 h-3" />
             </button>
@@ -166,19 +170,37 @@ export default function ChatMessageBubble({
         </div>
       )}
 
-      <div className="relative max-w-[82%] sm:max-w-[76%]">
+      {/* Sleek Avatar Chip for Incoming Messages (matching Official Support Drawer style) */}
+      {!m.isMine && (
+        <div
+          title={m.senderName || "کاربر"}
+          className="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-500/20 to-slate-900 border border-sky-500/30 text-sky-300 flex items-center justify-center text-xs font-black shrink-0 self-start mt-0.5 shadow-sm shadow-sky-950/50"
+        >
+          {(m.senderName || "ک").trim().charAt(0)}
+        </div>
+      )}
+
+      <div className="relative max-w-[82%] sm:max-w-[78%]">
         {isDeleting && (
           <WebThanosOverlay targetRef={bubbleRef} isMine={m.isMine} />
         )}
 
       <div
         ref={bubbleRef}
-        className={`rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed shadow-sm space-y-2 ${
+        className={`rounded-2xl px-4 py-3 text-xs leading-relaxed shadow-lg space-y-2 transition-colors ${
           m.isMine
-            ? "bg-amber-500/15 border border-amber-500/35 text-amber-50 rounded-tl-sm"
-            : "bg-slate-800/95 text-slate-100 border border-slate-700/80 rounded-tr-sm"
+            ? "bg-gradient-to-br from-sky-950/85 via-slate-900/95 to-slate-900 border border-sky-500/40 text-slate-50 shadow-sky-950/40 rounded-tl-sm"
+            : "bg-slate-900/95 text-slate-100 border border-slate-700/80 shadow-black/25 rounded-tr-sm"
         }`}
       >
+        {/* Sender Name Header on Incoming Messages */}
+        {!m.isMine && m.senderName && (
+          <div className="flex items-center gap-1.5 -mb-0.5">
+            <span className="text-[11px] font-black text-sky-300 truncate">
+              {m.senderName}
+            </span>
+          </div>
+        )}
         {/* 1. Image Message */}
         {type === "image" && m.attachmentUrl && (
           <div className="space-y-1.5">
@@ -237,7 +259,7 @@ export default function ChatMessageBubble({
         {/* 3. Voice Message */}
         {type === "voice" && m.attachmentUrl && (
           <div className="space-y-1.5 min-w-[220px] sm:min-w-[260px]">
-            <div className="flex items-center justify-between gap-2 text-[11px] text-amber-300 font-bold">
+            <div className="flex items-center justify-between gap-2 text-[11px] text-sky-300 font-bold">
               <span className="inline-flex items-center gap-1.5">
                 <Mic className="w-3.5 h-3.5 shrink-0" />
                 <span>پیام صوتی</span>
@@ -418,15 +440,18 @@ export default function ChatMessageBubble({
         )}
 
         {/* Timestamp, Edited Tag & Seen/Unseen Ticks */}
-        <div className="flex items-center justify-end gap-1.5 text-[10px] text-slate-400">
+        <div className="flex items-center justify-end gap-1.5 pt-0.5 text-[10px] text-slate-400">
           {m.editedAt && (
             <span className="text-slate-400/80 italic">ویرایش‌شده</span>
           )}
-          <span>{formatMessageTime(m.createdAt)}</span>
+          <span className="inline-flex items-center gap-1">
+            <Clock className="w-3 h-3 opacity-75" />
+            <span>{formatMessageTime(m.createdAt)}</span>
+          </span>
           {m.isMine &&
             (m.isRead ? (
               <span title="خوانده شده (سین شد)" className="inline-flex items-center">
-                <CheckCheck className="w-4 h-4 text-sky-400" strokeWidth={2.5} />
+                <CheckCheck className="w-3.5 h-3.5 text-sky-400" strokeWidth={2.5} />
               </span>
             ) : (
               <span title="ارسال شد (هنوز خوانده نشده)" className="inline-flex items-center">
@@ -437,19 +462,41 @@ export default function ChatMessageBubble({
       </div>
       </div>
 
-      {/* Hover Delete Button for Incoming Messages (Left of right-aligned incoming bubbles) */}
-      {!m.isMine && canDelete && (
-        <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0 mb-1">
+      {/* Hover Delete & Report Buttons for Incoming Messages (Left of right-aligned incoming bubbles) */}
+      {!m.isMine && (
+        <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0 mb-1.5">
           <button
             type="button"
-            onClick={() => onRequestDelete?.(m)}
-            title="حذف پیام برای خودم"
-            aria-label="حذف پیام برای خودم"
+            onClick={() => setReportOpen(true)}
+            title="گزارش پیام متخلفانه"
+            aria-label="گزارش پیام متخلفانه"
             className="p-1.5 rounded-lg bg-slate-900/90 hover:bg-rose-500/20 border border-slate-800 hover:border-rose-500/40 text-slate-400 hover:text-rose-300 transition-colors cursor-pointer"
           >
-            <Trash2 className="w-3 h-3" />
+            <Flag className="w-3 h-3" />
           </button>
+          {canDelete && (
+            <button
+              type="button"
+              onClick={() => onRequestDelete?.(m)}
+              title="حذف پیام برای خودم"
+              aria-label="حذف پیام برای خودم"
+              className="p-1.5 rounded-lg bg-slate-900/90 hover:bg-rose-500/20 border border-slate-800 hover:border-rose-500/40 text-slate-400 hover:text-rose-300 transition-colors cursor-pointer"
+            >
+              <Trash2 className="w-3 h-3" />
+            </button>
+          )}
         </div>
+      )}
+
+      {!m.isMine && (
+        <ReportViolationModal
+          open={reportOpen}
+          onClose={() => setReportOpen(false)}
+          targetType="chat_message"
+          targetId={m.id}
+          targetTitle={`پیام از ${m.senderName || "کاربر"}`}
+          targetPreviewText={m.body || m.attachmentName || "پیام رسانه‌ای"}
+        />
       )}
     </div>
   );

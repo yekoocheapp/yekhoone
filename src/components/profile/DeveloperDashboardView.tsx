@@ -30,7 +30,8 @@ import {
   Maximize2,
   Award,
   Settings,
-  Layers
+  Layers,
+  Edit3
 } from "lucide-react";
 import { formatPersianNumber } from "@/data/properties";
 import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
@@ -534,6 +535,14 @@ export default function DeveloperDashboardView({
                             <Share2 className="w-3 h-3" />
                             <span>اشتراک</span>
                           </button>
+                          <Link
+                            href={`/property/${prop.id}/edit`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 text-[11px] font-bold transition-colors"
+                            title="ویرایش کامل آگهی"
+                          >
+                            <Edit3 className="w-3 h-3" />
+                            <span>ویرایش</span>
+                          </Link>
                           <Link
                             href={`/property/${prop.id}`}
                             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-teal-500 hover:text-slate-950 text-slate-200 text-[11px] font-bold transition-colors"

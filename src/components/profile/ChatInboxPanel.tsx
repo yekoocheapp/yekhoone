@@ -488,18 +488,18 @@ function FullScreenChatInbox({
         >
           {/* Conversations List */}
           <div
-            className={`lg:col-span-4 rounded-3xl bg-slate-900/70 border border-slate-800 overflow-hidden flex flex-col ${
+            className={`lg:col-span-4 rounded-3xl bg-slate-950/90 border border-sky-500/20 shadow-2xl overflow-hidden flex flex-col ${
               fullScreen
                 ? `${mobileShowThread ? "hidden lg:flex" : "flex"} h-full min-h-0`
                 : "max-h-[600px]"
             }`}
           >
-            <div className="p-3 border-b border-slate-800 bg-slate-950/60 space-y-2.5 shrink-0">
+            <div className="p-3.5 border-b border-slate-800 bg-slate-900/95 backdrop-blur-md space-y-2.5 shrink-0">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-black text-slate-200">
+                <div className="flex items-center gap-2 text-xs font-black text-slate-100">
                   <span>گفتگوهای فعال ({formatPersianNumber(conversations.length)})</span>
                   {totalUnread > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black">
+                    <span className="px-2 py-0.5 rounded-full bg-sky-500 text-slate-950 text-[10px] font-black shadow-sm shadow-sky-500/30">
                       {formatPersianNumber(totalUnread)}
                     </span>
                   )}
@@ -509,7 +509,7 @@ function FullScreenChatInbox({
                     type="button"
                     onClick={fetchConversations}
                     title="به‌روزرسانی گفتگوها"
-                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-400 transition-colors cursor-pointer"
+                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-sky-500/20 text-sky-400 transition-colors cursor-pointer"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
                   </button>
@@ -524,7 +524,7 @@ function FullScreenChatInbox({
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="جستجو در نام، آگهی یا محله..."
-                  className="w-full h-9 pr-9 pl-8 rounded-xl bg-slate-900 border border-slate-800 focus:border-amber-500/60 focus:outline-none text-xs text-slate-100 placeholder:text-slate-500 transition-colors"
+                  className="w-full h-9 pr-9 pl-8 rounded-xl bg-slate-950/90 border border-slate-800 focus:border-sky-500/60 focus:outline-none text-xs text-slate-100 placeholder:text-slate-500 transition-colors"
                 />
                 {searchQuery && (
                   <button
@@ -555,8 +555,8 @@ function FullScreenChatInbox({
                       onClick={() => handleSelectConversation(conv.id)}
                       className={`w-full text-right p-3.5 transition-colors flex items-start gap-3 cursor-pointer ${
                         isSelected
-                          ? "bg-amber-500/10 border-r-2 border-r-amber-400"
-                          : "hover:bg-slate-800/50"
+                          ? "bg-sky-500/12 border-r-2 border-r-sky-400"
+                          : "hover:bg-slate-900/70"
                       }`}
                     >
                       <div className="relative w-12 h-12 rounded-xl overflow-hidden bg-slate-950 border border-slate-800 shrink-0">
@@ -587,13 +587,13 @@ function FullScreenChatInbox({
                               {isOnline ? "آنلاین" : "آفلاین"}
                             </span>
                             {conv.unreadCount > 0 && (
-                              <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black">
+                              <span className="px-1.5 py-0.5 rounded-full bg-sky-500 text-slate-950 text-[10px] font-black shadow-sm shadow-sky-500/25">
                                 {formatPersianNumber(conv.unreadCount)}
                               </span>
                             )}
                           </div>
                         </div>
-                        <p className="text-[11px] font-semibold text-amber-300/90 truncate">
+                        <p className="text-[11px] font-semibold text-sky-300/90 truncate">
                           {conv.property.title}
                         </p>
                         <p className="text-[11px] text-slate-400 truncate">
@@ -614,7 +614,7 @@ function FullScreenChatInbox({
 
           {/* Active Conversation Thread */}
           <div
-            className={`lg:col-span-8 rounded-3xl bg-slate-900/70 border border-slate-800 overflow-hidden flex flex-col ${
+            className={`lg:col-span-8 rounded-3xl bg-slate-950 border border-sky-500/25 shadow-2xl overflow-hidden flex flex-col ${
               fullScreen
                 ? `${mobileShowThread ? "flex" : "hidden lg:flex"} h-full min-h-0`
                 : "max-h-[600px]"
@@ -622,91 +622,98 @@ function FullScreenChatInbox({
           >
             {activeConv ? (
               <>
-                <div className="px-4 sm:px-5 py-3.5 bg-slate-950/70 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0">
-                  <div className="flex items-center gap-2.5 min-w-0">
+                <div className="px-4 sm:px-5 py-3.5 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
+                  <div className="flex items-center gap-3 min-w-0">
                     {fullScreen && (
                       <button
                         type="button"
                         onClick={() => setMobileShowThread(false)}
                         aria-label="بازگشت به لیست گفتگوها"
-                        className="lg:hidden p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 shrink-0 cursor-pointer"
+                        className="lg:hidden w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center shrink-0 cursor-pointer"
                       >
                         <ArrowRight className="w-4 h-4" />
                       </button>
                     )}
-                    <div className="min-w-0 space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h4 className="text-sm font-black text-white truncate">
-                        {activeConv.otherParty.fullName}
-                      </h4>
-                      {activeConv.otherParty.isTyping ? (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/15 text-sky-300 border border-sky-500/35">
-                          <span>{activeConv.otherParty.fullName} در حال تایپ...</span>
+
+                    <div className="relative w-11 h-11 rounded-2xl bg-gradient-to-br from-sky-500/25 to-slate-900 border border-sky-500/40 text-sky-300 flex items-center justify-center text-base font-black shrink-0 shadow-md shadow-sky-500/15">
+                      {(activeConv.otherParty.fullName || "ک").trim().charAt(0)}
+                      <span
+                        className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-slate-900 ${
+                          activeConv.otherParty.isOnline ? "bg-emerald-400 animate-pulse" : "bg-slate-500"
+                        }`}
+                      />
+                    </div>
+
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h4 className="text-sm sm:text-base font-black text-white truncate">
+                          {activeConv.otherParty.fullName}
+                        </h4>
+                        <span className="px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700/70 text-[10px] font-bold text-slate-300">
+                          {activeConv.isOwner ? "متقاضی آگهی شما" : "آگهی‌دهنده"}
                         </span>
-                      ) : (
-                        <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                            activeConv.otherParty.isOnline
-                              ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35"
-                              : "bg-slate-800 text-slate-300 border-slate-700"
-                          }`}
-                        >
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                              activeConv.otherParty.isOnline
-                                ? "bg-emerald-400 animate-pulse"
-                                : "bg-slate-500"
-                            }`}
-                          />
-                          <span>
-                            {activeConv.otherParty.isOnline
-                              ? "آنلاین (گفتگوی زنده)"
-                              : formatLastSeenFa(activeConv.otherParty.lastSeenAt)}
+                      </div>
+                      <p className="text-[11px] flex items-center gap-1.5 mt-0.5 truncate">
+                        {activeConv.otherParty.isTyping ? (
+                          <span className="text-sky-300 font-bold">در حال تایپ...</span>
+                        ) : activeConv.otherParty.isOnline ? (
+                          <span className="text-emerald-400 font-bold inline-flex items-center gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                            آنلاین
                           </span>
-                        </span>
-                      )}
-                      <span className="px-2 py-0.5 rounded-md bg-slate-800 text-[10px] font-bold text-slate-300">
-                        {activeConv.isOwner ? "متقاضی آگهی شما" : "آگهی‌دهنده"}
-                      </span>
+                        ) : (
+                          <span className="text-slate-400 truncate">
+                            {formatLastSeenFa(activeConv.otherParty.lastSeenAt)}
+                          </span>
+                        )}
+                      </p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
-                      <span className="truncate max-w-[240px]">{activeConv.propertyTitle}</span>
-                      <span>•</span>
-                      <span className="inline-flex items-center gap-1 text-amber-300/90">
-                        <Clock className="w-3 h-3" />
-                        <span>ساعات معمول پاسخگویی: {activeConv.chatHoursLabel}</span>
-                      </span>
-                    </div>
-                  </div>
                   </div>
 
                   <Link
                     href={`/property/${activeConv.propertyId}`}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-bold border border-slate-700/70 shrink-0"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-sky-500/20 text-sky-300 text-xs font-bold border border-slate-700/80 hover:border-sky-500/40 transition-colors shrink-0"
                   >
                     <span>مشاهده آگهی</span>
                     <ExternalLink className="w-3.5 h-3.5" />
                   </Link>
                 </div>
 
+                {/* Compact Property & Hours Context Strip */}
+                <div className="px-4 sm:px-5 py-2 bg-slate-900/60 border-b border-slate-800/80 flex items-center justify-between gap-2 text-[11px] shrink-0">
+                  <div className="flex items-center gap-1.5 min-w-0 text-slate-300">
+                    <MessageSquare className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                    <span className="truncate font-semibold">{activeConv.propertyTitle}</span>
+                  </div>
+                  <span className="inline-flex items-center gap-1 text-[10px] text-slate-400 shrink-0 whitespace-nowrap">
+                    <Clock className="w-3 h-3 text-sky-400" />
+                    <span>{activeConv.chatHoursLabel}</span>
+                  </span>
+                </div>
+
                 {!activeConv.otherParty.isOnline && (
-                  <div className="px-4 py-2 bg-slate-950/90 border-b border-slate-800/80 text-[11px] text-slate-300 flex items-center gap-2">
-                    <Bell className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                    <span>
-                      {activeConv.otherParty.fullName} در حال حاضر آفلاین است ({formatLastSeenFa(activeConv.otherParty.lastSeenAt)})؛ پاسخ شما ثبت شده و در اعلان‌های او نمایش داده می‌شود.
+                  <div className="px-4 sm:px-5 py-2 bg-sky-950/35 border-b border-sky-500/20 text-[11px] text-sky-200/90 flex items-center gap-2 shrink-0">
+                    <Bell className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                    <span className="truncate">
+                      {activeConv.otherParty.fullName} آفلاین است؛ پاسخ شما در اعلان‌های او نمایش داده می‌شود.
                     </span>
                   </div>
                 )}
 
-                {/* Messages */}
-                <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-950/40 min-h-[300px]">
+                {/* Messages (Exact radial sky glow from SystemSupportDrawer) */}
+                <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-5 space-y-4 bg-[radial-gradient(ellipse_at_top,_rgba(14,165,233,0.08),_transparent_58%)] min-h-[300px]">
                   {loadingMsgs ? (
                     <div className="py-12 text-center text-xs text-slate-400">
                       در حال بارگذاری پیام‌ها...
                     </div>
                   ) : messages.length === 0 ? (
-                    <div className="py-12 text-center text-xs text-slate-500">
-                      هنوز پیامی در این گفتگو ارسال نشده است.
+                    <div className="py-16 text-center space-y-3">
+                      <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-sky-500/20 to-slate-900 border border-sky-500/35 text-sky-300 flex items-center justify-center mx-auto text-xl font-black shadow-md shadow-sky-950/50">
+                        {(activeConv.otherParty.fullName || "ک").trim().charAt(0)}
+                      </div>
+                      <p className="text-xs text-slate-400">
+                        هنوز پیامی در این گفتگو ارسال نشده است.
+                      </p>
                     </div>
                   ) : (
                     messages.map((m) => (
@@ -722,9 +729,12 @@ function FullScreenChatInbox({
 
                   {/* Live Typing Bubble on Receiver Side (Right in RTL) */}
                   {activeConv.otherParty.isTyping && (
-                    <div className="flex justify-start">
-                      <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl rounded-tr-sm bg-slate-800/90 border border-sky-500/30 text-[11px] text-sky-300 font-semibold">
-                        <span>{activeConv.otherParty.fullName} در حال تایپ</span>
+                    <div className="flex items-start gap-2.5 justify-start">
+                      <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-500/20 to-slate-900 border border-sky-500/30 text-sky-300 flex items-center justify-center text-xs font-black shrink-0">
+                        {(activeConv.otherParty.fullName || "ک").trim().charAt(0)}
+                      </div>
+                      <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl rounded-tr-sm bg-slate-900/95 border border-sky-500/35 shadow-lg text-[11px] text-sky-300 font-semibold">
+                        <span>در حال تایپ</span>
                         <span className="inline-flex items-center gap-0.5">
                           <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-bounce [animation-delay:0ms]" />
                           <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-bounce [animation-delay:150ms]" />
@@ -738,7 +748,7 @@ function FullScreenChatInbox({
                 </div>
 
                 {/* Footer: 5s Circular Undo Bar + Edit Bar OR Rich Composer */}
-                <div className="p-3 bg-slate-950/80 border-t border-slate-800 space-y-2">
+                <div className="px-4 py-3.5 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 space-y-2 shrink-0">
                   {sendError && (
                     <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
                       <AlertCircle className="w-4 h-4 shrink-0" />

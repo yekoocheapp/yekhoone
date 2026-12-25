@@ -36,6 +36,13 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: "لطفاً ابتدا وارد حساب کاربری خود شوید." }, { status: 401 });
     }
 
+    if (user.role === "admin") {
+      return NextResponse.json(
+        { error: "تغییر رسته کاربری حساب‌های مدیریت از طریق وب مجاز نیست؛ از دستور CLI سرور (`npm run admin:manage`) استفاده کنید." },
+        { status: 403 }
+      );
+    }
+
     if (isAgentRestrictedAsGuest(user)) {
       return NextResponse.json({ error: AGENT_GUEST_RESTRICTION_MESSAGE }, { status: 403 });
     }

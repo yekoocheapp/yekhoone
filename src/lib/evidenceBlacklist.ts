@@ -435,3 +435,98 @@ export async function deletePropertyAndMedia(params: {
     removedFilesCount
   };
 }
+
+/**
+ * Reusable standalone user ban/blacklist + token revocation + optional legal SMS + neutral network alerts.
+ * Admin accounts are strictly protected from web-initiated banning.
+ */
+export async function banAndBlacklistUser(params: {
+  userId: string;
+  reason: string;
+  adminUser: { id: string; fullName: string; role: string };
+  evidenceId?: string | null;
+  sendLegalSms?: boolean;
+  notifyNetwork?: boolean;
+  suspendOtherListings?: boolean;
+}) {
+  const user = await prisma.user.findUnique({ where: { id: params.userId } });
+  if (!user) throw new Error("USER_NOT_FOUND");
+  if (user.role === "admin") throw new Error("CANNOT_BAN_ADMIN");
+
+  const canonPhone = canonicalizePhone(user.phone) || canonicalizePhone(user.contact);
+  const normContact = user.contact.includes("@")
+    ? user.contact.trim().toLowerCase()
+    : normalizeIranMobile(user.contact.trim());
+
+  let smsSent = false;
+  let smsProvider = "";
+  if (params.sendLegalSms && canonPhone) {
+    const smsRes = await sendAccountBanLegalNoticeSms({ phone: canonPhone });
+    smsSent = smsRes.delivered;
+    smsProvider = smsRes.provider;
+  }
+
+  const existing = await prisma.blacklistedIdentifier.findFirst({
+    where: {
+      OR: [...(canonPhone ? [{ phone: canonPhone }] : []), { contact: normContact }]
+    }
+  });
+
+  if (existing) {
+    await prisma.blacklistedIdentifier.update({
+      where: { id: existing.id },
+      data: {
+        isActive: true,
+        userId: user.id,
+        userName: user.fullName,
+        reason: params.reason,
+        evidenceId: params.evidenceId || existing.evidenceId,
+        bannedBy: params.adminUser.fullName,
+        smsSent: existing.smsSent || smsSent
+      }
+    });
+  } else {
+    await prisma.blacklistedIdentifier.create({
+      data: {
+        phone: canonPhone,
+        contact: normContact,
+        userId: user.id,
+        userName: user.fullName,
+        reason: params.reason,
+        evidenceId: params.evidenceId || null,
+        bannedBy: params.adminUser.fullName,
+        isActive: true,
+        smsSent
+      }
+    });
+  }
+
+  const revoked = await prisma.refreshToken.updateMany({
+    where: { userId: user.id, revokedAt: null },
+    data: { revokedAt: new Date() }
+  });
+
+  let notifiedAgencyManagers = 0;
+  let notifiedRecentContacts = 0;
+  let suspendedOtherListings = 0;
+  if (params.notifyNetwork !== false || params.suspendOtherListings) {
+    const netRes = await notifyOffenderNetwork({
+      offenderUserId: user.id,
+      offenderFullName: user.fullName,
+      adminActor: params.adminUser,
+      suspendOtherListings: Boolean(params.suspendOtherListings)
+    });
+    notifiedAgencyManagers = netRes.notifiedAgencyManagers;
+    notifiedRecentContacts = netRes.notifiedRecentContacts;
+    suspendedOtherListings = netRes.suspendedOtherListings;
+  }
+
+  return {
+    smsSent,
+    smsProvider,
+    revokedTokens: revoked.count,
+    notifiedAgencyManagers,
+    notifiedRecentContacts,
+    suspendedOtherListings
+  };
+}

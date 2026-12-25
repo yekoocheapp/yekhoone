@@ -41,7 +41,8 @@ const hasLatestModels = Boolean(
   "financeSettings" in existingPrisma &&
   "financeEntry" in existingPrisma &&
   "financeInvoice" in existingPrisma &&
-  "paymentTransaction" in existingPrisma
+  "paymentTransaction" in existingPrisma &&
+  "adminUserNote" in existingPrisma
 );
 
 function createPrismaClient(): PrismaClient {

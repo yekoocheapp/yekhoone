@@ -51,12 +51,16 @@ import {
   Sparkles,
   Sparkles as SparklesIcon,
   User,
-  Lock
+  Lock,
+  Flag,
+  Edit3
 } from "lucide-react";
 import VirtualTourViewer from "@/components/VirtualTourViewer";
 import VideoTourPlayer from "@/components/VideoTourPlayer";
 import NotificationBell from "@/components/NotificationBell";
 import PropertyChatModal from "@/components/PropertyChatModal";
+import ReportViolationModal from "@/components/ReportViolationModal";
+import AvailabilityReportModal from "@/components/AvailabilityReportModal";
 import {
   formatAllowedHoursLabel,
   isChatAllowedByPreference,
@@ -87,6 +91,8 @@ export default function PropertyDetailPage() {
   const [shareCopied, setShareCopied] = useState<boolean>(false);
   const [shareModalOpen, setShareModalOpen] = useState<boolean>(false);
   const [chatModalOpen, setChatModalOpen] = useState<boolean>(false);
+  const [reportModalOpen, setReportModalOpen] = useState<boolean>(false);
+  const [availabilityModalOpen, setAvailabilityModalOpen] = useState<boolean>(false);
 
   const handleShareProperty = () => {
     setShareModalOpen(true);
@@ -1318,6 +1324,16 @@ export default function PropertyDetailPage() {
                 </button>
 
                 {/* Secondary Quick Actions inside Sticky Card: Save & Share */}
+                {(property as Property & { canEdit?: boolean }).canEdit && (
+                  <Link
+                    href={`/property/${property.id}/edit`}
+                    className="w-full py-2.5 px-3 rounded-xl text-xs font-black bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 transition-all flex items-center justify-center gap-2"
+                  >
+                    <Edit3 className="w-4 h-4 shrink-0" />
+                    <span>ویرایش کامل آگهی</span>
+                  </Link>
+                )}
+
                 <div className="grid grid-cols-2 gap-2 pt-1">
                   <button
                     type="button"
@@ -1353,6 +1369,28 @@ export default function PropertyDetailPage() {
                     )}
                   </button>
                 </div>
+
+                {/* Trust & Market Freshness Actions (hidden for listing owner/editor) */}
+                {!(property as Property & { canEdit?: boolean }).canEdit && (
+                  <div className="grid grid-cols-2 gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setAvailabilityModalOpen(true)}
+                      className="py-2 px-3 rounded-xl text-[11px] font-bold bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/25 hover:border-amber-500/45 text-amber-300 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Clock className="w-3.5 h-3.5 shrink-0" />
+                      <span>ملک واگذار شده؟</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setReportModalOpen(true)}
+                      className="py-2 px-3 rounded-xl text-[11px] font-bold bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 hover:border-rose-500/45 text-rose-300 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Flag className="w-3.5 h-3.5 shrink-0" />
+                      <span>گزارش تخلف</span>
+                    </button>
+                  </div>
+                )}
 
                 <p className="text-[11px] text-slate-500 text-center leading-relaxed">
                   🛡️ تمامی اطلاعات این آگهی توسط تیم بازرسی «یه خونه» بررسی شده است. بدون پرداخت کمیسیون به پلتفرم.
@@ -1422,6 +1460,22 @@ export default function PropertyDetailPage() {
         chatHoursAllDay={property.chatHoursAllDay}
         chatStartHour={property.chatStartHour}
         chatEndHour={property.chatEndHour}
+      />
+
+      {/* ==================== REPORT & AVAILABILITY MODALS ==================== */}
+      <ReportViolationModal
+        open={reportModalOpen}
+        onClose={() => setReportModalOpen(false)}
+        targetType="property"
+        targetId={property.id}
+        targetTitle={property.title}
+        targetPreviewText={`${property.title} — ${property.district}`}
+      />
+      <AvailabilityReportModal
+        open={availabilityModalOpen}
+        onClose={() => setAvailabilityModalOpen(false)}
+        propertyId={property.id}
+        propertyTitle={property.title}
       />
 
       {/* ==================== BOOKING MODAL ==================== */}
