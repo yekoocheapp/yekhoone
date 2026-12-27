@@ -12,7 +12,7 @@ import { usePathname, useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Notifications from "expo-notifications";
 import * as Haptics from "expo-haptics";
-import { MessageSquare, X } from "lucide-react-native";
+import { Bell, MessageSquare, X } from "lucide-react-native";
 import { apiClient } from "../services/api";
 import { useApp } from "../context/AppContext";
 import { COLORS, FONTS, RADIUS } from "../theme/tokens";
@@ -65,7 +65,8 @@ function formatMessagePreview(msg?: { body?: string; messageType?: string } | nu
 }
 
 interface ToastState {
-  conversationId: string;
+  kind: "chat" | "notification";
+  targetRoute: string;
   senderName: string;
   propertyTitle: string;
   preview: string;
@@ -73,7 +74,7 @@ interface ToastState {
 }
 
 export function ChatNotificationWatcher() {
-  const { user, setUnreadChatCount } = useApp();
+  const { user, setUnreadChatCount, setUnreadNotificationCount } = useApp();
   const router = useRouter();
   const pathname = usePathname();
   const queryClient = useQueryClient();
@@ -81,6 +82,8 @@ export function ChatNotificationWatcher() {
   const pathnameRef = useRef(pathname);
   const lastSeenMapRef = useRef<Map<string, string>>(new Map());
   const seededRef = useRef(false);
+  const seenNotifIdsRef = useRef<Set<string>>(new Set());
+  const notifSeededRef = useRef(false);
   const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const slideAnim = useRef(new Animated.Value(-120)).current;
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -118,7 +121,7 @@ export function ChatNotificationWatcher() {
     }, 4500);
   };
 
-  // Setup Android high-priority notification channel + tap deep-linking
+  // Setup Android high-priority notification channels + tap deep-linking
   useEffect(() => {
     if (Platform.OS === "android") {
       Notifications.setNotificationChannelAsync("chat-messages", {
@@ -127,14 +130,26 @@ export function ChatNotificationWatcher() {
         vibrationPattern: [0, 200, 120, 200],
         lightColor: "#f59e0b",
       }).catch(() => undefined);
+      Notifications.setNotificationChannelAsync("system-alerts", {
+        name: "اعلان‌ها و هشدارهای رسمی یه خونه",
+        importance: Notifications.AndroidImportance.MAX,
+        vibrationPattern: [0, 220, 100, 220],
+        lightColor: "#38bdf8",
+      }).catch(() => undefined);
     }
 
     const sub = Notifications.addNotificationResponseReceivedListener((response) => {
       const data = response.notification.request.content.data as
-        | { conversationId?: string }
+        | { conversationId?: string; targetRoute?: string; notifType?: string; propertyId?: number }
         | undefined;
-      if (data?.conversationId) {
+      if (data?.targetRoute) {
+        router.push(data.targetRoute as never);
+      } else if (data?.conversationId) {
         router.push(`/chat/${data.conversationId}`);
+      } else if (data?.notifType?.startsWith("neshasst")) {
+        router.push("/neshasst" as never);
+      } else if (data?.propertyId) {
+        router.push(`/property/${data.propertyId}`);
       }
     });
 
@@ -148,7 +163,10 @@ export function ChatNotificationWatcher() {
     if (!user || user.isRestrictedAsGuest) {
       seededRef.current = false;
       lastSeenMapRef.current.clear();
+      notifSeededRef.current = false;
+      seenNotifIdsRef.current.clear();
       setUnreadChatCount(0);
+      setUnreadNotificationCount(0);
       return;
     }
 
@@ -220,7 +238,8 @@ export function ChatNotificationWatcher() {
           );
 
           showToast({
-            conversationId: c.id,
+            kind: "chat",
+            targetRoute: `/chat/${c.id}`,
             senderName,
             propertyTitle,
             preview,
@@ -233,8 +252,86 @@ export function ChatNotificationWatcher() {
               subtitle: propertyTitle,
               body: preview,
               ...(Platform.OS === "ios" ? { sound: true } : {}),
-              data: { type: "chat", conversationId: c.id, propertyId: c.propertyId },
+              data: {
+                type: "chat",
+                conversationId: c.id,
+                propertyId: c.propertyId,
+                targetRoute: `/chat/${c.id}`,
+              },
               ...(Platform.OS === "android" ? { channelId: "chat-messages" } : {}),
+            },
+            trigger: null,
+          }).catch(() => undefined);
+        }
+      } catch {
+        // Silent retry next interval
+      }
+
+      // Also poll system / Neshasst / official support notifications
+      try {
+        const nRes = await apiClient.getNotifications();
+        if (cancelled || !nRes?.notifications) return;
+
+        queryClient.setQueryData(["notifications", user.id], nRes);
+        setUnreadNotificationCount(Number(nRes.unreadCount || 0));
+
+        const seen = seenNotifIdsRef.current;
+        if (!notifSeededRef.current) {
+          for (const n of nRes.notifications) {
+            seen.add(n.id);
+          }
+          notifSeededRef.current = true;
+          return;
+        }
+
+        for (const n of nRes.notifications) {
+          if (seen.has(n.id)) continue;
+          seen.add(n.id);
+          if (n.isRead) continue;
+
+          const targetRoute = n.type.startsWith("neshasst")
+            ? "/neshasst"
+            : n.type.startsWith("system_") ||
+                n.type.startsWith("offender_") ||
+                n.type === "report_resolved" ||
+                n.type === "ticket_reply" ||
+                n.type === "admin_notice" ||
+                n.type === "moderation_notice"
+              ? "/notifications"
+              : n.propertyId
+                ? `/property/${n.propertyId}`
+                : "/notifications";
+
+          const accentColor = n.type.startsWith("offender_")
+            ? "#e11d48"
+            : n.type.startsWith("neshasst")
+              ? "#f59e0b"
+              : "#0ea5e9";
+
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
+            () => undefined
+          );
+
+          showToast({
+            kind: "notification",
+            targetRoute,
+            senderName: n.title,
+            propertyTitle: "اعلان سامانه یه‌خونه",
+            preview: n.message,
+            avatarColor: accentColor,
+          });
+
+          Notifications.scheduleNotificationAsync({
+            content: {
+              title: n.title,
+              body: n.message,
+              ...(Platform.OS === "ios" ? { sound: true } : {}),
+              data: {
+                notifType: n.type,
+                propertyId: n.propertyId ?? undefined,
+                targetRoute,
+              },
+              ...(Platform.OS === "android" ? { channelId: "system-alerts" } : {}),
             },
             trigger: null,
           }).catch(() => undefined);
@@ -276,21 +373,27 @@ export function ChatNotificationWatcher() {
     >
       <Pressable
         onPress={() => {
-          const targetId = toast.conversationId;
+          const targetRoute = toast.targetRoute;
           hideToast();
-          router.push(`/chat/${targetId}`);
+          router.push(targetRoute as never);
         }}
         style={styles.toastCard}
       >
         <View style={[styles.avatar, { backgroundColor: toast.avatarColor }]}>
           <Text style={styles.avatarText}>
-            {(toast.senderName || "ک").trim().slice(0, 1)}
+            {toast.kind === "notification"
+              ? "ی"
+              : (toast.senderName || "ک").trim().slice(0, 1)}
           </Text>
         </View>
 
         <View style={styles.toastBody}>
           <View style={styles.toastTitleRow}>
-            <MessageSquare size={12} color={COLORS.amber} />
+            {toast.kind === "notification" ? (
+              <Bell size={12} color={COLORS.skyLight} />
+            ) : (
+              <MessageSquare size={12} color={COLORS.amber} />
+            )}
             <Text style={styles.senderName} numberOfLines={1}>
               {toast.senderName}
             </Text>

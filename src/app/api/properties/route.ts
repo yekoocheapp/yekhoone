@@ -71,6 +71,98 @@ export async function GET(request: Request) {
     const search = searchParams.get("search");
     const onlyVirtualTour = searchParams.get("virtualTour") === "true";
 
+    const mine = searchParams.get("mine") === "true" || searchParams.get("mine") === "1";
+
+    if (mine) {
+      if (!currentUser) {
+        return NextResponse.json(
+          { error: "برای مشاهده آگهی‌های خودتان لطفاً ابتدا وارد حساب کاربری شوید." },
+          { status: 401 }
+        );
+      }
+
+      const mineWhere =
+        currentUser.role === "agency" && currentUser.agencyId
+          ? { OR: [{ userId: currentUser.id }, { agencyId: currentUser.agencyId }] }
+          : { userId: currentUser.id };
+
+      const myRows = await prisma.property.findMany({
+        where: mineWhere,
+        include: {
+          barterTerms: true,
+          partnershipTerms: true,
+          agency: {
+            select: { id: true, name: true, phone: true, isVerified: true }
+          },
+          _count: {
+            select: { favorites: true }
+          }
+        },
+        orderBy: { createdAt: "desc" }
+      });
+
+      const myFormatted = myRows.map((p) => {
+        let tags: string[] = [];
+        try {
+          tags = p.tags ? JSON.parse(p.tags) : [];
+        } catch {
+          tags = [];
+        }
+        const isBuyerDemand =
+          p.agentRole === "متقاضی" ||
+          p.agencyName === "درخواست متقاضی" ||
+          (Array.isArray(tags) && tags.includes("درخواست متقاضی"));
+
+        let images: string[] = [];
+        if (isBuyerDemand) {
+          images = ["/buyer-request-search.jpg"];
+        } else {
+          try {
+            const raw = p.images ? JSON.parse(p.images) : [];
+            if (Array.isArray(raw)) {
+              images = raw.filter(
+                (img: unknown): img is string => typeof img === "string" && img.trim().length > 0
+              );
+            }
+          } catch {
+            images = [];
+          }
+          if (images.length === 0) {
+            images = ["/property-default-cover.svg"];
+          }
+        }
+
+        let virtualTour: Record<string, unknown> | null = null;
+        try {
+          virtualTour = p.virtualTourData ? JSON.parse(p.virtualTourData) : null;
+        } catch {
+          virtualTour = null;
+        }
+
+        const { _count, ...restProp } = p;
+        return {
+          ...restProp,
+          province: p.province || DEFAULT_PROVINCE,
+          city: p.city || DEFAULT_CITY,
+          images,
+          tags,
+          virtualTour,
+          videoUrl: p.videoTourUrl,
+          viewsCount: p.viewsCount || 0,
+          favoritesCount: _count?.favorites || 0,
+          canEdit: true,
+          moderationStatus: p.moderationStatus || "approved",
+          moderationReason: p.moderationComment || null
+        };
+      });
+
+      return NextResponse.json({
+        success: true,
+        count: myFormatted.length,
+        properties: myFormatted
+      });
+    }
+
     // Build where clause - public view only serves approved listings
     const where: Record<string, unknown> = {
       moderationStatus: "approved"

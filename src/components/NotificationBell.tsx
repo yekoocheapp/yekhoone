@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { Bell, Bookmark, MessageSquare, Share2, CheckCheck, Clock, ExternalLink, UserPlus, CheckCircle2, AlertTriangle, ShieldCheck } from "lucide-react";
+import { Bell, Bookmark, MessageSquare, Share2, CheckCheck, Clock, ExternalLink, UserPlus, CheckCircle2, AlertTriangle, ShieldCheck, Video } from "lucide-react";
 import { useUser } from "@/context/UserContext";
 import SystemSupportDrawer from "@/components/SystemSupportDrawer";
 import VerifiedBadge from "@/components/VerifiedBadge";
@@ -334,6 +334,8 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
                         <img src="/logo.jpg" alt="یه‌خونه" className="w-full h-full object-cover" />
                       ) : item.type === "chat" ? (
                         <MessageSquare className="w-4 h-4" />
+                      ) : item.type === "neshasst_scheduled" || item.type === "neshasst_live" ? (
+                        <Video className="w-4 h-4 text-amber-300" />
                       ) : item.type === "property_share" ? (
                         <Share2 className="w-4 h-4" />
                       ) : item.type === "agency_agent_request" || item.type === "agency_invitation_received" ? (
@@ -371,6 +373,11 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
                       ) : item.type === "chat" ? (
                         <span className="inline-flex items-center gap-1 text-[10px] font-bold text-sky-400">
                           <span>مشاهده و پاسخ در چت</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </span>
+                      ) : item.type === "neshasst_scheduled" || item.type === "neshasst_live" ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-300">
+                          <span>ورود به اتاق نشست آنلاین</span>
                           <ExternalLink className="w-3 h-3" />
                         </span>
                       ) : item.type === "agency_agent_request" ? (
@@ -424,7 +431,9 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
                 }
 
                 const targetHref =
-                  item.type === "chat"
+                  item.type === "neshasst_scheduled" || item.type === "neshasst_live"
+                    ? "/neshasst"
+                    : item.type === "chat"
                     ? item.propertyId
                       ? `/profile?tab=chat&openProperty=${item.propertyId}`
                       : "/profile?tab=chat"

@@ -200,6 +200,9 @@ export interface PropertyItem {
   meritTier?: string;
   meritTierLabel?: string;
   priceDiffPercent?: number | null;
+  moderationStatus?: string | null;
+  moderationReason?: string | null;
+  canEdit?: boolean;
   createdAt?: string;
   barterTerms?: BarterTermsItem | null;
   partnershipTerms?: PartnershipTermsItem | null;
@@ -408,5 +411,50 @@ export interface NotificationItem {
   message: string;
   propertyId: number | null;
   isRead: boolean;
+  createdAt: string;
+}
+
+export interface NeshasstSessionSummary {
+  id: string;
+  propertyId: number;
+  title: string;
+  propertyAddress: string;
+  status: string;
+  roomMode: string;
+  privacyMode: string;
+  scheduledDate: string;
+  scheduledTime: string;
+  hostAgentName: string;
+  hostAgencyName: string;
+  buyerName: string;
+  sellerName: string;
+  onlineCount?: number;
+}
+
+export interface UserReportItem {
+  id: string;
+  targetType: string;
+  targetId: string;
+  reason: string;
+  description: string | null;
+  attachmentFiles: string[];
+  status: string;
+  actionTaken: string | null;
+  resolutionNote: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+}
+
+export interface SupportTicketItem {
+  id: string;
+  category: string;
+  targetType: string | null;
+  targetId: string | null;
+  subject: string;
+  description: string;
+  attachmentFiles: string[];
+  status: string;
+  adminResponse: string | null;
+  resolvedAt: string | null;
   createdAt: string;
 }

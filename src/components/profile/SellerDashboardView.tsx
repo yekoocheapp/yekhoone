@@ -1472,21 +1472,37 @@ export default function SellerDashboardView({
       {/* TAB 3: Neshasst Sessions */}
       {activeTab === "neshasst" && (
         <div className="space-y-6">
-          <div>
-            <h2 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
-              <Calendar className="w-5 h-5 text-blue-400" />
-              <span>اتاق جلسات نشست و قرارداد آنلاین</span>
-            </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              جلسات قرارداد رسمی هماهنگ‌شده با حضور شما (مالک)، متقاضی و سرپرست حقوقی دپارتمان.
-            </p>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
+                <Calendar className="w-5 h-5 text-blue-400" />
+                <span>اتاق جلسات نشست و قرارداد آنلاین</span>
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                برگزاری نشست مستقیم ۲ نفره با متقاضی یا شرکت در نشست‌های هماهنگ‌شده املاک.
+              </p>
+            </div>
+            <Link
+              href="/neshasst"
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/20 whitespace-nowrap shrink-0 self-start sm:self-auto"
+            >
+              <Plus className="w-4 h-4" />
+              <span>ورود / تنظیم اتاق نشست</span>
+            </Link>
           </div>
 
           {neshasstSessions.length === 0 ? (
-            <div className="text-center p-12 rounded-3xl bg-slate-900/40 border border-slate-800 max-w-md mx-auto space-y-3">
+            <div className="text-center p-12 rounded-3xl bg-slate-900/40 border border-slate-800 max-w-md mx-auto space-y-4">
               <Calendar className="w-12 h-12 text-slate-600 mx-auto" />
               <h3 className="text-sm font-bold text-white">جلسه نشست فعالی ثبت نشده است</h3>
-              <p className="text-xs text-slate-400">به محض توافق با یکی از خریداران، سرپرست دپارتمان اتاق قرارداد آنلاین را ایجاد می‌فرماید.</p>
+              <p className="text-xs text-slate-400">می‌توانید برای فایل ملکی خود یک نشست آنلاین مستقیم با متقاضی تنظیم کنید.</p>
+              <Link
+                href="/neshasst"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs"
+              >
+                <Plus className="w-4 h-4" />
+                <span>تنظیم اولین اتاق نشست</span>
+              </Link>
             </div>
           ) : (
             <div className="space-y-4">

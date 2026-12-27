@@ -53,7 +53,8 @@ import {
   User,
   Lock,
   Flag,
-  Edit3
+  Edit3,
+  Users
 } from "lucide-react";
 import VirtualTourViewer from "@/components/VirtualTourViewer";
 import VideoTourPlayer from "@/components/VideoTourPlayer";
@@ -61,6 +62,7 @@ import NotificationBell from "@/components/NotificationBell";
 import PropertyChatModal from "@/components/PropertyChatModal";
 import ReportViolationModal from "@/components/ReportViolationModal";
 import AvailabilityReportModal from "@/components/AvailabilityReportModal";
+import NeshasstCreateModal from "@/components/neshasst/NeshasstCreateModal";
 import {
   formatAllowedHoursLabel,
   isChatAllowedByPreference,
@@ -93,6 +95,7 @@ export default function PropertyDetailPage() {
   const [chatModalOpen, setChatModalOpen] = useState<boolean>(false);
   const [reportModalOpen, setReportModalOpen] = useState<boolean>(false);
   const [availabilityModalOpen, setAvailabilityModalOpen] = useState<boolean>(false);
+  const [neshasstCreateOpen, setNeshasstCreateOpen] = useState<boolean>(false);
 
   const handleShareProperty = () => {
     setShareModalOpen(true);
@@ -1325,13 +1328,25 @@ export default function PropertyDetailPage() {
 
                 {/* Secondary Quick Actions inside Sticky Card: Save & Share */}
                 {(property as Property & { canEdit?: boolean }).canEdit && (
-                  <Link
-                    href={`/property/${property.id}/edit`}
-                    className="w-full py-2.5 px-3 rounded-xl text-xs font-black bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 transition-all flex items-center justify-center gap-2"
-                  >
-                    <Edit3 className="w-4 h-4 shrink-0" />
-                    <span>ویرایش کامل آگهی</span>
-                  </Link>
+                  <div className="space-y-2">
+                    <Link
+                      href={`/property/${property.id}/edit`}
+                      className="w-full py-2.5 px-3 rounded-xl text-xs font-black bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 transition-all flex items-center justify-center gap-2"
+                    >
+                      <Edit3 className="w-4 h-4 shrink-0" />
+                      <span>ویرایش کامل آگهی</span>
+                    </Link>
+                    {currentRole !== "buyer" && currentRole !== "guest" && (
+                      <button
+                        type="button"
+                        onClick={() => setNeshasstCreateOpen(true)}
+                        className="w-full py-2.5 px-3 rounded-xl text-xs font-black bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <Users className="w-4 h-4 shrink-0" />
+                        <span>تنظیم اتاق نشست آنلاین</span>
+                      </button>
+                    )}
+                  </div>
                 )}
 
                 <div className="grid grid-cols-2 gap-2 pt-1">
@@ -1476,6 +1491,12 @@ export default function PropertyDetailPage() {
         onClose={() => setAvailabilityModalOpen(false)}
         propertyId={property.id}
         propertyTitle={property.title}
+      />
+      <NeshasstCreateModal
+        open={neshasstCreateOpen}
+        onClose={() => setNeshasstCreateOpen(false)}
+        defaultPropertyId={property.id}
+        defaultPropertyTitle={property.title}
       />
 
       {/* ==================== BOOKING MODAL ==================== */}

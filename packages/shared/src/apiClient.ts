@@ -6,6 +6,7 @@ import type {
   ChatMessageItem,
   DealType,
   MapPinItem,
+  NeshasstSessionSummary,
   NotificationItem,
   PendingAgencyJoinRequest,
   PlatformStats,
@@ -13,6 +14,8 @@ import type {
   PropertyItem,
   PublicAgencySummary,
   SavedSearchItem,
+  SupportTicketItem,
+  UserReportItem,
   UserSessionProfile,
 } from "./types";
 
@@ -41,6 +44,15 @@ export class YeKhooneApiError extends Error {
     this.payload = payload;
   }
 }
+
+const NO_REFRESH_AUTH_PATHS = [
+  "/api/auth/refresh",
+  "/api/auth/signin",
+  "/api/auth/signup",
+  "/api/auth/otp/",
+  "/api/auth/logout",
+  "/api/auth/mobile-logout",
+];
 
 export class YeKhooneApiClient {
   private baseUrl: string;
@@ -147,7 +159,11 @@ export class YeKhooneApiClient {
       headers,
     });
 
-    if (res.status === 401 && allowRefresh && !path.startsWith("/api/auth/")) {
+    if (
+      res.status === 401 &&
+      allowRefresh &&
+      !NO_REFRESH_AUTH_PATHS.some((p) => path.startsWith(p))
+    ) {
       const nextToken = await this.refreshAccessToken();
       if (nextToken) {
         return this.request<T>(path, init, false);
@@ -327,6 +343,19 @@ export class YeKhooneApiClient {
     );
   }
 
+  public async ensureFreshAccessToken(): Promise<string | null> {
+    try {
+      const res = await this.getMe();
+      if (res?.authenticated) {
+        const tok = await this.tokenStorage.getAccessToken();
+        if (tok) return tok;
+      }
+    } catch {
+      // Fall through to explicit refresh attempt
+    }
+    return await this.refreshAccessToken();
+  }
+
   public async logout(pushToken?: string) {
     const refreshToken = await this.tokenStorage.getRefreshToken();
     try {
@@ -360,14 +389,100 @@ export class YeKhooneApiClient {
   }
 
   public async getPropertyById(id: number | string) {
-    return this.request<{ success: boolean; property: PropertyItem }>(`/api/properties/${id}`);
+    return this.request<{ success: boolean; property: PropertyItem; canEdit?: boolean }>(
+      `/api/properties/${id}`
+    );
+  }
+
+  public async getMyProperties() {
+    return this.request<{ success: boolean; count?: number; properties: PropertyItem[] }>(
+      "/api/properties?mine=true"
+    );
   }
 
   public async createProperty(payload: Record<string, unknown>) {
-    return this.request<{ success: boolean; property: PropertyItem }>("/api/properties", {
+    return this.request<{
+      success: boolean;
+      property: PropertyItem;
+      message?: string;
+      moderationStatus?: string;
+    }>("/api/properties", {
       method: "POST",
       body: JSON.stringify(payload),
     });
+  }
+
+  public async updateProperty(id: number | string, payload: Record<string, unknown>) {
+    return this.request<{
+      success: boolean;
+      property: PropertyItem;
+      message?: string;
+      moderationStatus?: string;
+    }>(`/api/properties/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  // ==================== NESHASST, REPORTS & SUPPORT ====================
+  public async getNeshasstSessions() {
+    return this.request<{ success: boolean; sessions: NeshasstSessionSummary[] }>(
+      "/api/neshasst"
+    );
+  }
+
+  public async submitReport(payload: {
+    targetType: "property" | "user" | "agency" | "chat_message";
+    targetId: string | number;
+    reason: string;
+    description?: string;
+    attachmentFiles?: string[];
+  }) {
+    return this.request<{ success: boolean; message?: string; report?: UserReportItem }>(
+      "/api/reports",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    );
+  }
+
+  public async getMyReports() {
+    return this.request<{ success: boolean; reports: UserReportItem[] }>("/api/reports");
+  }
+
+  public async submitAvailabilityReport(
+    propertyId: number,
+    payload: { reason: "sold_or_rented" | "unavailable" | "wrong_number"; note?: string }
+  ) {
+    return this.request<{ success: boolean; message?: string }>(
+      `/api/properties/${propertyId}/availability-report`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    );
+  }
+
+  public async getSupportTickets() {
+    return this.request<{ success: boolean; tickets: SupportTicketItem[] }>("/api/tickets");
+  }
+
+  public async createSupportTicket(payload: {
+    category: string;
+    targetType?: string;
+    targetId?: string | number;
+    subject: string;
+    description: string;
+    attachmentFiles?: string[];
+  }) {
+    return this.request<{ success: boolean; message?: string; ticket?: SupportTicketItem }>(
+      "/api/tickets",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    );
   }
 
   public async getMapBounds(params: {
@@ -515,6 +630,13 @@ export class YeKhooneApiClient {
       notifications: NotificationItem[];
       unreadCount: number;
     }>("/api/notifications");
+  }
+
+  public async markNotificationRead(opts: { id?: string; markAll?: boolean }) {
+    return this.request<{ success: boolean; unreadCount: number }>("/api/notifications", {
+      method: "PATCH",
+      body: JSON.stringify(opts),
+    });
   }
 
   public async updateProfileLocation(province: string, city: string) {

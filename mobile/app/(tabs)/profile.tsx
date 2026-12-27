@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import {
   Alert,
+  Modal,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -11,24 +12,30 @@ import {
 import { useRouter } from "expo-router";
 import { Image } from "expo-image";
 import {
+  Bell,
   BellRing,
   Bookmark,
   Bot,
   Building2,
   Fingerprint,
+  LifeBuoy,
   LogOut,
   MapPin,
+  Settings,
   ShieldCheck,
   User,
+  X,
 } from "lucide-react-native";
 import { getRoleLabelFa, toPersianDigits } from "@yekhoone/shared";
 import { useApp } from "../../src/context/AppContext";
 import { apiClient, resolveMediaUrl } from "../../src/services/api";
 import { CityPickerModal } from "../../src/components/CityPickerModal";
+import { SafeModalWrapper } from "../../src/components/ui/SafeModalWrapper";
 import {
   AgencyTeamPanel,
   AgentAffiliationPanel,
   BrandLogoSection,
+  MyListingsPanel,
   PasswordSecurityPanel,
   VerifiedBlueTick,
 } from "../../src/components/profile/MobileProfilePanels";
@@ -41,6 +48,7 @@ export default function ProfileScreen() {
     activeProvince,
     activeCity,
     favoriteIds,
+    unreadNotificationCount,
     setLocation,
     detectLocationByGps,
     logout,
@@ -48,6 +56,7 @@ export default function ProfileScreen() {
     authenticateBiometric,
   } = useApp();
   const [cityModalOpen, setCityModalOpen] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [linkingBot, setLinkingBot] = useState(false);
 
   const linkMessengerBot = async (platform: "telegram" | "bale" | "rubika" | "eitaa") => {
@@ -77,10 +86,7 @@ export default function ProfileScreen() {
   const openNeshasstWithBiometrics = async () => {
     const ok = await authenticateBiometric("احراز هویت بیومتریک برای ورود به اتاق نشست قرارداد");
     if (ok) {
-      Alert.alert(
-        "اتاق نشست تایید شد",
-        "هویت شما با FaceID / اثرانگشت تأیید شد. نشست‌های فعال و پیش‌نویس قراردادها آماده دسترسی امن هستند."
-      );
+      router.push("/neshasst" as never);
     } else {
       Alert.alert("تأیید نشد", "احراز هویت بیومتریک لغو یا ناموفق بود.");
     }
@@ -163,6 +169,29 @@ export default function ProfileScreen() {
           </View>
         </Pressable>
 
+        <Pressable onPress={() => router.push("/notifications" as never)} style={styles.actionRow}>
+          <View style={[styles.actionIcon, { backgroundColor: "rgba(14,165,233,0.14)" }]}>
+            <Bell size={20} color={COLORS.skyLight} />
+          </View>
+          <View style={styles.actionText}>
+            <Text style={styles.actionTitle}>
+              اعلان‌ها و پیام‌های رسمی یه‌خونه
+              {unreadNotificationCount > 0 ? ` (${toPersianDigits(unreadNotificationCount)})` : ""}
+            </Text>
+            <Text style={styles.actionSub}>دعوت‌نامه‌های نشست، هشدارها و پاسخ پشتیبانی با تیک آبی</Text>
+          </View>
+        </Pressable>
+
+        <Pressable onPress={() => router.push("/support" as never)} style={styles.actionRow}>
+          <View style={[styles.actionIcon, { backgroundColor: "rgba(16,185,129,0.14)" }]}>
+            <LifeBuoy size={20} color={COLORS.emeraldLight} />
+          </View>
+          <View style={styles.actionText}>
+            <Text style={styles.actionTitle}>پشتیبانی، شکایات و اعتراض به تعلیق</Text>
+            <Text style={styles.actionSub}>ثبت تیکت، ارسال مدرک و پیگیری تاریخچه گزارش‌ها</Text>
+          </View>
+        </Pressable>
+
         {/* Role Command Center Quick Actions */}
         <View style={styles.sectionCard}>
           <View style={styles.sectionCardHead}>
@@ -173,17 +202,19 @@ export default function ProfileScreen() {
             <Pressable onPress={() => router.push("/(tabs)/submit")} style={styles.quickBtn}>
               <Text style={styles.quickBtnText}>+ ثبت ملک جدید</Text>
             </Pressable>
-            <Pressable onPress={() => router.push("/(tabs)/chat")} style={styles.quickBtn}>
-              <Text style={styles.quickBtnText}>گفتگوها و نشست‌ها</Text>
+            <Pressable onPress={() => router.push("/neshasst" as never)} style={styles.quickBtn}>
+              <Text style={styles.quickBtnText}>اتاق نشست آنلاین</Text>
             </Pressable>
           </View>
         </View>
 
-        {/* Agency / Developer Logo Uploader & Agent Affiliation / Team Management / Password */}
+        {/* My Listings + Edit + AI Moderation Status */}
+        {user ? <MyListingsPanel user={user} /> : null}
+
+        {/* Agency / Developer Logo Uploader & Agent Affiliation / Team Management */}
         {user ? <BrandLogoSection user={user} onUpdated={refreshUser} /> : null}
         {user ? <AgentAffiliationPanel user={user} onUpdated={refreshUser} /> : null}
         {user ? <AgencyTeamPanel user={user} /> : null}
-        {user ? <PasswordSecurityPanel user={user} onUpdated={refreshUser} /> : null}
 
         {/* Omni-Channel Messenger Bot Sync */}
         <View style={styles.sectionCard}>
@@ -216,19 +247,91 @@ export default function ProfileScreen() {
           </View>
         </View>
 
-        {user && (
+        {user ? (
           <Pressable
-            onPress={async () => {
-              await logout();
-              Alert.alert("خروج موفق", "توکن امنیتی این دستگاه با موفقیت باطل شد.");
-            }}
-            style={styles.logoutBtn}
+            onPress={() => setSettingsModalOpen(true)}
+            style={styles.actionRow}
           >
-            <LogOut size={16} color="#fda4af" />
-            <Text style={styles.logoutText}>خروج امن از حساب کاربری</Text>
+            <View style={[styles.actionIcon, { backgroundColor: "rgba(148,163,184,0.14)" }]}>
+              <Settings size={20} color={COLORS.textPrimary} />
+            </View>
+            <View style={styles.actionText}>
+              <Text style={styles.actionTitle}>تنظیمات حساب کاربری</Text>
+              <Text style={styles.actionSub}>رمز عبور، امنیت و خروج از حساب کاربری</Text>
+            </View>
           </Pressable>
-        )}
+        ) : null}
       </ScrollView>
+
+      {/* Account Settings Modal (Password + Exclusive Logout Entry) */}
+      <Modal
+        visible={Boolean(user && settingsModalOpen)}
+        transparent
+        animationType="slide"
+        statusBarTranslucent
+        onRequestClose={() => setSettingsModalOpen(false)}
+      >
+        <SafeModalWrapper
+          variant="sheet"
+          backgroundColor={COLORS.bg}
+          style={{
+            borderTopLeftRadius: 24,
+            borderTopRightRadius: 24,
+            borderTopWidth: 1,
+            borderColor: COLORS.border,
+            maxHeight: "88%",
+          }}
+        >
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              paddingHorizontal: 16,
+              paddingVertical: 14,
+              borderBottomWidth: 1,
+              borderBottomColor: COLORS.border,
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Settings size={18} color={COLORS.amberLight} />
+              <Text style={{ fontFamily: FONTS.black, fontSize: 14.5, color: COLORS.textPrimary }}>
+                تنظیمات حساب کاربری
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => setSettingsModalOpen(false)}
+              hitSlop={8}
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 10,
+                backgroundColor: "rgba(255,255,255,0.06)",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <X size={18} color={COLORS.textMuted} />
+            </Pressable>
+          </View>
+
+          <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
+            {user ? <PasswordSecurityPanel user={user} onUpdated={refreshUser} /> : null}
+
+            <Pressable
+              onPress={async () => {
+                setSettingsModalOpen(false);
+                await logout();
+                Alert.alert("خروج موفق", "توکن امنیتی این دستگاه با موفقیت باطل شد.");
+              }}
+              style={styles.logoutBtn}
+            >
+              <LogOut size={16} color="#fda4af" />
+              <Text style={styles.logoutText}>خروج امن از حساب کاربری</Text>
+            </Pressable>
+          </ScrollView>
+        </SafeModalWrapper>
+      </Modal>
 
       <CityPickerModal
         visible={cityModalOpen}

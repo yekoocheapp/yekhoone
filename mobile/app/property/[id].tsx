@@ -17,6 +17,7 @@ import { Image } from "expo-image";
 import { Gyroscope } from "expo-sensors";
 import * as Haptics from "expo-haptics";
 import {
+  AlertCircle,
   ArrowRight,
   ArrowRightLeft,
   Award,
@@ -29,9 +30,11 @@ import {
   CheckCircle2,
   Clock,
   Compass,
+  Edit3,
   Eye,
   FileCheck2,
   Film,
+  Flag,
   Flame,
   Layers,
   Lock,
@@ -46,6 +49,7 @@ import {
   Snowflake,
   Sparkles,
   User,
+  Video,
 } from "lucide-react-native";
 import {
   AMENITY_ITEMS,
@@ -70,6 +74,8 @@ import { PropertyGalleryLightboxModal } from "../../src/components/property/Prop
 import { PropertyLocationCard } from "../../src/components/property/PropertyLocationCard";
 import { PropertyVideoModal } from "../../src/components/property/PropertyVideoModal";
 import { PartnershipDossierCard } from "../../src/components/property/PartnershipDossierCard";
+import { ReportViolationModal } from "../../src/components/ReportViolationModal";
+import { AvailabilityReportModal } from "../../src/components/AvailabilityReportModal";
 import { COLORS, FONTS, RADIUS, SPACING } from "../../src/theme/tokens";
 
 const { width: SCREEN_W } = Dimensions.get("window");
@@ -106,6 +112,8 @@ export default function PropertyDetailScreen() {
   const [chatStarting, setChatStarting] = useState(false);
   const [activeSlide, setActiveSlide] = useState(0);
   const [rahnStep, setRahnStep] = useState(0); // +/- 100M steps (100M Rahn <-> 3M Rent)
+  const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [availModalOpen, setAvailModalOpen] = useState(false);
 
   const { data, isLoading } = useQuery({
     queryKey: ["property", id],
@@ -995,6 +1003,125 @@ export default function PropertyDetailScreen() {
               ) : null}
             </View>
           </View>
+          {/* Management & Neshasst Actions */}
+          {(data?.canEdit || (user && user.role !== "buyer")) ? (
+            <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
+              {data?.canEdit ? (
+                <Pressable
+                  onPress={() =>
+                    router.push({
+                      pathname: "/(tabs)/submit",
+                      params: { editId: String(property.id) },
+                    })
+                  }
+                  style={{
+                    flex: 1,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 6,
+                    paddingVertical: 11,
+                    borderRadius: 12,
+                    backgroundColor: COLORS.amberGlow,
+                    borderWidth: 1,
+                    borderColor: COLORS.borderAmber,
+                  }}
+                >
+                  <Edit3 size={15} color={COLORS.amberLight} />
+                  <Text style={{ fontFamily: FONTS.black, fontSize: 12, color: COLORS.amberLight }}>
+                    ویرایش آگهی
+                  </Text>
+                </Pressable>
+              ) : null}
+              {user && user.role !== "buyer" ? (
+                <Pressable
+                  onPress={() =>
+                    router.push({
+                      pathname: "/neshasst" as never,
+                      params: { create: "1", propertyId: String(property.id) },
+                    } as never)
+                  }
+                  style={{
+                    flex: 1,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 6,
+                    paddingVertical: 11,
+                    borderRadius: 12,
+                    backgroundColor: "rgba(16,185,129,0.14)",
+                    borderWidth: 1,
+                    borderColor: "rgba(16,185,129,0.4)",
+                  }}
+                >
+                  <Video size={15} color={COLORS.emeraldLight} />
+                  <Text style={{ fontFamily: FONTS.black, fontSize: 12, color: COLORS.emeraldLight }}>
+                    تنظیم نشست
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+
+          {/* Trust & Safety Reporting Row */}
+          {!data?.canEdit ? (
+            <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
+              <Pressable
+                onPress={() => {
+                  if (!user) {
+                    router.push("/auth");
+                    return;
+                  }
+                  setAvailModalOpen(true);
+                }}
+                style={{
+                  flex: 1,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 6,
+                  paddingVertical: 11,
+                  paddingHorizontal: 8,
+                  borderRadius: 12,
+                  backgroundColor: COLORS.surface,
+                  borderWidth: 1,
+                  borderColor: COLORS.borderAmber,
+                }}
+              >
+                <AlertCircle size={14} color={COLORS.amberLight} />
+                <Text style={{ fontFamily: FONTS.bold, fontSize: 11, color: COLORS.amberLight }} numberOfLines={1}>
+                  واگذار شده / ناموجود
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  if (!user) {
+                    router.push("/auth");
+                    return;
+                  }
+                  setReportModalOpen(true);
+                }}
+                style={{
+                  flex: 1,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 6,
+                  paddingVertical: 11,
+                  paddingHorizontal: 8,
+                  borderRadius: 12,
+                  backgroundColor: "rgba(244,63,94,0.1)",
+                  borderWidth: 1,
+                  borderColor: "rgba(244,63,94,0.35)",
+                }}
+              >
+                <Flag size={14} color={COLORS.rose} />
+                <Text style={{ fontFamily: FONTS.bold, fontSize: 11, color: COLORS.rose }} numberOfLines={1}>
+                  گزارش تخلف آگهی
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
         </View>
       </ScrollView>
 
@@ -1057,6 +1184,22 @@ export default function PropertyDetailScreen() {
         rooms={tourRooms}
         externalUrl={parsedVirtualTour?.externalUrl}
         onClose={() => setTourModalOpen(false)}
+      />
+
+      <ReportViolationModal
+        visible={reportModalOpen}
+        targetType="property"
+        targetId={property.id}
+        targetLabel={property.title}
+        mode="full"
+        onClose={() => setReportModalOpen(false)}
+      />
+
+      <AvailabilityReportModal
+        visible={availModalOpen}
+        propertyId={property.id}
+        propertyTitle={property.title}
+        onClose={() => setAvailModalOpen(false)}
       />
     </View>
   );

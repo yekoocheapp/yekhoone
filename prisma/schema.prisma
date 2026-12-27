@@ -353,12 +353,16 @@ model Favorite {
 }
 
 model NeshasstSession {
-  id              String   @id @default(cuid())
+  id              String    @id @default(cuid())
   propertyId      Int
-  property        Property @relation(fields: [propertyId], references: [id])
+  property        Property  @relation(fields: [propertyId], references: [id])
   title           String
   propertyAddress String
-  status          String   @default("scheduled") // scheduled, live, concluded, cancelled
+  status          String    @default("scheduled") // scheduled, live, concluded, cancelled
+  roomMode        String    @default("agency_4p") // direct_2p | agency_4p
+  privacyMode     String    @default("full_av") // full_av | audio_only_clear | audio_only_disguised
+  hostUserId      String?
+  isLocked        Boolean   @default(false)
   scheduledDate   String
   scheduledTime   String
   hostAgentName   String
@@ -370,7 +374,66 @@ model NeshasstSession {
   sellerPhone     String
   sellerId        String?
   contractDraft   String?
-  createdAt       DateTime @default(now())
+  minutesJson     String?
+  approvalsJson   String?
+  startedAt       DateTime?
+  endedAt         DateTime?
+  endedBy         String?
+  createdAt       DateTime  @default(now())
+
+  participants NeshasstParticipant[]
+  signals      NeshasstSignal[]
+  messages     NeshasstMessage[]
+}
+
+model NeshasstParticipant {
+  id              String          @id @default(cuid())
+  sessionId       String
+  session         NeshasstSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  userId          String
+  fullName        String
+  roleSlot        String // buyer | seller | agent | supervisor | admin
+  isOnline        Boolean         @default(false)
+  isMicOn         Boolean         @default(true)
+  isCamOn         Boolean         @default(true)
+  isScreenSharing Boolean         @default(false)
+  joinedAt        DateTime        @default(now())
+  lastHeartbeatAt DateTime        @default(now())
+  leftAt          DateTime?
+
+  @@unique([sessionId, userId])
+  @@index([sessionId, isOnline])
+}
+
+model NeshasstSignal {
+  id          String          @id @default(cuid())
+  sessionId   String
+  session     NeshasstSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  fromUserId  String
+  toUserId    String
+  signalType  String // offer | answer | ice | bye | renegotiate
+  payloadJson String
+  consumedAt  DateTime?
+  createdAt   DateTime        @default(now())
+
+  @@index([sessionId, toUserId, consumedAt, createdAt])
+}
+
+model NeshasstMessage {
+  id             String          @id @default(cuid())
+  sessionId      String
+  session        NeshasstSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  senderId       String
+  senderName     String
+  roleSlot       String
+  messageType    String          @default("text") // text | image | document | system
+  body           String
+  attachmentUrl  String?
+  attachmentName String?
+  attachmentMime String?
+  createdAt      DateTime        @default(now())
+
+  @@index([sessionId, createdAt])
 }
 
 model SavedSearch {

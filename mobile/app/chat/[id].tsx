@@ -36,6 +36,7 @@ import {
   ChevronLeft,
   Edit3,
   FileText,
+  Flag,
   Home,
   Image as ImageIcon,
   Keyboard as KeyboardIcon,
@@ -48,6 +49,7 @@ import {
   Share2,
   Smile,
   Trash2,
+  Video,
   X,
 } from "lucide-react-native";
 import {
@@ -65,6 +67,7 @@ import {
   uploadCompressedChatImage,
 } from "../../src/services/api";
 import { useApp } from "../../src/context/AppContext";
+import { ReportViolationModal } from "../../src/components/ReportViolationModal";
 import { useKeyboardInset } from "../../src/hooks/useKeyboardInset";
 import { EmojiPickerTray } from "../../src/components/chat/EmojiPickerTray";
 import {
@@ -176,6 +179,7 @@ export default function ChatRoomScreen() {
   const [previewAttachment, setPreviewAttachment] = useState<ChatAttachmentPreview | null>(null);
   const [selectedMsg, setSelectedMsg] = useState<ChatMessageItem | null>(null);
   const [editingMsg, setEditingMsg] = useState<ChatMessageItem | null>(null);
+  const [reportingMsg, setReportingMsg] = useState<ChatMessageItem | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<MobilePendingDeleteItem | null>(null);
   const [deletingIds, setDeletingIds] = useState<string[]>([]);
@@ -800,6 +804,25 @@ export default function ChatRoomScreen() {
             {statusText}
           </Text>
         </View>
+
+        {user && user.role !== "buyer" && propId ? (
+          <Pressable
+            onPress={() =>
+              router.push({
+                pathname: "/neshasst" as never,
+                params: {
+                  create: "1",
+                  propertyId: String(propId),
+                  buyerUserId: otherId,
+                },
+              } as never)
+            }
+            style={[styles.backBtn, { backgroundColor: "rgba(245,158,11,0.16)", borderColor: COLORS.borderAmber, borderWidth: 1 }]}
+            accessibilityLabel="تنظیم اتاق نشست"
+          >
+            <Video size={18} color={COLORS.amberLight} />
+          </Pressable>
+        ) : null}
       </View>
 
       {/* Clickable Property Context Bar */}
@@ -1303,6 +1326,22 @@ export default function ChatRoomScreen() {
               </Pressable>
             ) : null}
 
+            {selectedMsg && selectedMsg.senderId !== user?.id ? (
+              <Pressable
+                onPress={() => {
+                  const target = selectedMsg;
+                  setSelectedMsg(null);
+                  setReportingMsg(target);
+                }}
+                style={styles.actionRow}
+              >
+                <Flag size={17} color={COLORS.rose} />
+                <Text style={[styles.actionText, { color: COLORS.rose }]}>
+                  گزارش تخلف این پیام
+                </Text>
+              </Pressable>
+            ) : null}
+
             {selectedMsg ? (
               <Pressable
                 onPress={() => handleDeleteMessage(selectedMsg, "me")}
@@ -1337,6 +1376,16 @@ export default function ChatRoomScreen() {
         token={accessToken}
         onClose={() => setPreviewAttachment(null)}
       />
+
+      {reportingMsg ? (
+        <ReportViolationModal
+          visible={Boolean(reportingMsg)}
+          targetType="chat_message"
+          targetId={reportingMsg.id}
+          targetLabel={`پیام از ${otherName}`}
+          onClose={() => setReportingMsg(null)}
+        />
+      ) : null}
     </View>
   );
 }

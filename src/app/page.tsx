@@ -83,7 +83,6 @@ import {
   Video,
   Layers,
   User,
-  LogOut,
   Bookmark,
   Share2,
   MessageSquare,
@@ -186,8 +185,7 @@ export default function HomePage() {
     agentProfile,
     agencyProfile,
     isFavorite,
-    toggleFavorite,
-    logout
+    toggleFavorite
   } = useUser();
   const [properties, setProperties] = useState<Property[]>([]);
   const locationKey = `${activeProvince || ""}:${activeCity || ""}`;
@@ -252,7 +250,7 @@ export default function HomePage() {
     totalNeshasst: null
   });
   const [sortBy, setSortBy] = useState<SavedFilterSortBy>("algorithmic");
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [nowMs, setNowMs] = useState<number>(0);
   const advancedFiltersKey = useMemo(
     () => JSON.stringify(compactUniversalFilter(advancedFilters)),
     [advancedFilters]
@@ -526,16 +524,23 @@ export default function HomePage() {
 
   // Live clock for production 30-minute Fair Merit-Rotation refresh
   useEffect(() => {
+    const initTimer = setTimeout(() => setNowMs(Date.now()), 0);
     const interval = setInterval(() => {
       setNowMs(Date.now());
     }, 30000);
-    return () => clearInterval(interval);
+    return () => {
+      clearTimeout(initTimer);
+      clearInterval(interval);
+    };
   }, []);
 
-  const secondsUntilNextRotation = Math.max(
-    1,
-    Math.ceil((ALGORITHMIC_BUMP_INTERVAL_MS - (nowMs % ALGORITHMIC_BUMP_INTERVAL_MS)) / 1000)
-  );
+  const secondsUntilNextRotation =
+    nowMs === 0
+      ? Math.ceil(ALGORITHMIC_BUMP_INTERVAL_MS / 1000)
+      : Math.max(
+          1,
+          Math.ceil((ALGORITHMIC_BUMP_INTERVAL_MS - (nowMs % ALGORITHMIC_BUMP_INTERVAL_MS)) / 1000)
+        );
 
   const sortedProperties =
     sortBy === "algorithmic"
@@ -730,14 +735,16 @@ export default function HomePage() {
                   </span>
                 </Link>
                 <NotificationBell align="left" />
-                <button
-                  type="button"
-                  onClick={() => logout()}
-                  className="h-9 w-9 sm:h-10 sm:w-10 inline-flex items-center justify-center rounded-xl bg-white/[0.06] hover:bg-rose-500/20 backdrop-blur-md border border-white/15 hover:border-rose-400/50 text-slate-300 hover:text-rose-300 transition-all shadow-sm cursor-pointer"
-                  title="خروج از حساب کاربری"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                </button>
+                {(flags.enableNeshasst || currentRole === "admin") && (
+                  <Link
+                    href="/neshasst"
+                    className="h-9 sm:h-10 inline-flex items-center gap-1.5 px-2.5 sm:px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 backdrop-blur-md border border-amber-400/40 text-[11px] sm:text-xs font-bold text-amber-200 transition-all shadow-sm whitespace-nowrap"
+                    title="ورود به اتاق نشست آنلاین قرارداد"
+                  >
+                    <Video className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span className="hidden md:inline">اتاق نشست</span>
+                  </Link>
+                )}
               </div>
             )}
 

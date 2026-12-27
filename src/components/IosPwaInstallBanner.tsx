@@ -12,11 +12,34 @@ export default function IosPwaInstallBanner() {
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    // Register Service Worker quietly for PWA offline caching & Web Push
+    // Register Service Worker quietly only in production so dev builds never serve stale cached chunks
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {
-        // Ignore registration errors in restricted browsing contexts
-      });
+      if (process.env.NODE_ENV === "production") {
+        navigator.serviceWorker.register("/sw.js").catch(() => {
+          // Ignore registration errors in restricted browsing contexts
+        });
+      } else {
+        navigator.serviceWorker
+          .getRegistrations()
+          .then((regs) => regs.forEach((r) => r.unregister()))
+          .catch(() => {});
+        try {
+          if ("caches" in window) {
+            window.caches
+              .keys()
+              .then((keys) =>
+                Promise.all(
+                  keys
+                    .filter((k) => k.startsWith("yekhoone-pwa-"))
+                    .map((k) => window.caches.delete(k))
+                )
+              )
+              .catch(() => {});
+          }
+        } catch {
+          // ignore cache access errors
+        }
+      }
     }
 
     const ua = window.navigator.userAgent || "";

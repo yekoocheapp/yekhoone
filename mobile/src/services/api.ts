@@ -387,6 +387,44 @@ export async function uploadCompressedChatImage(
   );
 }
 
+export async function uploadReportEvidence(uri: string): Promise<string> {
+  const manipulated = await manipulateAsync(
+    uri,
+    [{ resize: { width: 1600 } }],
+    { compress: 0.8, format: SaveFormat.JPEG }
+  );
+
+  const token = await secureTokenStorage.getAccessToken();
+  const formData = new FormData();
+  formData.append("file", {
+    uri: manipulated.uri,
+    name: `evidence-${Date.now()}.jpg`,
+    type: "image/jpeg",
+  } as never);
+
+  const res = await fetch(`${API_BASE_URL}/api/reports/upload`, {
+    method: "POST",
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      "x-client-platform": Platform.OS === "ios" ? "ios" : "android",
+      Accept: "application/json",
+    },
+    body: formData,
+  });
+
+  const data = (await res.json().catch(() => ({}))) as {
+    success?: boolean;
+    files?: Array<{ fileName?: string }>;
+    error?: string;
+  };
+
+  if (!res.ok || !data?.files?.[0]?.fileName) {
+    throw new Error(data?.error || "آپلود تصویر مدرک انجام نشد.");
+  }
+
+  return data.files[0].fileName;
+}
+
 export async function reverseGeocodeLocation(params: {
   lat: number;
   lng: number;

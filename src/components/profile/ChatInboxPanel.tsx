@@ -12,8 +12,11 @@ import {
   Search,
   Bell,
   ArrowRight,
-  X
+  X,
+  Users
 } from "lucide-react";
+import { useUser } from "@/context/UserContext";
+import NeshasstCreateModal from "@/components/neshasst/NeshasstCreateModal";
 import { formatPersianNumber } from "@/data/properties";
 import ChatMessageBubble, {
   RichChatMessage,
@@ -100,6 +103,8 @@ function FullScreenChatInbox({
   initialConversationId = null,
   fullScreen = true
 }: ChatInboxPanelProps) {
+  const { currentRole } = useUser();
+  const [neshasstCreateOpen, setNeshasstCreateOpen] = useState<boolean>(false);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [loadingList, setLoadingList] = useState<boolean>(true);
   const [selectedId, setSelectedId] = useState<string | null>(initialConversationId);
@@ -670,13 +675,25 @@ function FullScreenChatInbox({
                     </div>
                   </div>
 
-                  <Link
-                    href={`/property/${activeConv.propertyId}`}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-sky-500/20 text-sky-300 text-xs font-bold border border-slate-700/80 hover:border-sky-500/40 transition-colors shrink-0"
-                  >
-                    <span>مشاهده آگهی</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </Link>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {activeConv.isOwner && currentRole !== "buyer" && currentRole !== "guest" && (
+                      <button
+                        type="button"
+                        onClick={() => setNeshasstCreateOpen(true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-bold border border-amber-500/35 transition-colors cursor-pointer"
+                      >
+                        <Users className="w-3.5 h-3.5" />
+                        <span>تنظیم نشست</span>
+                      </button>
+                    )}
+                    <Link
+                      href={`/property/${activeConv.propertyId}`}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-sky-500/20 text-sky-300 text-xs font-bold border border-slate-700/80 hover:border-sky-500/40 transition-colors shrink-0"
+                    >
+                      <span>مشاهده آگهی</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </Link>
+                  </div>
                 </div>
 
                 {/* Compact Property & Hours Context Strip */}
@@ -799,6 +816,17 @@ function FullScreenChatInbox({
         onCancel={() => setConfirmDeleteMsg(null)}
         onConfirm={handleConfirmDelete}
       />
+
+      {activeConv && (
+        <NeshasstCreateModal
+          open={neshasstCreateOpen}
+          onClose={() => setNeshasstCreateOpen(false)}
+          defaultPropertyId={activeConv.propertyId}
+          defaultPropertyTitle={activeConv.propertyTitle}
+          defaultBuyerId={activeConv.otherParty.id}
+          defaultBuyerName={activeConv.otherParty.fullName}
+        />
+      )}
     </div>
   );
 }

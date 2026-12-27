@@ -27,7 +27,8 @@ import {
   HardHat,
   MapPin,
   Radio,
-  LifeBuoy
+  LifeBuoy,
+  Video
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
 import CityLocationModal from "@/components/CityLocationModal";
@@ -322,6 +323,14 @@ export default function ProfilePage() {
 
           <div className="flex items-center gap-2">
             <NotificationBell align="left" />
+            <Link
+              href="/neshasst"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-xs font-bold text-amber-200 hover:text-white transition-all shadow-sm whitespace-nowrap"
+              title="ورود به اتاق نشست آنلاین قرارداد"
+            >
+              <Video className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span className="hidden sm:inline">اتاق نشست</span>
+            </Link>
             <a
               href="#messenger-bots-panel"
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-sky-500/40 text-xs font-semibold text-slate-300 hover:text-sky-300 transition-all shadow-sm"
@@ -356,15 +365,17 @@ export default function ProfilePage() {
               </>
             )}
             {/* Admin password, role changes, and deletion are strictly CLI-only (`npm run admin:manage`) */}
-            <button
-              type="button"
-              onClick={() => logout()}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-rose-950/40 border border-slate-800 hover:border-rose-800/60 text-xs font-semibold text-slate-300 hover:text-rose-400 transition-all shadow-sm"
-              title="خروج از حساب"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">خروج</span>
-            </button>
+            {currentRole === "admin" && (
+              <button
+                type="button"
+                onClick={() => setSettingsModalOpen(true)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-amber-500/40 text-xs font-semibold text-slate-300 hover:text-amber-300 transition-all shadow-sm cursor-pointer"
+                title="تنظیمات نشست مدیریت"
+              >
+                <Settings className="w-3.5 h-3.5 text-amber-400" />
+                <span className="hidden sm:inline">تنظیمات</span>
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -855,6 +866,24 @@ export default function ProfilePage() {
               {/* SECTION 1.5: PASSWORD & WEB SIGN-IN SECURITY */}
               <PasswordSecurityCard />
 
+              {/* SECTION 1.8: SESSION LOGOUT */}
+              <div className="p-4 rounded-2xl bg-slate-950/60 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="font-bold text-white text-xs sm:text-sm">خروج از حساب کاربری</p>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    نشست فعال شما روی این مرورگر باطل خواهد شد.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => logout()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-rose-950/40 border border-slate-700 hover:border-rose-800/60 text-xs font-bold text-slate-200 hover:text-rose-300 transition-all cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>خروج از حساب</span>
+                </button>
+              </div>
+
               {/* SECTION 2: DANGER ZONE (حذف حساب کاربری) */}
               <div className="p-5 rounded-2xl bg-rose-950/20 border border-rose-500/30 space-y-3.5">
                 <div className="flex items-center gap-2 font-bold text-rose-400 text-xs sm:text-sm">
@@ -908,6 +937,51 @@ export default function ProfilePage() {
           </div>
         </div>
       )}
+      {/* Minimal Admin Settings Modal (strictly session logout only; admin management is CLI-only) */}
+      {settingsModalOpen && currentRole === "admin" && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200">
+          <div className="fixed inset-0" onClick={() => setSettingsModalOpen(false)} />
+          <div className="relative w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl overflow-hidden z-10">
+            <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/50">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400">
+                  <Settings className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-white">تنظیمات نشست مدیریت</h3>
+                  <p className="text-[11px] text-slate-400">مدیریت حساب ارشد فقط از طریق CLI انجام می‌شود</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSettingsModalOpen(false)}
+                className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white cursor-pointer"
+                title="بستن"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <p className="text-xs text-slate-400 leading-relaxed">
+                تغییر رمز عبور، نقش یا حذف حساب مدیریت ارشد به دلایل امنیتی فقط از طریق دستور{" "}
+                <code className="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-amber-300 text-[11px]">
+                  npm run admin:manage
+                </code>{" "}
+                در سرور امکان‌پذیر است.
+              </p>
+              <button
+                type="button"
+                onClick={() => logout()}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 hover:text-rose-200 text-xs font-bold transition-all cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>خروج از حساب مدیریت</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <CityLocationModal
         isOpen={cityModalOpen}
         onClose={() => setCityModalOpen(false)}

@@ -14,12 +14,15 @@ import {
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import * as Haptics from "expo-haptics";
+import { useRouter } from "expo-router";
+import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
   Building2,
   Camera,
   Check,
   CheckCircle2,
+  Edit3,
   KeyRound,
   LogOut,
   Search,
@@ -30,8 +33,10 @@ import {
   X,
 } from "lucide-react-native";
 import {
+  formatPropertyPriceLabel,
   isValidIranMobile,
   normalizeIranMobile,
+  toPersianDigits,
   type ActiveAgentSearchResult,
   type PendingAgencyJoinRequest,
   type PublicAgencySummary,
@@ -872,6 +877,143 @@ export function PasswordSecurityPanel({
           </ScrollView>
         </SafeModalWrapper>
       </Modal>
+    </View>
+  );
+}
+
+export function MyListingsPanel({ user }: { user: UserSessionProfile }) {
+  const router = useRouter();
+  const { data, isLoading, refetch } = useQuery({
+    queryKey: ["my-properties", user.id],
+    queryFn: () => apiClient.getMyProperties(),
+  });
+
+  const items = (data?.properties || []).slice(0, 15);
+
+  const getModerationBadge = (status?: string | null) => {
+    switch (status) {
+      case "pending":
+      case "under_review":
+      case "flagged":
+        return {
+          label: "در صف ممیزی",
+          color: COLORS.amberLight,
+          bg: "rgba(245,158,11,0.16)",
+        };
+      case "rejected":
+      case "suspended":
+        return {
+          label: "ردشده / تعلیق",
+          color: COLORS.rose,
+          bg: "rgba(244,63,94,0.14)",
+        };
+      default:
+        return {
+          label: "منتشرشده",
+          color: COLORS.emeraldLight,
+          bg: "rgba(16,185,129,0.16)",
+        };
+    }
+  };
+
+  return (
+    <View style={styles.card}>
+      <View style={styles.rowBetween}>
+        <View style={styles.rowCenter}>
+          <Building2 size={16} color={COLORS.amber} />
+          <Text style={styles.cardTitle}>
+            آگهی‌های من ({toPersianDigits(items.length)})
+          </Text>
+        </View>
+        <Pressable onPress={() => void refetch()} hitSlop={8}>
+          <Text style={[styles.muted, { color: COLORS.skyLight, fontFamily: FONTS.bold }]}>
+            به‌روزرسانی
+          </Text>
+        </Pressable>
+      </View>
+
+      {isLoading ? (
+        <ActivityIndicator color={COLORS.amber} style={{ marginVertical: 14 }} />
+      ) : items.length === 0 ? (
+        <Text style={styles.muted}>هنوز آگهی‌ای ثبت نکرده‌اید.</Text>
+      ) : (
+        <View style={{ gap: 8 }}>
+          {items.map((item) => {
+            const badge = getModerationBadge(item.moderationStatus);
+            return (
+              <Pressable
+                key={item.id}
+                onPress={() => router.push(`/property/${item.id}`)}
+                style={{
+                  backgroundColor: COLORS.bg,
+                  borderWidth: 1,
+                  borderColor: COLORS.border,
+                  borderRadius: RADIUS.sm,
+                  padding: 11,
+                  gap: 6,
+                }}
+              >
+                <View style={styles.rowBetween}>
+                  <Text
+                    style={{
+                      flex: 1,
+                      fontFamily: FONTS.bold,
+                      fontSize: 12,
+                      color: COLORS.textPrimary,
+                    }}
+                    numberOfLines={1}
+                  >
+                    {item.title}
+                  </Text>
+                  <View
+                    style={{
+                      paddingHorizontal: 8,
+                      paddingVertical: 2,
+                      borderRadius: 7,
+                      backgroundColor: badge.bg,
+                    }}
+                  >
+                    <Text style={{ fontFamily: FONTS.bold, fontSize: 10, color: badge.color }}>
+                      {badge.label}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.rowBetween}>
+                  <Text style={styles.muted} numberOfLines={1}>
+                    {item.district} · {formatPropertyPriceLabel(item)}
+                  </Text>
+                  <Pressable
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      router.push({
+                        pathname: "/(tabs)/submit",
+                        params: { editId: String(item.id) },
+                      });
+                    }}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 4,
+                      paddingHorizontal: 9,
+                      paddingVertical: 5,
+                      borderRadius: 8,
+                      backgroundColor: COLORS.amberGlow,
+                      borderWidth: 1,
+                      borderColor: COLORS.borderAmber,
+                    }}
+                  >
+                    <Edit3 size={12} color={COLORS.amberLight} />
+                    <Text style={{ fontFamily: FONTS.black, fontSize: 10.5, color: COLORS.amberLight }}>
+                      ویرایش
+                    </Text>
+                  </Pressable>
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
     </View>
   );
 }

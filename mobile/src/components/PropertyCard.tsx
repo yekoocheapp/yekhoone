@@ -10,6 +10,7 @@ import {
   Eye,
   MapPin,
   Maximize2,
+  MoreVertical,
   Ruler,
 } from "lucide-react-native";
 import {
@@ -30,6 +31,7 @@ interface PropertyCardProps {
   isFavorite: boolean;
   onPress: () => void;
   onToggleFavorite: () => void;
+  onReportPreview?: (item: PropertyItem) => void;
 }
 
 export function PropertyCard({
@@ -37,6 +39,7 @@ export function PropertyCard({
   isFavorite,
   onPress,
   onToggleFavorite,
+  onReportPreview,
 }: PropertyCardProps) {
   const cover = apiClient.resolveAssetUrl(
     item.coverImage || (Array.isArray(item.images) ? item.images[0] : undefined)
@@ -74,19 +77,34 @@ export function PropertyCard({
             <Text style={styles.dealBadgeText}>{dealLabel}</Text>
           </View>
 
-          <Pressable
-            onPress={(e) => {
-              e.stopPropagation();
-              onToggleFavorite();
-            }}
-            style={[styles.favBtn, isFavorite && styles.favBtnActive]}
-          >
-            <Bookmark
-              size={16}
-              color={isFavorite ? "#020617" : "#f8fafc"}
-              fill={isFavorite ? "#020617" : "transparent"}
-            />
-          </Pressable>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            {onReportPreview ? (
+              <Pressable
+                onPress={(e) => {
+                  e.stopPropagation();
+                  onReportPreview(item);
+                }}
+                hitSlop={6}
+                style={styles.favBtn}
+                accessibilityLabel="گزارش پیش‌نمایش آگهی"
+              >
+                <MoreVertical size={16} color="#f8fafc" />
+              </Pressable>
+            ) : null}
+            <Pressable
+              onPress={(e) => {
+                e.stopPropagation();
+                onToggleFavorite();
+              }}
+              style={[styles.favBtn, isFavorite && styles.favBtnActive]}
+            >
+              <Bookmark
+                size={16}
+                color={isFavorite ? "#020617" : "#f8fafc"}
+                fill={isFavorite ? "#020617" : "transparent"}
+              />
+            </Pressable>
+          </View>
         </View>
 
         <View style={styles.bottomBadges}>

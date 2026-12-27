@@ -16,6 +16,7 @@ import { useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
 import {
+  Bell,
   BellPlus,
   Building2,
   ChevronDown,
@@ -54,6 +55,7 @@ import { PropertyCard } from "../../src/components/PropertyCard";
 import { CityPickerModal } from "../../src/components/CityPickerModal";
 import { LocationPickerSheet } from "../../src/components/submit/LocationPickerSheet";
 import { FilterStudioModal } from "../../src/components/FilterStudioModal";
+import { ReportViolationModal } from "../../src/components/ReportViolationModal";
 import { SkeletonFeed } from "../../src/components/ui/SkeletonCard";
 import { COLORS, FONTS, RADIUS, SPACING } from "../../src/theme/tokens";
 
@@ -98,6 +100,7 @@ export default function HomeScreen() {
     user,
     activeProvince,
     activeCity,
+    unreadNotificationCount,
     setLocation,
     detectLocationByGps,
     isFavorite,
@@ -111,6 +114,7 @@ export default function HomeScreen() {
   const [filters, setFilters] = useState<UniversalPropertyFilter>(EMPTY_UNIVERSAL_FILTER);
   const [filterStudioOpen, setFilterStudioOpen] = useState(false);
   const [gpsBusy, setGpsBusy] = useState(false);
+  const [reportTarget, setReportTarget] = useState<PropertyItem | null>(null);
 
   const { data, isLoading, isRefetching, refetch } = useQuery({
     queryKey: ["properties", activeProvince, activeCity],
@@ -257,6 +261,33 @@ export default function HomeScreen() {
         </View>
 
         <View style={styles.topActions}>
+          <Pressable
+            onPress={() => router.push("/notifications" as never)}
+            style={[styles.iconPill, { position: "relative" }]}
+            accessibilityLabel="اعلان‌ها و پیام‌های رسمی"
+          >
+            <Bell size={15} color={COLORS.skyLight} />
+            {unreadNotificationCount > 0 ? (
+              <View
+                style={{
+                  position: "absolute",
+                  top: -4,
+                  left: -4,
+                  minWidth: 16,
+                  height: 16,
+                  borderRadius: 8,
+                  paddingHorizontal: 3,
+                  backgroundColor: COLORS.rose,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Text style={{ fontFamily: FONTS.black, fontSize: 9, color: "#fff" }}>
+                  {unreadNotificationCount > 99 ? "99+" : toPersianDigits(unreadNotificationCount)}
+                </Text>
+              </View>
+            ) : null}
+          </Pressable>
           <Pressable
             onPress={handleGpsLocate}
             style={styles.iconPill}
@@ -502,6 +533,7 @@ export default function HomeScreen() {
               item={item}
               isFavorite={isFavorite(item.id)}
               onToggleFavorite={() => toggleFavorite(item.id)}
+              onReportPreview={(prop) => setReportTarget(prop)}
               onPress={() => router.push(`/property/${item.id}`)}
             />
           )}
@@ -564,6 +596,17 @@ export default function HomeScreen() {
         }}
         onClose={() => setDistrictModalOpen(false)}
       />
+
+      {reportTarget ? (
+        <ReportViolationModal
+          visible={Boolean(reportTarget)}
+          targetType="property"
+          targetId={reportTarget.id}
+          targetLabel={reportTarget.title}
+          mode="preview"
+          onClose={() => setReportTarget(null)}
+        />
+      ) : null}
     </SafeAreaView>
   );
 }

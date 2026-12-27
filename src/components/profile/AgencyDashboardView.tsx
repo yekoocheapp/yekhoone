@@ -1740,18 +1740,34 @@ export default function AgencyDashboardView({
       {/* TAB 3: Neshasst Legal Supervision */}
       {activeTab === "neshasst" && (
         <div className="space-y-6">
-          <div className="p-4 rounded-2xl bg-purple-500/10 border border-purple-500/30 flex items-center gap-3 text-xs text-purple-300">
-            <ShieldCheck className="w-5 h-5 text-purple-400 shrink-0" />
-            <span>
-              نظارت عالیه حقوقی: شما به عنوان سرپرست ارشد قرارداد دپارتمان، بر استعلام ثبتی سند تک‌برگ، چک‌های تضمین و مفاد حقوقی پیش‌نویس نظارت کامل دارید.
-            </span>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="p-4 rounded-2xl bg-purple-500/10 border border-purple-500/30 flex items-center gap-3 text-xs text-purple-300 flex-1">
+              <ShieldCheck className="w-5 h-5 text-purple-400 shrink-0" />
+              <span>
+                نظارت عالیه حقوقی: می‌توانید اتاق نشست آنلاین با کنترل محرمانگی تصویر و تغییر صدای خریدار و فروشنده تنظیم کنید.
+              </span>
+            </div>
+            <Link
+              href="/neshasst"
+              className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/20 whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>ورود / تنظیم اتاق نشست</span>
+            </Link>
           </div>
 
           {neshasstSessions.length === 0 ? (
-            <div className="p-12 rounded-3xl bg-slate-900/40 border border-slate-800 text-center space-y-3">
+            <div className="p-12 rounded-3xl bg-slate-900/40 border border-slate-800 text-center space-y-4">
               <Calendar className="w-10 h-10 text-slate-600 mx-auto" />
               <p className="text-sm font-bold text-slate-300">در حال حاضر هیچ جلسه نشست فعالی برای این دپارتمان ثبت نشده است.</p>
-              <p className="text-xs text-slate-500">جلسات هماهنگ‌شده میان خریداران، مالکان و مشاوران در این بخش پایش می‌شوند.</p>
+              <p className="text-xs text-slate-500">همین حالا می‌توانید یک اتاق نشست جدید با تنظیمات محرمانگی دلخواه ایجاد کنید.</p>
+              <Link
+                href="/neshasst"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs"
+              >
+                <Plus className="w-4 h-4" />
+                <span>تنظیم اولین اتاق نشست</span>
+              </Link>
             </div>
           ) : (
             <div className="space-y-4">

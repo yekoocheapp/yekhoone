@@ -12,7 +12,7 @@ import {
   View,
   type LayoutChangeEvent,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
@@ -104,8 +104,13 @@ type PickerTarget =
 
 export default function SubmitPropertyScreen() {
   const router = useRouter();
+  const { editId } = useLocalSearchParams<{ editId?: string }>();
   const queryClient = useQueryClient();
   const { user, activeProvince, activeCity } = useApp();
+
+  const [editingPropertyId, setEditingPropertyId] = useState<string | null>(null);
+  const [loadingEdit, setLoadingEdit] = useState(false);
+  const isEditMode = Boolean(editingPropertyId);
 
   const isGuest = !user;
   const isBuyer = Boolean(user && user.role === "buyer");
@@ -250,8 +255,9 @@ export default function SubmitPropertyScreen() {
     if (isBuyer) setPostKind("buyer_request");
   }, [isBuyer]);
 
-  // Restore saved draft once
+  // Restore saved draft once (ONLY when NOT editing an existing listing)
   useEffect(() => {
+    if (editId) return;
     AsyncStorage.getItem(DRAFT_KEY)
       .then((raw) => {
         if (!raw) return;
@@ -279,10 +285,142 @@ export default function SubmitPropertyScreen() {
         }
       })
       .catch(() => undefined);
-  }, []);
+  }, [editId]);
 
-  // Auto-save draft silently
+  // Hydrate full listing when entering Edit Mode via ?editId=...
   useEffect(() => {
+    if (!editId) {
+      setEditingPropertyId(null);
+      return;
+    }
+    let cancelled = false;
+    setLoadingEdit(true);
+    apiClient
+      .getPropertyById(String(editId))
+      .then((res) => {
+        if (cancelled) return;
+        if (!res?.canEdit) {
+          Alert.alert("عدم دسترسی", "شما مجوز ویرایش این آگهی را ندارید.");
+          router.setParams({ editId: undefined });
+          setEditingPropertyId(null);
+          return;
+        }
+        const p = res.property;
+        setEditingPropertyId(String(p.id));
+        setStep(0);
+        setPostKind(p.postKind === "buyer_request" ? "buyer_request" : "property_listing");
+        if (p.type === "sale" || p.type === "rent" || p.type === "barter" || p.type === "partnership") {
+          setDealType(p.type);
+        }
+        if (p.propertyType) setPropertyType(p.propertyType);
+        setTitle(p.title || "");
+        if (p.province) setProvince(p.province);
+        if (p.city) setCity(p.city);
+        setDistrict(p.district || "");
+        if (p.address) {
+          setAddress(p.address);
+          userEditedAddressRef.current = true;
+        }
+        if (p.lat && p.lng) setCoords({ lat: p.lat, lng: p.lng });
+        if (
+          p.locationVisibility === "exact" ||
+          p.locationVisibility === "approximate" ||
+          p.locationVisibility === "hidden"
+        ) {
+          setLocationVisibility(p.locationVisibility);
+        }
+        if (p.locationRadiusMeters) setLocationRadiusMeters(Number(p.locationRadiusMeters));
+        setMeters(p.meters ? String(p.meters) : "");
+        setBedrooms(Number(p.bedrooms) || 0);
+        setFloor(Number(p.floor) || 0);
+        setTotalFloors(Number(p.totalFloors) || 1);
+        setAge(String(p.age ?? 0));
+        setTotalPrice(p.totalPrice ? String(p.totalPrice) : "");
+        setDeposit(p.deposit ? String(p.deposit) : "");
+        setRent(p.rent ? String(p.rent) : "");
+        setAmenities({
+          hasParking: Boolean(p.hasParking),
+          hasElevator: Boolean(p.hasElevator),
+          hasStorage: Boolean(p.hasStorage),
+          hasBalcony: Boolean(p.hasBalcony),
+          hasRoofGarden: Boolean(p.hasRoofGarden),
+          hasPoolSaunaJacuzzi: Boolean(p.hasPoolSaunaJacuzzi),
+          hasFiberInternet: Boolean(p.hasFiberInternet),
+          hasCentralAntenna: Boolean(p.hasCentralAntenna),
+          hasWaterPumpTank: Boolean(p.hasWaterPumpTank),
+        });
+        if (p.orientation) setOrientation(p.orientation);
+        if (p.coolingSystem) setCoolingSystem(p.coolingSystem);
+        if (p.heatingSystem) setHeatingSystem(p.heatingSystem);
+        if (p.flooring) setFlooring(p.flooring);
+        if (p.deedStatus) setDeedStatus(p.deedStatus);
+        setImages(Array.isArray(p.images) ? p.images : []);
+        setVideoUrl(p.videoUrl || p.videoTourUrl || "");
+        setHasVirtualTour(Boolean(p.hasVirtualTour));
+        setVirtualTourData(p.virtualTourData || null);
+        setDescription(p.description || "");
+        if (
+          p.contactPreference === "both" ||
+          p.contactPreference === "phone_only" ||
+          p.contactPreference === "chat_only"
+        ) {
+          setContactPreference(p.contactPreference);
+        }
+        setCallHoursAllDay(Boolean(p.callHoursAllDay));
+        if (typeof p.callStartHour === "number") setCallStartHour(p.callStartHour);
+        if (typeof p.callEndHour === "number") setCallEndHour(p.callEndHour);
+        setChatHoursAllDay(p.chatHoursAllDay !== false);
+        if (typeof p.chatStartHour === "number") setChatStartHour(p.chatStartHour);
+        if (typeof p.chatEndHour === "number") setChatEndHour(p.chatEndHour);
+
+        if (p.barterTerms) {
+          setBarterTargetLabel(p.barterTerms.targetAssetLabel || "");
+          setBarterCashDelta(p.barterTerms.cashDeltaTomans ? String(p.barterTerms.cashDeltaTomans) : "");
+          setBarterDirectSwap(Boolean(p.barterTerms.isDirectSwap));
+        }
+
+        if (p.partnershipTerms) {
+          const pt = p.partnershipTerms;
+          setJvState((prev) => ({
+            ...prev,
+            ownerSharePercent: pt.ownerSharePercent !== undefined ? String(pt.ownerSharePercent) : prev.ownerSharePercent,
+            builderSharePercent: pt.builderSharePercent !== undefined ? String(pt.builderSharePercent) : prev.builderSharePercent,
+            belaAvazTomans: pt.belaAvazTomans ? String(pt.belaAvazTomans) : "",
+            belaAvazBasis: (pt.belaAvazBasis as typeof prev.belaAvazBasis) || prev.belaAvazBasis,
+            housingDepositTomans: pt.housingDepositTomans ? String(pt.housingDepositTomans) : "",
+            housingRentTomans: pt.housingRentTomans ? String(pt.housingRentTomans) : "",
+            projectDurationMonths: pt.projectDurationMonths !== undefined ? String(pt.projectDurationMonths) : prev.projectDurationMonths,
+            permitDurationMonths: pt.permitDurationMonths ? String(pt.permitDurationMonths) : "",
+            builderReputationNotes: pt.builderReputationNotes || "",
+            frontageMeters: p.frontageMeters ? String(p.frontageMeters) : "",
+            streetWidth: p.streetWidth ? String(p.streetWidth) : "",
+            densityPermit: p.densityPermit || "",
+            zoningCode: pt.zoningCode || "",
+            isWornTexture: Boolean(pt.isWornTexture),
+            canAggregate: Boolean(pt.canAggregate),
+            hasUtmMap: Boolean(pt.hasUtmMap),
+            hasSoilTest: Boolean(pt.hasSoilTest),
+          }));
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          Alert.alert("خطا در بارگذاری", err instanceof Error ? err.message : "دریافت اطلاعات آگهی انجام نشد.");
+          router.setParams({ editId: undefined });
+          setEditingPropertyId(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingEdit(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [editId, router]);
+
+  // Auto-save draft silently (skip in Edit Mode so user draft isn't overwritten)
+  useEffect(() => {
+    if (isEditMode || editId) return;
     AsyncStorage.setItem(
       DRAFT_KEY,
       JSON.stringify({
@@ -302,7 +440,7 @@ export default function SubmitPropertyScreen() {
         jvState,
       })
     ).catch(() => undefined);
-  }, [dealType, propertyType, title, province, city, district, address, meters, totalPrice, deposit, rent, description, images, jvState]);
+  }, [isEditMode, editId, dealType, propertyType, title, province, city, district, address, meters, totalPrice, deposit, rent, description, images, jvState]);
 
   const parsedMeters = useMemo(() => Number(meters) || 0, [meters]);
 
@@ -517,20 +655,42 @@ export default function SubmitPropertyScreen() {
         };
       }
 
-      const res = await apiClient.createProperty(payload);
-      await AsyncStorage.removeItem(DRAFT_KEY).catch(() => undefined);
+      const res = isEditMode && editingPropertyId
+        ? await apiClient.updateProperty(editingPropertyId, payload)
+        : await apiClient.createProperty(payload);
+
+      if (!isEditMode) {
+        await AsyncStorage.removeItem(DRAFT_KEY).catch(() => undefined);
+      }
+
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["properties"] }),
+        queryClient.invalidateQueries({ queryKey: ["my-properties"] }),
+        queryClient.invalidateQueries({ queryKey: ["property", String(res.property.id)] }),
         queryClient.invalidateQueries({ queryKey: ["map-bounds"] }),
       ]);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
-      Alert.alert(
-        "ثبت با موفقیت انجام شد",
-        isDemandMode
-          ? "آگهی درخواست ملک شما در یه خونه منتشر شد."
-          : "فایل ملکی شما در سامانه یه خونه ثبت شد."
-      );
+
+      const modStatus = res.moderationStatus || res.property?.moderationStatus;
+      if (modStatus === "pending" || modStatus === "flagged" || modStatus === "under_review") {
+        Alert.alert(
+          "ثبت شد — در صف بازبینی هوشمند",
+          "آگهی شما دریافت شد و تا اتمام بازبینی ممیزی هوشمند و ناظران یه خونه موقتاً نمایش عمومی نخواهد داشت."
+        );
+      } else if (isEditMode) {
+        Alert.alert("تغییرات ذخیره شد", "ویرایش آگهی شما با موفقیت ثبت و به‌روزرسانی شد.");
+      } else {
+        Alert.alert(
+          "ثبت با موفقیت انجام شد",
+          isDemandMode
+            ? "آگهی درخواست ملک شما در یه خونه منتشر شد."
+            : "فایل ملکی شما در سامانه یه خونه ثبت شد."
+        );
+      }
+
       setStep(0);
+      setEditingPropertyId(null);
+      router.setParams({ editId: undefined });
       router.push(`/property/${res.property.id}`);
     } catch (e: unknown) {
       Alert.alert("خطا در ثبت", e instanceof Error ? e.message : "ثبت ملک با خطا مواجه شد.");
@@ -656,13 +816,58 @@ export default function SubmitPropertyScreen() {
           <View style={styles.headerTitleGroup}>
             <PlusCircle size={18} color={COLORS.amber} />
             <Text style={styles.headerTitle}>
-              {isDemandMode ? "ثبت درخواست ملک" : "استودیو ثبت ملک یه خونه"}
+              {isEditMode
+                ? `ویرایش آگهی #${toPersianDigits(editingPropertyId || "")}`
+                : isDemandMode
+                  ? "ثبت درخواست ملک"
+                  : "استودیو ثبت ملک یه خونه"}
             </Text>
           </View>
           <Text style={styles.stepFraction}>
             گام {toPersianDigits(step + 1)} از {toPersianDigits(STEP_LABELS.length)}
           </Text>
         </View>
+
+        {isEditMode ? (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              paddingHorizontal: 10,
+              paddingVertical: 7,
+              borderRadius: 10,
+              backgroundColor: COLORS.amberGlow,
+              borderWidth: 1,
+              borderColor: COLORS.borderAmber,
+            }}
+          >
+            <Text style={{ fontFamily: FONTS.bold, fontSize: 11, color: COLORS.amberLight }}>
+              در حال ویرایش آگهی #{toPersianDigits(editingPropertyId || "")}
+            </Text>
+            <Pressable
+              onPress={() => {
+                setEditingPropertyId(null);
+                router.setParams({ editId: undefined });
+                if (router.canGoBack()) router.back();
+              }}
+              hitSlop={8}
+            >
+              <Text style={{ fontFamily: FONTS.black, fontSize: 11, color: COLORS.rose }}>
+                انصراف از ویرایش
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {loadingEdit ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 }}>
+            <ActivityIndicator size="small" color={COLORS.amber} />
+            <Text style={{ fontFamily: FONTS.bold, fontSize: 11, color: COLORS.textMuted }}>
+              در حال بارگذاری اطلاعات آگهی...
+            </Text>
+          </View>
+        ) : null}
 
         {!isKeyboardVisible ? (
           <View style={styles.stepperRow}>
@@ -1464,7 +1669,11 @@ export default function SubmitPropertyScreen() {
                     <CheckCircle2 size={17} color="#020617" />
                   )}
                   <Text style={styles.nextBtnText}>
-                    {isDemandMode ? "ثبت نهایی آگهی درخواست" : "ثبت نهایی و انتشار در یه خونه"}
+                    {isEditMode
+                      ? "ذخیره تغییرات آگهی"
+                      : isDemandMode
+                        ? "ثبت نهایی آگهی درخواست"
+                        : "ثبت نهایی و انتشار در یه خونه"}
                   </Text>
                 </>
               )}

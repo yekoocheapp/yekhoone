@@ -11,9 +11,11 @@ import {
   AlertCircle,
   ExternalLink,
   Bell,
-  Maximize2
+  Maximize2,
+  Users
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
+import NeshasstCreateModal from "@/components/neshasst/NeshasstCreateModal";
 import { formatAllowedHoursLabel } from "@/lib/contactSchedule";
 import ChatMessageBubble, {
   RichChatMessage,
@@ -79,6 +81,7 @@ export default function PropertyChatModal({
   const [confirmDeleteMsg, setConfirmDeleteMsg] = useState<RichChatMessage | null>(null);
   const [pendingDelete, setPendingDelete] = useState<PendingDeleteItem | null>(null);
   const [deletingIds, setDeletingIds] = useState<Set<string>>(new Set());
+  const [neshasstCreateOpen, setNeshasstCreateOpen] = useState<boolean>(false);
 
   const pendingDeleteRef = useRef<{
     item: PendingDeleteItem;
@@ -443,6 +446,16 @@ export default function PropertyChatModal({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {currentRole !== "buyer" && currentRole !== "guest" && conversationId && (
+              <button
+                type="button"
+                onClick={() => setNeshasstCreateOpen(true)}
+                title="تنظیم اتاق نشست آنلاین"
+                className="w-9 h-9 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+              >
+                <Users className="w-4 h-4" />
+              </button>
+            )}
             <Link
               href={conversationId ? `/chat?id=${conversationId}` : "/chat"}
               onClick={handleCloseModal}
@@ -607,6 +620,13 @@ export default function PropertyChatModal({
         message={confirmDeleteMsg}
         onCancel={() => setConfirmDeleteMsg(null)}
         onConfirm={handleConfirmDelete}
+      />
+
+      <NeshasstCreateModal
+        open={neshasstCreateOpen}
+        onClose={() => setNeshasstCreateOpen(false)}
+        defaultPropertyId={propertyId}
+        defaultPropertyTitle={resolvedPropertyTitle}
       />
     </>
   );

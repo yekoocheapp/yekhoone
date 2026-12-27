@@ -32,6 +32,8 @@ interface AppContextValue {
   favoriteIds: Set<number>;
   unreadChatCount: number;
   setUnreadChatCount: (count: number) => void;
+  unreadNotificationCount: number;
+  setUnreadNotificationCount: (count: number) => void;
   setLocation: (province: string, city: string) => Promise<void>;
   detectLocationByGps: () => Promise<{ ok: boolean; province?: string; city?: string; error?: string }>;
   refreshUser: () => Promise<void>;
@@ -77,6 +79,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [activeCity, setActiveCity] = useState(DEFAULT_CITY);
   const [favoriteIds, setFavoriteIds] = useState<Set<number>>(new Set());
   const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
   const [pushToken, setPushToken] = useState<string | undefined>(undefined);
 
   // Hydrate offline location & favorites immediately (<50ms startup)
@@ -275,6 +278,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await apiClient.logout(pushToken);
     setUser(null);
     setUnreadChatCount(0);
+    setUnreadNotificationCount(0);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
   }, [pushToken]);
 
@@ -335,6 +339,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       favoriteIds,
       unreadChatCount,
       setUnreadChatCount,
+      unreadNotificationCount,
+      setUnreadNotificationCount,
       setLocation,
       detectLocationByGps,
       refreshUser,
@@ -355,6 +361,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       activeCity,
       favoriteIds,
       unreadChatCount,
+      unreadNotificationCount,
       setLocation,
       detectLocationByGps,
       refreshUser,
