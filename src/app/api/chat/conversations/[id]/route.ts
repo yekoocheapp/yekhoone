@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { requireModule } from "@/lib/modules/moduleGuard";
 
 export async function DELETE(
   _request: Request,
@@ -14,6 +15,9 @@ export async function DELETE(
         { status: 401 }
       );
     }
+
+    const modBlock = await requireModule("liveChat", { userRole: user.role, write: false });
+    if (modBlock) return modBlock;
 
     const { id } = await params;
     const convId = (id || "").trim();

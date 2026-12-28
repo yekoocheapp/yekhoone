@@ -3,6 +3,7 @@ import Link from "next/link";
 import prisma from "@/lib/prisma";
 import { formatPersianNumber } from "@/data/properties";
 import { CheckCircle2, ShieldAlert, XCircle } from "lucide-react";
+import ModuleGate from "@/components/modules/ModuleGate";
 
 export const dynamic = "force-dynamic";
 
@@ -48,10 +49,11 @@ export default async function SandboxCheckoutPage({
   const alreadyDone = tx.status !== "initiated";
 
   return (
-    <main
-      dir="rtl"
-      className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4"
-    >
+    <ModuleGate moduleId="payments">
+      <main
+        dir="rtl"
+        className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4"
+      >
       <div className="max-w-md w-full rounded-3xl bg-slate-900 border border-amber-500/40 p-6 space-y-5 shadow-2xl">
         <div className="flex items-center gap-3 pb-4 border-b border-slate-800">
           <div className="w-10 h-10 rounded-2xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center">
@@ -126,6 +128,7 @@ export default async function SandboxCheckoutPage({
           </div>
         )}
       </div>
-    </main>
+      </main>
+    </ModuleGate>
   );
 }

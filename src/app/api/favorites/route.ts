@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { requireModule } from "@/lib/modules/moduleGuard";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { applyLocationPrivacy } from "@/lib/propertyPrivacy";
 import {
@@ -19,6 +20,9 @@ export async function GET() {
     if (!user) {
       return NextResponse.json({ error: "لطفاً ابتدا وارد حساب کاربری خود شوید." }, { status: 401 });
     }
+
+    const modBlock = await requireModule("favorites", { userRole: user.role, write: false });
+    if (modBlock) return modBlock;
 
     const favorites = await prisma.favorite.findMany({
       where: {
@@ -103,6 +107,9 @@ export async function POST(request: Request) {
     if (!user) {
       return NextResponse.json({ error: "لطفاً ابتدا وارد حساب کاربری خود شوید." }, { status: 401 });
     }
+
+    const modBlock = await requireModule("favorites", { userRole: user.role, write: true });
+    if (modBlock) return modBlock;
 
     if (isAgentRestrictedAsGuest(user)) {
       return NextResponse.json({ error: AGENT_GUEST_RESTRICTION_MESSAGE }, { status: 403 });
@@ -200,6 +207,9 @@ export async function DELETE(request: Request) {
     if (!user) {
       return NextResponse.json({ error: "لطفاً ابتدا وارد حساب کاربری خود شوید." }, { status: 401 });
     }
+
+    const modBlock = await requireModule("favorites", { userRole: user.role, write: true });
+    if (modBlock) return modBlock;
 
     let propertyId: number | null = null;
 

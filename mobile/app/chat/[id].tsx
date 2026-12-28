@@ -30,6 +30,7 @@ import {
 } from "expo-audio";
 import {
   ArrowRight,
+  Ban,
   Camera,
   Check,
   CheckCheck,
@@ -42,11 +43,13 @@ import {
   Keyboard as KeyboardIcon,
   MapPin,
   Mic,
+  MoreVertical,
   Paperclip,
   Pause,
   Play,
   Send,
   Share2,
+  ShieldCheck,
   Smile,
   Trash2,
   Video,
@@ -67,6 +70,7 @@ import {
   uploadCompressedChatImage,
 } from "../../src/services/api";
 import { useApp } from "../../src/context/AppContext";
+import { MobileModuleGate } from "../../src/components/MobileModuleGate";
 import { ReportViolationModal } from "../../src/components/ReportViolationModal";
 import { useKeyboardInset } from "../../src/hooks/useKeyboardInset";
 import { EmojiPickerTray } from "../../src/components/chat/EmojiPickerTray";
@@ -166,7 +170,11 @@ export default function ChatRoomScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
-  const { user } = useApp();
+  const { user, isModuleEnabled, canWriteModule } = useApp();
+  const liveChatEnabled = isModuleEnabled("liveChat");
+  const liveChatWritable = canWriteModule("liveChat");
+  const neshasstWritable = canWriteModule("neshasst");
+  const reportsEnabled = isModuleEnabled("reportsAndModeration");
   const bottomSheetPadding =
     Math.max(insets.bottom, Platform.OS === "android" ? 54 : 20) + 12;
 
@@ -180,6 +188,9 @@ export default function ChatRoomScreen() {
   const [selectedMsg, setSelectedMsg] = useState<ChatMessageItem | null>(null);
   const [editingMsg, setEditingMsg] = useState<ChatMessageItem | null>(null);
   const [reportingMsg, setReportingMsg] = useState<ChatMessageItem | null>(null);
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const [reportingUser, setReportingUser] = useState(false);
+  const [blockBusy, setBlockBusy] = useState(false);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<MobilePendingDeleteItem | null>(null);
   const [deletingIds, setDeletingIds] = useState<string[]>([]);
@@ -248,10 +259,13 @@ export default function ChatRoomScreen() {
     convDetail?.otherParty?.role || cachedConv?.otherParty?.role || "";
   const otherId =
     convDetail?.otherParty?.id || cachedConv?.otherParty?.id || otherName;
+  const isBlockedByMe = Boolean(convDetail?.isBlockedByMe ?? cachedConv?.isBlockedByMe);
+  const hasBlockedMe = Boolean(convDetail?.hasBlockedMe ?? cachedConv?.hasBlockedMe);
+  const isBlockedAny = isBlockedByMe || hasBlockedMe;
   const isOnline = Boolean(
-    convDetail?.otherParty?.isOnline ?? cachedConv?.otherParty?.isOnline
+    !isBlockedAny && (convDetail?.otherParty?.isOnline ?? cachedConv?.otherParty?.isOnline)
   );
-  const isTyping = Boolean(convDetail?.otherParty?.isTyping);
+  const isTyping = Boolean(!isBlockedAny && convDetail?.otherParty?.isTyping);
   const lastSeenAt =
     convDetail?.otherParty?.lastSeenAt ?? cachedConv?.otherParty?.lastSeenAt;
   const propId = convDetail?.propertyId ?? cachedConv?.propertyId;
@@ -260,7 +274,11 @@ export default function ChatRoomScreen() {
   const propDistrict =
     convDetail?.propertyDistrict || cachedConv?.property?.district || "";
 
-  const statusText = isTyping
+  const statusText = isBlockedByMe
+    ? "مسدود شده توسط شما"
+    : hasBlockedMe
+    ? "امکان گفتگو غیرفعال"
+    : isTyping
     ? "در حال نوشتن..."
     : isOnline
     ? "آنلاین"
@@ -269,6 +287,79 @@ export default function ChatRoomScreen() {
     : otherRole
     ? getRoleLabelFa(otherRole)
     : "چت امن یه خونه";
+
+  const handleToggleBlock = () => {
+    setHeaderMenuOpen(false);
+    if (!otherId || otherId === otherName || otherId === user?.id || blockBusy) return;
+
+    if (isBlockedByMe) {
+      Alert.alert(
+        "رفع مسدودیت کاربر",
+        `آیا می‌خواهید مسدودیت «${otherName}» برداشته شود؟`,
+        [
+          { text: "انصراف", style: "cancel" },
+          {
+            text: "رفع مسدودیت",
+            onPress: async () => {
+              try {
+                setBlockBusy(true);
+                await apiClient.unblockUser(otherId);
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
+                  () => undefined
+                );
+                await Promise.all([
+                  queryClient.invalidateQueries({ queryKey: ["chat-messages", id] }),
+                  queryClient.invalidateQueries({ queryKey: ["conversations"] }),
+                  queryClient.invalidateQueries({ queryKey: ["blocked-users"] }),
+                ]);
+              } catch (err: unknown) {
+                Alert.alert(
+                  "خطا",
+                  err instanceof Error ? err.message : "رفع مسدودیت انجام نشد."
+                );
+              } finally {
+                setBlockBusy(false);
+              }
+            },
+          },
+        ]
+      );
+      return;
+    }
+
+    Alert.alert(
+      "مسدود کردن کاربر",
+      `با مسدود کردن «${otherName}»، هیچ‌یک از دو طرف امکان ارسال پیام یا شروع گفتگوی جدید با هم را نخواهید داشت.`,
+      [
+        { text: "انصراف", style: "cancel" },
+        {
+          text: "مسدود کردن",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              setBlockBusy(true);
+              await apiClient.blockUser(otherId);
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(
+                () => undefined
+              );
+              await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ["chat-messages", id] }),
+                queryClient.invalidateQueries({ queryKey: ["conversations"] }),
+                queryClient.invalidateQueries({ queryKey: ["blocked-users"] }),
+              ]);
+            } catch (err: unknown) {
+              Alert.alert(
+                "خطا",
+                err instanceof Error ? err.message : "مسدود کردن کاربر انجام نشد."
+              );
+            } finally {
+              setBlockBusy(false);
+            }
+          },
+        },
+      ]
+    );
+  };
 
   // Refresh conversations list unread count after opening room
   useEffect(() => {
@@ -766,6 +857,14 @@ export default function ChatRoomScreen() {
   const hasText = text.trim().length > 0;
   const bottomSpacer = emojiOpen ? 0 : keyboardInset;
 
+  if (!liveChatEnabled) {
+    return (
+      <MobileModuleGate moduleId="liveChat" backLabel="بازگشت">
+        <View />
+      </MobileModuleGate>
+    );
+  }
+
   return (
     <View style={[styles.root, { paddingBottom: bottomSpacer }]}>
       {/* Telegram-style Header */}
@@ -805,7 +904,7 @@ export default function ChatRoomScreen() {
           </Text>
         </View>
 
-        {user && user.role !== "buyer" && propId ? (
+        {neshasstWritable && user && user.role !== "buyer" && propId && !isBlockedAny ? (
           <Pressable
             onPress={() =>
               router.push({
@@ -823,6 +922,15 @@ export default function ChatRoomScreen() {
             <Video size={18} color={COLORS.amberLight} />
           </Pressable>
         ) : null}
+
+        <Pressable
+          onPress={() => setHeaderMenuOpen(true)}
+          style={styles.backBtn}
+          accessibilityLabel="گزینه‌های گفتگو"
+          hitSlop={6}
+        >
+          <MoreVertical size={19} color={COLORS.textSecondary} />
+        </Pressable>
       </View>
 
       {/* Clickable Property Context Bar */}
@@ -1126,8 +1234,42 @@ export default function ChatRoomScreen() {
       {/* Telegram Hold-to-Record Hint Pill */}
       <TelegramVoiceHintPill text={voice.hintText} />
 
-      {/* Telegram Composer Bar (or Post-Release Voice Review Bar) */}
-      {voice.phase === "review" || voice.phase === "uploading" ? (
+      {/* Telegram Composer Bar (or Blocked Banner / Post-Release Voice Review Bar) */}
+      {!liveChatWritable ? (
+        <View style={styles.blockedComposerBar}>
+          <Ban size={16} color={COLORS.sky} />
+          <Text style={[styles.blockedComposerText, { color: COLORS.sky }]}>
+            گفتگوی زنده موقتاً در حالت فقط‌خواندنی است؛ ارسال پیام جدید غیرفعال است.
+          </Text>
+        </View>
+      ) : isBlockedByMe ? (
+        <View style={styles.blockedComposerBar}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
+            <Ban size={16} color="#fda4af" />
+            <Text style={styles.blockedComposerText}>
+              شما این کاربر را مسدود کرده‌اید و امکان ارسال پیام وجود ندارد.
+            </Text>
+          </View>
+          <Pressable
+            disabled={blockBusy}
+            onPress={handleToggleBlock}
+            style={styles.unblockBtn}
+          >
+            {blockBusy ? (
+              <ActivityIndicator size="small" color={COLORS.emeraldLight} />
+            ) : (
+              <Text style={styles.unblockBtnText}>رفع مسدودیت</Text>
+            )}
+          </Pressable>
+        </View>
+      ) : hasBlockedMe ? (
+        <View style={styles.blockedComposerBar}>
+          <Ban size={16} color={COLORS.textMuted} />
+          <Text style={[styles.blockedComposerText, { color: COLORS.textMuted }]}>
+            امکان ارسال پیام در این گفتگو وجود ندارد.
+          </Text>
+        </View>
+      ) : voice.phase === "review" || voice.phase === "uploading" ? (
         <TelegramVoiceReviewBar voice={voice} />
       ) : (
         <View style={styles.composer}>
@@ -1377,6 +1519,59 @@ export default function ChatRoomScreen() {
         onClose={() => setPreviewAttachment(null)}
       />
 
+      {/* Header Contact Options Sheet (Block / Unblock / Report User) */}
+      <Modal
+        visible={headerMenuOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setHeaderMenuOpen(false)}
+      >
+        <Pressable
+          style={styles.sheetBackdrop}
+          onPress={() => setHeaderMenuOpen(false)}
+        >
+          <Pressable
+            style={[styles.actionSheet, { paddingBottom: bottomSheetPadding }]}
+            onPress={() => undefined}
+          >
+            <Pressable
+              disabled={blockBusy}
+              onPress={handleToggleBlock}
+              style={styles.actionRow}
+            >
+              {isBlockedByMe ? (
+                <>
+                  <ShieldCheck size={18} color={COLORS.emeraldLight} />
+                  <Text style={[styles.actionText, { color: COLORS.emeraldLight }]}>
+                    رفع مسدودیت کاربر
+                  </Text>
+                </>
+              ) : (
+                <>
+                  <Ban size={18} color={COLORS.rose} />
+                  <Text style={[styles.actionText, { color: COLORS.rose }]}>
+                    مسدود کردن کاربر
+                  </Text>
+                </>
+              )}
+            </Pressable>
+
+            {reportsEnabled ? (
+              <Pressable
+                onPress={() => {
+                  setHeaderMenuOpen(false);
+                  setReportingUser(true);
+                }}
+                style={styles.actionRow}
+              >
+                <Flag size={17} color={COLORS.amberLight} />
+                <Text style={styles.actionText}>گزارش تخلف کاربر</Text>
+              </Pressable>
+            ) : null}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
       {reportingMsg ? (
         <ReportViolationModal
           visible={Boolean(reportingMsg)}
@@ -1384,6 +1579,16 @@ export default function ChatRoomScreen() {
           targetId={reportingMsg.id}
           targetLabel={`پیام از ${otherName}`}
           onClose={() => setReportingMsg(null)}
+        />
+      ) : null}
+
+      {reportingUser && otherId && otherId !== otherName ? (
+        <ReportViolationModal
+          visible={reportingUser}
+          targetType="user"
+          targetId={otherId}
+          targetLabel={`کاربر: ${otherName}`}
+          onClose={() => setReportingUser(false)}
         />
       ) : null}
     </View>
@@ -1828,5 +2033,36 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.bold,
     fontSize: 14,
     color: COLORS.textPrimary,
+  },
+  blockedComposerBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    backgroundColor: COLORS.surface,
+    borderTopWidth: 1,
+    borderTopColor: "rgba(244, 63, 94, 0.25)",
+  },
+  blockedComposerText: {
+    flex: 1,
+    fontFamily: FONTS.bold,
+    fontSize: 11.5,
+    color: "#fda4af",
+    textAlign: "right",
+  },
+  unblockBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 10,
+    backgroundColor: "rgba(16, 185, 129, 0.14)",
+    borderWidth: 1,
+    borderColor: "rgba(16, 185, 129, 0.35)",
+  },
+  unblockBtnText: {
+    fontFamily: FONTS.black,
+    fontSize: 11,
+    color: COLORS.emeraldLight,
   },
 });

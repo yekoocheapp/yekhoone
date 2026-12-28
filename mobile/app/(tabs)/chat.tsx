@@ -5,7 +5,6 @@ import {
   FlatList,
   Pressable,
   RefreshControl,
-  SafeAreaView,
   StyleSheet,
   Text,
   TextInput,
@@ -15,12 +14,14 @@ import { useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import {
+  Ban,
   CheckSquare,
   Lock,
   MessageSquare,
   Search,
   Square,
   Trash2,
+  Video,
   X,
 } from "lucide-react-native";
 import {
@@ -29,6 +30,7 @@ import {
   toPersianDigits,
 } from "@yekhoone/shared";
 import { useApp } from "../../src/context/AppContext";
+import { MobileModuleGate } from "../../src/components/MobileModuleGate";
 import { apiClient } from "../../src/services/api";
 import { COLORS, FONTS, RADIUS } from "../../src/theme/tokens";
 
@@ -71,17 +73,43 @@ function getMessagePreview(msg?: { body?: string; messageType?: string } | null)
 export default function ChatListScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { user, unreadChatCount } = useApp();
+  const { user, unreadChatCount, authenticateBiometric, isModuleEnabled } = useApp();
+  const liveChatEnabled = isModuleEnabled("liveChat");
+  const neshasstEnabled = isModuleEnabled("neshasst");
   const [search, setSearch] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [deleting, setDeleting] = useState(false);
 
   const selectionMode = selectedIds.length > 0;
 
+  const { data: neshasstData } = useQuery({
+    queryKey: ["neshasst-sessions-badge", user?.id],
+    queryFn: () => apiClient.getNeshasstSessions(),
+    enabled: Boolean(user && !user.isRestrictedAsGuest && neshasstEnabled),
+    refetchInterval: 30_000,
+    retry: 0,
+  });
+
+  const activeNeshasstCount = useMemo(() => {
+    const list = neshasstData?.sessions || [];
+    return list.filter((s) => s.status === "live" || s.status === "scheduled").length;
+  }, [neshasstData?.sessions]);
+
+  const openNeshasstWithBiometrics = async () => {
+    const ok = await authenticateBiometric(
+      "احراز هویت بیومتریک برای ورود به اتاق نشست قرارداد"
+    );
+    if (ok) {
+      router.push("/neshasst" as never);
+    } else {
+      Alert.alert("تأیید نشد", "احراز هویت بیومتریک لغو یا ناموفق بود.");
+    }
+  };
+
   const { data, isLoading, isRefetching, refetch } = useQuery({
     queryKey: ["conversations"],
     queryFn: () => apiClient.getConversations(),
-    enabled: Boolean(user && !user.isRestrictedAsGuest),
+    enabled: Boolean(user && !user.isRestrictedAsGuest && liveChatEnabled),
     refetchInterval: 8_000,
   });
 
@@ -145,21 +173,29 @@ export default function ChatListScreen() {
     );
   };
 
+  if (!liveChatEnabled) {
+    return (
+      <MobileModuleGate moduleId="liveChat" backLabel="بازگشت">
+        <View />
+      </MobileModuleGate>
+    );
+  }
+
   if (!user) {
     return (
-      <SafeAreaView style={styles.center}>
+      <View style={styles.center}>
         <Lock size={34} color={COLORS.amber} />
         <Text style={styles.emptyTitle}>برای دسترسی به چت امن وارد حساب شوید</Text>
         <Pressable onPress={() => router.push("/auth")} style={styles.cta}>
           <Text style={styles.ctaText}>ورود / ثبت‌نام</Text>
         </Pressable>
-      </SafeAreaView>
+      </View>
     );
   }
 
   if (user.isRestrictedAsGuest) {
     return (
-      <SafeAreaView style={styles.center}>
+      <View style={styles.center}>
         <Lock size={34} color={COLORS.amberLight} />
         <Text style={styles.emptyTitle}>حساب شما در انتظار تأیید دپارتمان املاک است</Text>
         <Text style={styles.emptySub}>
@@ -168,12 +204,12 @@ export default function ChatListScreen() {
         <Pressable onPress={() => router.push("/(tabs)/profile")} style={styles.cta}>
           <Text style={styles.ctaText}>مدیریت عضویت در پروفایل</Text>
         </Pressable>
-      </SafeAreaView>
+      </View>
     );
   }
 
   return (
-    <SafeAreaView style={styles.root}>
+    <View style={styles.root}>
       <View style={styles.header}>
         {selectionMode ? (
           <View style={styles.selectionBar}>
@@ -230,6 +266,23 @@ export default function ChatListScreen() {
                 </View>
               ) : null}
             </View>
+            {neshasstEnabled ? (
+              <Pressable
+                onPress={() => void openNeshasstWithBiometrics()}
+                style={styles.neshasstBtn}
+                hitSlop={6}
+              >
+                <Video size={14} color={COLORS.amberLight} />
+                <Text style={styles.neshasstBtnText}>اتاق نشست</Text>
+                {activeNeshasstCount > 0 ? (
+                  <View style={styles.neshasstCountBadge}>
+                    <Text style={styles.neshasstCountText}>
+                      {toPersianDigits(activeNeshasstCount)}
+                    </Text>
+                  </View>
+                ) : null}
+              </Pressable>
+            ) : null}
           </View>
         )}
 
@@ -320,7 +373,12 @@ export default function ChatListScreen() {
                       <Text style={styles.name} numberOfLines={1}>
                         {name}
                       </Text>
-                      {roleLabel ? (
+                      {item.isBlockedByMe ? (
+                        <View style={styles.blockedTag}>
+                          <Ban size={9} color="#fda4af" />
+                          <Text style={styles.blockedTagText}>مسدودشده</Text>
+                        </View>
+                      ) : roleLabel ? (
                         <View style={styles.roleTag}>
                           <Text style={styles.roleTagText}>{roleLabel}</Text>
                         </View>
@@ -369,7 +427,7 @@ export default function ChatListScreen() {
           }
         />
       )}
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -407,6 +465,52 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.bold,
     fontSize: 10,
     color: COLORS.rose,
+  },
+  neshasstBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: RADIUS.full,
+    backgroundColor: COLORS.amberGlow,
+    borderWidth: 1,
+    borderColor: COLORS.borderAmber,
+  },
+  neshasstBtnText: {
+    fontFamily: FONTS.black,
+    fontSize: 11,
+    color: COLORS.amberLight,
+  },
+  neshasstCountBadge: {
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    paddingHorizontal: 4,
+    backgroundColor: COLORS.amber,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  neshasstCountText: {
+    fontFamily: FONTS.black,
+    fontSize: 9.5,
+    color: "#020617",
+  },
+  blockedTag: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: RADIUS.full,
+    backgroundColor: "rgba(244, 63, 94, 0.16)",
+    borderWidth: 1,
+    borderColor: "rgba(244, 63, 94, 0.35)",
+  },
+  blockedTagText: {
+    fontFamily: FONTS.bold,
+    fontSize: 9,
+    color: "#fda4af",
   },
   searchBar: {
     flexDirection: "row",

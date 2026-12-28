@@ -9,4 +9,5 @@ export * from "./partnershipSpecs";
 export * from "./validation";
 export * from "./mapColors";
 export * from "./propertyFilters";
+export * from "./modules";
 export * from "./apiClient";

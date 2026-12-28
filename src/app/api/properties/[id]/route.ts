@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { requireModule } from "@/lib/modules/moduleGuard";
 import { evaluatePropertyMerit } from "@/lib/roundRobinBump";
 import {
   isPhoneAllowedByPreference,
@@ -349,6 +350,12 @@ export async function PUT(
         { status: 401 }
       );
     }
+
+    const modBlock = await requireModule("propertySubmission", {
+      userRole: user.role,
+      write: true,
+    });
+    if (modBlock) return modBlock;
 
     const editRate = checkRateLimit(`prop-edit:${user.id}`, 30, 15 * 60 * 1000);
     if (!editRate.success) {
@@ -809,6 +816,12 @@ export async function DELETE(
         { status: 401 }
       );
     }
+
+    const modBlock = await requireModule("propertySubmission", {
+      userRole: user.role,
+      write: true,
+    });
+    if (modBlock) return modBlock;
 
     const deleteRate = checkRateLimit(`prop-delete:${user.id}`, 20, 15 * 60 * 1000);
     if (!deleteRate.success) {

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { requireModule } from "@/lib/modules/moduleGuard";
 import {
   authorizeNeshasstSession,
   readNeshasstDoc
@@ -14,6 +15,9 @@ export async function GET(
     if (!user) {
       return NextResponse.json({ error: "احراز هویت الزامی است." }, { status: 401 });
     }
+
+    const modBlock = await requireModule("neshasst", { userRole: user.role, write: false });
+    if (modBlock) return modBlock;
 
     const { id, fileName } = await params;
     const auth = await authorizeNeshasstSession(id, user);

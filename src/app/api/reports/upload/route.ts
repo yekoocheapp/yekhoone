@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { requireModule } from "@/lib/modules/moduleGuard";
 import { checkRateLimit } from "@/lib/rate-limit";
 import {
   MAX_REPORT_ATTACHMENTS_COUNT,
@@ -15,6 +16,12 @@ export async function POST(request: Request) {
         { status: 401 }
       );
     }
+
+    const modBlock = await requireModule("reportsAndModeration", {
+      userRole: user.role,
+      write: true,
+    });
+    if (modBlock) return modBlock;
 
     const rate = checkRateLimit(`report-upload:${user.id}`, 12, 15 * 60 * 1000);
     if (!rate.success) {

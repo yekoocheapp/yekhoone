@@ -7,7 +7,9 @@ import { getCurrentUser } from "@/lib/auth";
 import { hasAdminPermission, resolveAdminRole } from "@/lib/cms/permissions";
 import { getAdminSecretPath, isSecretAdminPathname } from "@/lib/adminGate";
 import { getEffectiveSiteConfig } from "@/lib/cms/siteConfigService";
+import { getModuleStates } from "@/lib/modules/moduleService";
 import { CmsConfigProvider } from "@/context/CmsConfigContext";
+import { ModulesProvider } from "@/context/ModulesContext";
 import { UserProvider } from "@/context/UserContext";
 import PersianFormValidation from "@/components/PersianFormValidation";
 import IosPwaInstallBanner from "@/components/IosPwaInstallBanner";
@@ -106,10 +108,12 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const [{ effective, isAdmin, isDraftPreview }, headerStore] = await Promise.all([
-    resolveLayoutCmsContext(),
-    headers(),
-  ]);
+  const [{ effective, isAdmin, isDraftPreview }, headerStore, moduleSnapshot] =
+    await Promise.all([
+      resolveLayoutCmsContext(),
+      headers(),
+      getModuleStates(),
+    ]);
 
   const initialPathname = headerStore.get("x-yekhoone-pathname") || "/";
   const isStealthAdminRoute = isSecretAdminPathname(initialPathname);
@@ -144,21 +148,27 @@ export default async function RootLayout({
           source={effective.source}
           adminPanelPath={adminPanelPath}
         >
-          <UserProvider>
-            <MaintenanceGate
-              maintenance={effective.config.maintenance}
-              brandName={effective.config.header.brandName}
-              logoUrl={effective.config.header.logoUrl}
-              isAdmin={isAdmin}
-              isStealthAdminRoute={isStealthAdminRoute}
-              adminPanelPath={adminPanelPath}
-              initialPathname={initialPathname}
-            >
-              {showLayoutAnnouncement && <GlobalAnnouncementBar />}
-              {children}
-              <DraftPreviewBanner />
-            </MaintenanceGate>
-          </UserProvider>
+          <ModulesProvider
+            initialModules={moduleSnapshot.states}
+            initialVersion={moduleSnapshot.version}
+            isAdmin={isAdmin}
+          >
+            <UserProvider>
+              <MaintenanceGate
+                maintenance={effective.config.maintenance}
+                brandName={effective.config.header.brandName}
+                logoUrl={effective.config.header.logoUrl}
+                isAdmin={isAdmin}
+                isStealthAdminRoute={isStealthAdminRoute}
+                adminPanelPath={adminPanelPath}
+                initialPathname={initialPathname}
+              >
+                {showLayoutAnnouncement && <GlobalAnnouncementBar />}
+                {children}
+                <DraftPreviewBanner />
+              </MaintenanceGate>
+            </UserProvider>
+          </ModulesProvider>
         </CmsConfigProvider>
         <IosPwaInstallBanner />
       </body>

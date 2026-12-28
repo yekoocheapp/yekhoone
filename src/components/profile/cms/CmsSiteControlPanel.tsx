@@ -125,7 +125,11 @@ function formatDateFa(iso?: string | null): string {
   }
 }
 
-export default function CmsSiteControlPanel() {
+export default function CmsSiteControlPanel({
+  onNavigateToModules,
+}: {
+  onNavigateToModules?: () => void;
+} = {}) {
   const { refreshConfig } = useCmsConfig();
   const [subTab, setSubTab] = useState<CmsSubTab>("hero");
   const [loading, setLoading] = useState(true);
@@ -1831,65 +1835,56 @@ export default function CmsSiteControlPanel() {
         </div>
       )}
 
-      {/* ==================== SUB-TAB 4: FEATURE FLAGS ==================== */}
+      {/* ==================== SUB-TAB 4: FEATURE FLAGS (REDIRECTED TO MODULES CENTER) ==================== */}
       {subTab === "flags" && (
         <div className="space-y-4">
-          {!canEditFlags && (
-            <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/35 text-amber-200 text-xs flex items-center gap-2.5">
-              <Lock className="w-4 h-4 text-amber-400 shrink-0" />
-              <span>
-                تغییر کلیدهای قابلیت (Kill Switches) به‌صورت انحصاری در اختیار <strong>مدیر ارشد کل (super_admin)</strong> است و در سمت سرور نیز محافظت می‌شود.
-              </span>
+          <div className="p-5 rounded-3xl bg-amber-500/10 border border-amber-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <p className="text-sm font-black text-white">
+                کنترل کلیدهای قابلیت به تب مستقل «مدیریت ماژول‌ها» منتقل شده است
+              </p>
+              <p className="text-xs text-amber-100/85 leading-relaxed">
+                برای جلوگیری از تعارض میان دو منبع تنظیمات، خاموش/روشن‌سازی آنی ماژول‌ها، حالت فقط‌خواندنی، دسترسی آزمایشی مدیر ارشد و همگام‌سازی اپلیکیشن موبایل (اندروید و iOS) به‌صورت متمرکز در تب «مدیریت ماژول‌ها» انجام می‌شود.
+              </p>
             </div>
-          )}
+            {onNavigateToModules && (
+              <button
+                type="button"
+                onClick={onNavigateToModules}
+                className="px-4 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shrink-0 transition-colors cursor-pointer"
+              >
+                رفتن به مدیریت ماژول‌ها
+              </button>
+            )}
+          </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 opacity-80">
             {FEATURE_FLAG_DESCRIPTORS.map((flag) => {
               const enabled = workingConfig.featureFlags[flag.key];
               return (
                 <div
                   key={flag.key}
-                  className={`p-4 rounded-2xl border transition-all flex items-start justify-between gap-4 ${
+                  className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 ${
                     enabled
-                      ? "bg-slate-900/70 border-slate-800"
+                      ? "bg-slate-900/60 border-slate-800"
                       : "bg-rose-950/20 border-rose-500/35"
                   }`}
                 >
-                  <div className="space-y-1.5 flex-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs sm:text-sm font-bold text-white">{flag.label}</span>
-                      {flag.apiGuarded && (
-                        <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-bold">
-                          محافظت UI + API
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[11px] text-slate-400 leading-relaxed">{flag.description}</p>
+                  <div className="min-w-0">
+                    <span className="text-xs font-bold text-white block truncate">{flag.label}</span>
+                    <span className="text-[10px] text-slate-400">
+                      نمایش فقط‌خواندنی — قابل تغییر از تب مدیریت ماژول‌ها
+                    </span>
                   </div>
-
-                  <button
-                    type="button"
-                    disabled={!canEditFlags}
-                    onClick={() =>
-                      setWorkingConfig((prev) => ({
-                        ...prev,
-                        featureFlags: {
-                          ...prev.featureFlags,
-                          [flag.key]: !prev.featureFlags[flag.key],
-                        },
-                      }))
-                    }
-                    className={`relative w-12 h-7 rounded-full transition-colors shrink-0 disabled:opacity-40 cursor-pointer ${
-                      enabled ? "bg-emerald-500" : "bg-slate-700"
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 ${
+                      enabled
+                        ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                        : "bg-rose-500/15 text-rose-300 border border-rose-500/30"
                     }`}
-                    aria-label={flag.label}
                   >
-                    <span
-                      className={`absolute top-1 w-5 h-5 rounded-full bg-white shadow transition-all ${
-                        enabled ? "right-1" : "right-6"
-                      }`}
-                    />
-                  </button>
+                    {enabled ? "فعال" : "غیرفعال"}
+                  </span>
                 </div>
               );
             })}

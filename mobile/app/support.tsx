@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Alert,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
@@ -27,6 +26,7 @@ import {
 } from "lucide-react-native";
 import { formatRelativeTimeFa, toPersianDigits } from "@yekhoone/shared";
 import { useApp } from "../src/context/AppContext";
+import { MobileModuleGate } from "../src/components/MobileModuleGate";
 import { apiClient, uploadReportEvidence } from "../src/services/api";
 import { COLORS, FONTS, RADIUS } from "../src/theme/tokens";
 
@@ -57,7 +57,9 @@ function statusMeta(status: string): { label: string; color: string; bg: string 
 
 export default function SupportScreen() {
   const router = useRouter();
-  const { user } = useApp();
+  const { user, isModuleEnabled, canWriteModule } = useApp();
+  const ticketsEnabled = isModuleEnabled("supportTickets");
+  const ticketsWritable = canWriteModule("supportTickets");
 
   const [category, setCategory] = useState<string>("appeal_property");
   const [targetPropertyId, setTargetPropertyId] = useState("");
@@ -75,7 +77,7 @@ export default function SupportScreen() {
   } = useQuery({
     queryKey: ["my-tickets", user?.id],
     queryFn: () => apiClient.getSupportTickets(),
-    enabled: Boolean(user),
+    enabled: Boolean(user && ticketsEnabled),
   });
 
   const {
@@ -85,7 +87,7 @@ export default function SupportScreen() {
   } = useQuery({
     queryKey: ["my-reports", user?.id],
     queryFn: () => apiClient.getMyReports(),
-    enabled: Boolean(user),
+    enabled: Boolean(user && isModuleEnabled("reportsAndModeration")),
   });
 
   const handlePickEvidence = async () => {
@@ -156,9 +158,17 @@ export default function SupportScreen() {
     else router.replace("/(tabs)/profile");
   };
 
+  if (!ticketsEnabled) {
+    return (
+      <MobileModuleGate moduleId="supportTickets" backLabel="بازگشت">
+        <View />
+      </MobileModuleGate>
+    );
+  }
+
   if (!user) {
     return (
-      <SafeAreaView style={styles.root}>
+      <View style={styles.root}>
         <View style={styles.header}>
           <Pressable onPress={handleBack} style={styles.backBtn}>
             <ArrowRight size={19} color={COLORS.amberLight} />
@@ -174,7 +184,7 @@ export default function SupportScreen() {
             <Text style={styles.submitText}>ورود به حساب کاربری</Text>
           </Pressable>
         </View>
-      </SafeAreaView>
+      </View>
     );
   }
 
@@ -182,7 +192,7 @@ export default function SupportScreen() {
   const reports = reportsData?.reports || [];
 
   return (
-    <SafeAreaView style={styles.root}>
+    <View style={styles.root}>
       <View style={styles.header}>
         <Pressable onPress={handleBack} style={styles.backBtn}>
           <ArrowRight size={19} color={COLORS.amberLight} />
@@ -193,6 +203,7 @@ export default function SupportScreen() {
 
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {/* New Ticket Form */}
+        {ticketsWritable ? (
         <View style={styles.card}>
           <View style={styles.cardHead}>
             <LifeBuoy size={17} color={COLORS.skyLight} />
@@ -293,6 +304,13 @@ export default function SupportScreen() {
             <Text style={styles.submitText}>ثبت و ارسال به پشتیبانی</Text>
           </Pressable>
         </View>
+        ) : (
+          <View style={styles.card}>
+            <Text style={styles.emptyText}>
+              سامانه تیکت پشتیبانی موقتاً در حالت فقط‌خواندنی است؛ مشاهده تیکت‌های قبلی باز است اما ثبت تیکت جدید متوقف شده است.
+            </Text>
+          </View>
+        )}
 
         {/* History Tabs */}
         <View style={styles.tabs}>
@@ -380,7 +398,7 @@ export default function SupportScreen() {
           })
         )}
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 

@@ -13,6 +13,7 @@ import BookmarkedPropertiesPanel from "@/components/profile/BookmarkedProperties
 import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
 import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
 import MessengerAlertsPanel from "@/components/MessengerAlertsPanel";
+import { useModules } from "@/context/ModulesContext";
 import { UndoDeleteToast, type PendingUndoItem } from "@/components/UndoDeleteToast";
 import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
 import { formatRelativePostedTime } from "@/lib/relativeTime";
@@ -165,12 +166,24 @@ export default function SellerDashboardView({
   standaloneMode = false,
   onOpenSettings
 }: SellerDashboardViewProps = {}) {
+  const { isModuleEnabled } = useModules();
+  const neshasstEnabled = isModuleEnabled("neshasst");
+  const liveChatEnabled = isModuleEnabled("liveChat");
+  const favoritesEnabled = isModuleEnabled("favorites");
+  const botsEnabled = isModuleEnabled("messengerBots");
   const [activeTab, setActiveTab] = useState<SellerTab>(initialTab);
   const [prevInitialTab, setPrevInitialTab] = useState<SellerTab>(initialTab);
   if (initialTab !== prevInitialTab) {
     setPrevInitialTab(initialTab);
     if (initialTab) setActiveTab(initialTab);
   }
+  const effectiveTab: SellerTab =
+    (activeTab === "neshasst" && !neshasstEnabled) ||
+    (activeTab === "chat" && !liveChatEnabled) ||
+    (activeTab === "favorites" && !favoritesEnabled) ||
+    (activeTab === "alerts" && !botsEnabled)
+      ? "properties"
+      : activeTab;
   const [, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -795,31 +808,35 @@ export default function SellerDashboardView({
             <span>پیشخوان و خلاصه</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab("chat")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
-              activeTab === "chat"
-                ? "bg-gradient-to-l from-amber-500 to-amber-600 text-slate-950 shadow-md shadow-amber-500/20"
-                : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
-            }`}
-          >
-            <MessageSquare className="w-4 h-4" />
-            <span>گفتگوها و چت</span>
-          </button>
+          {liveChatEnabled && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("chat")}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
+                effectiveTab === "chat"
+                  ? "bg-gradient-to-l from-amber-500 to-amber-600 text-slate-950 shadow-md shadow-amber-500/20"
+                  : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
+              }`}
+            >
+              <MessageSquare className="w-4 h-4" />
+              <span>گفتگوها و چت</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setActiveTab("alerts")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
-              activeTab === "alerts"
-                ? "bg-gradient-to-l from-amber-500 to-amber-600 text-slate-950 shadow-md shadow-amber-500/20"
-                : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
-            }`}
-          >
-            <Radio className="w-4 h-4" />
-            <span>ربات‌ها و گوش‌به‌زنگ</span>
-          </button>
+          {botsEnabled && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("alerts")}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
+                effectiveTab === "alerts"
+                  ? "bg-gradient-to-l from-amber-500 to-amber-600 text-slate-950 shadow-md shadow-amber-500/20"
+                  : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
+              }`}
+            >
+              <Radio className="w-4 h-4" />
+              <span>ربات‌ها و گوش‌به‌زنگ</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -834,18 +851,20 @@ export default function SellerDashboardView({
             <span>آمار بازدید</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab("favorites")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
-              activeTab === "favorites"
-                ? "bg-gradient-to-l from-amber-500 to-amber-600 text-slate-950 shadow-md shadow-amber-500/20"
-                : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
-            }`}
-          >
-            <Bookmark className="w-4 h-4" />
-            <span>نشان‌شده‌ها</span>
-          </button>
+          {favoritesEnabled && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("favorites")}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
+                effectiveTab === "favorites"
+                  ? "bg-gradient-to-l from-amber-500 to-amber-600 text-slate-950 shadow-md shadow-amber-500/20"
+                  : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
+              }`}
+            >
+              <Bookmark className="w-4 h-4" />
+              <span>نشان‌شده‌ها</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -874,7 +893,7 @@ export default function SellerDashboardView({
       )}
 
       {/* TAB: Chat Inbox */}
-      {activeTab === "chat" && <ChatInboxPanel />}
+      {effectiveTab === "chat" && liveChatEnabled && <ChatInboxPanel />}
 
       {/* TAB: Messenger Bots & Alerts */}
       {activeTab === "alerts" && <MessengerAlertsPanel />}
@@ -908,21 +927,23 @@ export default function SellerDashboardView({
             </Link>
 
             {/* KPI 2: Neshasst Sessions */}
-            <Link
-              href="/profile/seller/neshasst"
-              className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-amber-500/40 cursor-pointer transition-all group block"
-            >
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold text-slate-400">جلسات نشست و قرارداد</span>
-                <div className="w-8 h-8 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-400 flex items-center justify-center group-hover:scale-105 transition-transform">
-                  <Calendar className="w-4 h-4" />
+            {neshasstEnabled && (
+              <Link
+                href="/profile/seller/neshasst"
+                className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-amber-500/40 cursor-pointer transition-all group block"
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-semibold text-slate-400">جلسات نشست و قرارداد</span>
+                  <div className="w-8 h-8 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-400 flex items-center justify-center group-hover:scale-105 transition-transform">
+                    <Calendar className="w-4 h-4" />
+                  </div>
                 </div>
-              </div>
-              <div className="text-2xl sm:text-3xl font-black text-white">
-                {formatPersianNumber(neshasstSessions.length)}
-              </div>
-              <span className="text-[11px] text-slate-500 mt-1 block">نشست‌های هماهنگ‌شده با دفاتر</span>
-            </Link>
+                <div className="text-2xl sm:text-3xl font-black text-white">
+                  {formatPersianNumber(neshasstSessions.length)}
+                </div>
+                <span className="text-[11px] text-slate-500 mt-1 block">نشست‌های هماهنگ‌شده با دفاتر</span>
+              </Link>
+            )}
 
             {/* KPI 3: Builder Resume OR Properties Breakdown */}
             {sellerType === "builder" ? (
@@ -1470,7 +1491,7 @@ export default function SellerDashboardView({
       )}
 
       {/* TAB 3: Neshasst Sessions */}
-      {activeTab === "neshasst" && (
+      {effectiveTab === "neshasst" && neshasstEnabled && (
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>

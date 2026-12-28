@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import prisma from "./prisma";
 import { recordAuditLog } from "./admin";
+import { checkModuleAccess } from "./modules/moduleService";
 import {
   NSFW_CRITICAL_THRESHOLD,
   NSFW_FLAG_THRESHOLD,
@@ -642,6 +643,9 @@ async function computeMarketStats(
  */
 export async function runShadowModerationForProperty(propertyId: number) {
   try {
+    const access = await checkModuleAccess("aiModeration", { isAdmin: false });
+    if (!access.allowed) return null;
+
     const property = await prisma.property.findUnique({
       where: { id: propertyId },
       include: { partnershipTerms: true }
@@ -819,6 +823,9 @@ export async function evaluatePropertyReports(propertyId: number): Promise<{
 }> {
   const result = { openCount: 0, weightedScore: 0, suspectedRaid: false, autoSuspended: false };
   try {
+    const access = await checkModuleAccess("aiModeration", { isAdmin: false });
+    if (!access.allowed) return result;
+
     const [property, reports] = await Promise.all([
       prisma.property.findUnique({ where: { id: propertyId }, select: { id: true, title: true, userId: true, moderationStatus: true } }),
       prisma.report.findMany({

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { requireModule } from "@/lib/modules/moduleGuard";
 
 export async function POST() {
   try {
@@ -8,6 +9,9 @@ export async function POST() {
     if (!user) {
       return NextResponse.json({ error: "لطفاً ابتدا وارد حساب کاربری خود شوید." }, { status: 401 });
     }
+
+    const modBlock = await requireModule("agencies", { userRole: user.role, write: true });
+    if (modBlock) return modBlock;
 
     if (user.role !== "agent") {
       return NextResponse.json(

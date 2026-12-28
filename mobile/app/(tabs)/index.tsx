@@ -3,7 +3,6 @@ import {
   Alert,
   Pressable,
   RefreshControl,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
@@ -59,6 +58,9 @@ import { ReportViolationModal } from "../../src/components/ReportViolationModal"
 import { SkeletonFeed } from "../../src/components/ui/SkeletonCard";
 import { COLORS, FONTS, RADIUS, SPACING } from "../../src/theme/tokens";
 
+// Temporarily hidden; code & styles kept intact for future re-activation
+const SHOW_FEATURED_SPOTLIGHT = false;
+
 const DEAL_TABS: Array<{
   id: DealType;
   label: string;
@@ -105,7 +107,21 @@ export default function HomeScreen() {
     detectLocationByGps,
     isFavorite,
     toggleFavorite,
+    isModuleEnabled,
   } = useApp();
+  const mapEnabled = isModuleEnabled("mapAtlas");
+  const barterEnabled = isModuleEnabled("barter");
+  const partnershipEnabled = isModuleEnabled("partnership");
+  const savedSearchesEnabled = isModuleEnabled("savedSearches");
+  const visibleDealTabs = useMemo(
+    () =>
+      DEAL_TABS.filter((tab) => {
+        if (tab.id === "barter" && !barterEnabled) return false;
+        if (tab.id === "partnership" && !partnershipEnabled) return false;
+        return true;
+      }),
+    [barterEnabled, partnershipEnabled]
+  );
 
   const [cityModalOpen, setCityModalOpen] = useState(false);
   const [districtModalOpen, setDistrictModalOpen] = useState(false);
@@ -124,7 +140,7 @@ export default function HomeScreen() {
   const { data: savedSearchesData, refetch: refetchSavedSearches } = useQuery({
     queryKey: ["saved-searches", user?.id],
     queryFn: () => apiClient.getSavedSearches(),
-    enabled: Boolean(user),
+    enabled: Boolean(user && savedSearchesEnabled),
   });
   const savedSearches = savedSearchesData?.savedSearches || [];
 
@@ -254,9 +270,9 @@ export default function HomeScreen() {
           <View style={styles.logoBadge}>
             <Building2 size={18} color="#020617" />
           </View>
-          <View>
-            <Text style={styles.brandTitle}>یه‌خونه</Text>
-            <Text style={styles.brandSub}>املاک هوشمند ایران</Text>
+          <View style={{ flexShrink: 1 }}>
+            <Text style={styles.brandTitle} numberOfLines={1}>یه‌خونه</Text>
+            <Text style={styles.brandSub} numberOfLines={1}>املاک هوشمند</Text>
           </View>
         </View>
 
@@ -302,16 +318,18 @@ export default function HomeScreen() {
             }}
             style={styles.cityPill}
           >
-            <Text style={styles.cityText}>{activeCity}</Text>
+            <Text style={styles.cityText} numberOfLines={1}>{activeCity}</Text>
             <ChevronDown size={14} color={COLORS.amberLight} />
           </Pressable>
-          <Pressable
-            onPress={() => router.push("/(tabs)/map")}
-            style={styles.mapBtn}
-          >
-            <MapIcon size={15} color="#020617" />
-            <Text style={styles.mapBtnText}>نقشه</Text>
-          </Pressable>
+          {mapEnabled ? (
+            <Pressable
+              onPress={() => router.push("/(tabs)/map")}
+              style={styles.mapBtn}
+            >
+              <MapIcon size={15} color="#020617" />
+              <Text style={styles.mapBtnText}>نقشه</Text>
+            </Pressable>
+          ) : null}
         </View>
       </View>
 
@@ -347,9 +365,11 @@ export default function HomeScreen() {
           ) : null}
         </Pressable>
 
-        <Pressable onPress={handleSaveAlert} style={styles.alertBtn}>
-          <BellPlus size={16} color={COLORS.skyLight} />
-        </Pressable>
+        {savedSearchesEnabled ? (
+          <Pressable onPress={handleSaveAlert} style={styles.alertBtn}>
+            <BellPlus size={16} color={COLORS.skyLight} />
+          </Pressable>
+        ) : null}
       </View>
 
       {/* Deal Type Quick-Action Rail */}
@@ -358,7 +378,7 @@ export default function HomeScreen() {
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.dealRail}
       >
-        {DEAL_TABS.map((tab) => {
+        {visibleDealTabs.map((tab) => {
           const active =
             tab.id === "all"
               ? effectiveDeals.length === 0
@@ -430,7 +450,10 @@ export default function HomeScreen() {
       ) : null}
 
       {/* Curated Horizontal Spotlight Carousel */}
-      {featuredSpotlight.length > 0 && searchQuery.trim() === "" && activeFilterCount === 0 ? (
+      {SHOW_FEATURED_SPOTLIGHT &&
+      featuredSpotlight.length > 0 &&
+      searchQuery.trim() === "" &&
+      activeFilterCount === 0 ? (
         <View style={styles.spotlightSection}>
           <View style={styles.sectionHeader}>
             <View style={styles.sectionTitleRow}>
@@ -504,7 +527,7 @@ export default function HomeScreen() {
   );
 
   return (
-    <SafeAreaView style={styles.root}>
+    <View style={styles.root}>
       {isLoading && !data ? (
         <ScrollView contentContainerStyle={styles.listContent}>
           {listHeader}
@@ -607,7 +630,7 @@ export default function HomeScreen() {
           onClose={() => setReportTarget(null)}
         />
       ) : null}
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -619,13 +642,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: SPACING.lg,
+    gap: 8,
+    paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm,
   },
-  brandGroup: { flexDirection: "row", alignItems: "center", gap: SPACING.sm },
+  brandGroup: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 },
   logoBadge: {
-    width: 36,
-    height: 36,
+    width: 34,
+    height: 34,
     borderRadius: RADIUS.md,
     backgroundColor: COLORS.amber,
     alignItems: "center",
@@ -633,53 +657,64 @@ const styles = StyleSheet.create({
   },
   brandTitle: {
     fontFamily: FONTS.black,
-    fontSize: 16,
+    fontSize: 15,
     color: COLORS.textPrimary,
   },
   brandSub: {
     fontFamily: FONTS.regular,
-    fontSize: 10,
+    fontSize: 9.5,
     color: COLORS.textMuted,
   },
-  topActions: { flexDirection: "row", alignItems: "center", gap: SPACING.xs + 2 },
+  topActions: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 5,
+  },
   iconPill: {
-    width: 34,
-    height: 34,
+    width: 32,
+    height: 32,
     borderRadius: RADIUS.full,
     backgroundColor: COLORS.surfaceElevated,
     borderWidth: 1,
     borderColor: COLORS.border,
     alignItems: "center",
     justifyContent: "center",
+    flexShrink: 0,
   },
   cityPill: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    height: 34,
-    paddingHorizontal: SPACING.md,
+    gap: 2,
+    height: 32,
+    maxWidth: 92,
+    paddingHorizontal: 8,
     borderRadius: RADIUS.full,
     backgroundColor: COLORS.surfaceElevated,
     borderWidth: 1,
     borderColor: COLORS.borderAmber,
+    flexShrink: 1,
   },
   cityText: {
     fontFamily: FONTS.bold,
-    fontSize: 12,
+    fontSize: 11,
     color: COLORS.amberLight,
+    flexShrink: 1,
   },
   mapBtn: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    height: 34,
-    paddingHorizontal: SPACING.md,
+    gap: 3,
+    height: 32,
+    paddingHorizontal: 9,
     borderRadius: RADIUS.full,
     backgroundColor: COLORS.amber,
+    flexShrink: 0,
   },
   mapBtnText: {
     fontFamily: FONTS.black,
-    fontSize: 12,
+    fontSize: 11.5,
     color: "#020617",
   },
   searchRow: {

@@ -248,6 +248,32 @@ export default function NeshasstLiveRoom({
       ? "grid-cols-1 md:grid-cols-2"
       : "grid-cols-1 sm:grid-cols-2";
 
+  if (room.moduleDisabledReason) {
+    return (
+      <div
+        className="w-screen h-dvh bg-slate-950 text-slate-100 flex items-center justify-center p-6"
+        dir="rtl"
+      >
+        <div className="max-w-md w-full rounded-3xl bg-slate-900 border border-amber-500/40 p-7 text-center space-y-4 shadow-2xl">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center text-amber-400">
+            <Lock className="w-7 h-7" />
+          </div>
+          <h2 className="text-lg font-black text-white">جلسه نشست متوقف شد</h2>
+          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+            {room.moduleDisabledReason}
+          </p>
+          <button
+            type="button"
+            onClick={() => void onExit()}
+            className="px-5 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition-colors cursor-pointer"
+          >
+            بازگشت
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="w-screen h-dvh bg-slate-950 text-slate-100 flex flex-col overflow-hidden" dir="rtl">
       {/* Top Header */}

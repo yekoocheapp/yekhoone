@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { requireModule } from "@/lib/modules/moduleGuard";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 const VALID_REASONS = ["sold_or_rented", "unavailable", "wrong_number"];
@@ -18,6 +19,12 @@ export async function POST(
         { status: 401 }
       );
     }
+
+    const modBlock = await requireModule("reportsAndModeration", {
+      userRole: user.role,
+      write: true,
+    });
+    if (modBlock) return modBlock;
 
     const rate = checkRateLimit(`avail-report:${user.id}`, 10, 60 * 60 * 1000);
     if (!rate.success) {

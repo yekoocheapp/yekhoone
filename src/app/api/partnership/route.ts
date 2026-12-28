@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { requireModule } from "@/lib/modules/moduleGuard";
 import {
   isPhoneAllowedByPreference,
   isWithinAllowedHours,
@@ -25,6 +26,10 @@ function safeParseStringArray(raw?: string | null): string[] {
 export async function GET() {
   try {
     const currentUser = await getCurrentUser();
+    const modBlock = await requireModule("partnership", {
+      userRole: currentUser?.role ?? null,
+    });
+    if (modBlock) return modBlock;
 
     const projects = await prisma.property.findMany({
       where: {

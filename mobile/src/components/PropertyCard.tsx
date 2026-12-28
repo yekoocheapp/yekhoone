@@ -24,6 +24,7 @@ import {
   type PropertyItem,
 } from "@yekhoone/shared";
 import { apiClient } from "../services/api";
+import { useApp } from "../context/AppContext";
 import { COLORS, FONTS, RADIUS } from "../theme/tokens";
 
 interface PropertyCardProps {
@@ -41,6 +42,9 @@ export function PropertyCard({
   onToggleFavorite,
   onReportPreview,
 }: PropertyCardProps) {
+  const { isModuleEnabled } = useApp();
+  const favoritesEnabled = isModuleEnabled("favorites");
+  const reportsEnabled = isModuleEnabled("reportsAndModeration");
   const cover = apiClient.resolveAssetUrl(
     item.coverImage || (Array.isArray(item.images) ? item.images[0] : undefined)
   );
@@ -78,7 +82,7 @@ export function PropertyCard({
           </View>
 
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            {onReportPreview ? (
+            {reportsEnabled && onReportPreview ? (
               <Pressable
                 onPress={(e) => {
                   e.stopPropagation();
@@ -91,19 +95,21 @@ export function PropertyCard({
                 <MoreVertical size={16} color="#f8fafc" />
               </Pressable>
             ) : null}
-            <Pressable
-              onPress={(e) => {
-                e.stopPropagation();
-                onToggleFavorite();
-              }}
-              style={[styles.favBtn, isFavorite && styles.favBtnActive]}
-            >
-              <Bookmark
-                size={16}
-                color={isFavorite ? "#020617" : "#f8fafc"}
-                fill={isFavorite ? "#020617" : "transparent"}
-              />
-            </Pressable>
+            {favoritesEnabled ? (
+              <Pressable
+                onPress={(e) => {
+                  e.stopPropagation();
+                  onToggleFavorite();
+                }}
+                style={[styles.favBtn, isFavorite && styles.favBtnActive]}
+              >
+                <Bookmark
+                  size={16}
+                  color={isFavorite ? "#020617" : "#f8fafc"}
+                  fill={isFavorite ? "#020617" : "transparent"}
+                />
+              </Pressable>
+            ) : null}
           </View>
         </View>
 

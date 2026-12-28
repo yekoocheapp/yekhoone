@@ -72,6 +72,7 @@ import {
 } from "@/lib/contactSchedule";
 import { TourRoom } from "@/data/properties";
 import { useUser } from "@/context/UserContext";
+import { useModules } from "@/context/ModulesContext";
 
 export default function PropertyDetailPage() {
   const params = useParams();
@@ -83,6 +84,13 @@ export default function PropertyDetailPage() {
   const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const { isFavorite, toggleFavorite, baseUser, currentRole, captureDeepLinkLocation } = useUser();
+  const { isModuleEnabled, canWriteModule } = useModules();
+  const liveChatModuleEnabled = isModuleEnabled("liveChat");
+  const neshasstWritable = canWriteModule("neshasst");
+  const favoritesEnabled = isModuleEnabled("favorites");
+  const reportsEnabled = isModuleEnabled("reportsAndModeration");
+  const submissionWritable = canWriteModule("propertySubmission");
+  const mortgageCalcEnabled = isModuleEnabled("mortgageCalculator");
 
   const [activeImageIndex, setActiveImageIndex] = useState<number>(0);
   const [phoneRevealed, setPhoneRevealed] = useState<boolean>(false);
@@ -961,7 +969,7 @@ export default function PropertyDetailPage() {
             )}
 
             {/* Rahn/Ejareh Custom Converter for this unit */}
-            {property.type === "rent" && (
+            {mortgageCalcEnabled && property.type === "rent" && (
               <div className="bg-gradient-to-l from-indigo-950/40 via-slate-900 to-slate-900 border border-amber-500/30 rounded-3xl p-6">
                 <div className="flex items-center gap-2.5 mb-4">
                   <Calculator className="w-5 h-5 text-amber-400" />
@@ -1299,7 +1307,7 @@ export default function PropertyDetailPage() {
                           )}
 
                           {/* Live Online Chat Button (Only if enabled) */}
-                          {chatEnabled && (
+                          {chatEnabled && liveChatModuleEnabled && (
                             <button
                               type="button"
                               onClick={() => setChatModalOpen(true)}
@@ -1329,14 +1337,16 @@ export default function PropertyDetailPage() {
                 {/* Secondary Quick Actions inside Sticky Card: Save & Share */}
                 {(property as Property & { canEdit?: boolean }).canEdit && (
                   <div className="space-y-2">
-                    <Link
-                      href={`/property/${property.id}/edit`}
-                      className="w-full py-2.5 px-3 rounded-xl text-xs font-black bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 transition-all flex items-center justify-center gap-2"
-                    >
-                      <Edit3 className="w-4 h-4 shrink-0" />
-                      <span>ویرایش کامل آگهی</span>
-                    </Link>
-                    {currentRole !== "buyer" && currentRole !== "guest" && (
+                    {submissionWritable && (
+                      <Link
+                        href={`/property/${property.id}/edit`}
+                        className="w-full py-2.5 px-3 rounded-xl text-xs font-black bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 transition-all flex items-center justify-center gap-2"
+                      >
+                        <Edit3 className="w-4 h-4 shrink-0" />
+                        <span>ویرایش کامل آگهی</span>
+                      </Link>
+                    )}
+                    {neshasstWritable && currentRole !== "buyer" && currentRole !== "guest" && (
                       <button
                         type="button"
                         onClick={() => setNeshasstCreateOpen(true)}
@@ -1349,19 +1359,21 @@ export default function PropertyDetailPage() {
                   </div>
                 )}
 
-                <div className="grid grid-cols-2 gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => toggleFavorite(id)}
-                    className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                      isFavorite(id)
-                        ? "bg-amber-500/15 border-amber-500/45 text-amber-300"
-                        : "bg-slate-950/80 hover:bg-slate-800 border-slate-800 text-slate-300 hover:text-amber-300"
-                    }`}
-                  >
-                    <Bookmark className={`w-3.5 h-3.5 shrink-0 ${isFavorite(id) ? "fill-amber-400 text-amber-400" : ""}`} />
-                    <span>{isFavorite(id) ? "نشان‌شده" : "نشان کردن"}</span>
-                  </button>
+                <div className={favoritesEnabled ? "grid grid-cols-2 gap-2 pt-1" : "grid grid-cols-1 gap-2 pt-1"}>
+                  {favoritesEnabled && (
+                    <button
+                      type="button"
+                      onClick={() => toggleFavorite(id)}
+                      className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                        isFavorite(id)
+                          ? "bg-amber-500/15 border-amber-500/45 text-amber-300"
+                          : "bg-slate-950/80 hover:bg-slate-800 border-slate-800 text-slate-300 hover:text-amber-300"
+                      }`}
+                    >
+                      <Bookmark className={`w-3.5 h-3.5 shrink-0 ${isFavorite(id) ? "fill-amber-400 text-amber-400" : ""}`} />
+                      <span>{isFavorite(id) ? "نشان‌شده" : "نشان کردن"}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={handleShareProperty}
@@ -1386,7 +1398,7 @@ export default function PropertyDetailPage() {
                 </div>
 
                 {/* Trust & Market Freshness Actions (hidden for listing owner/editor) */}
-                {!(property as Property & { canEdit?: boolean }).canEdit && (
+                {reportsEnabled && !(property as Property & { canEdit?: boolean }).canEdit && (
                   <div className="grid grid-cols-2 gap-2.5 pt-1">
                     <button
                       type="button"
@@ -1492,12 +1504,14 @@ export default function PropertyDetailPage() {
         propertyId={property.id}
         propertyTitle={property.title}
       />
-      <NeshasstCreateModal
-        open={neshasstCreateOpen}
-        onClose={() => setNeshasstCreateOpen(false)}
-        defaultPropertyId={property.id}
-        defaultPropertyTitle={property.title}
-      />
+      {neshasstWritable && (
+        <NeshasstCreateModal
+          open={neshasstCreateOpen}
+          onClose={() => setNeshasstCreateOpen(false)}
+          defaultPropertyId={property.id}
+          defaultPropertyTitle={property.title}
+        />
+      )}
 
       {/* ==================== BOOKING MODAL ==================== */}
       {bookingModalOpen && (

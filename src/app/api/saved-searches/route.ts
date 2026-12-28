@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { isCmsFeatureEnabled } from "@/lib/cms/siteConfigService";
+import { requireModule } from "@/lib/modules/moduleGuard";
 import { checkRateLimit } from "@/lib/rate-limit";
 import {
   AGENT_GUEST_RESTRICTION_MESSAGE,
@@ -53,6 +53,9 @@ export async function GET() {
       return NextResponse.json({ error: "لطفاً ابتدا وارد حساب کاربری خود شوید." }, { status: 401 });
     }
 
+    const modBlock = await requireModule("savedSearches", { userRole: user.role, write: false });
+    if (modBlock) return modBlock;
+
     const savedSearches = await prisma.savedSearch.findMany({
       where: { userId: user.id },
       orderBy: { createdAt: "desc" }
@@ -89,15 +92,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: AGENT_GUEST_RESTRICTION_MESSAGE }, { status: 403 });
     }
 
-    if (user.role !== "admin") {
-      const savedSearchesEnabled = await isCmsFeatureEnabled("enableSavedSearches");
-      if (!savedSearchesEnabled) {
-        return NextResponse.json(
-          { error: "امکان ذخیره فیلتر جستجو به‌صورت موقت توسط مدیریت سامانه غیرفعال شده است." },
-          { status: 503 }
-        );
-      }
-    }
+    const modBlock = await requireModule("savedSearches", { userRole: user.role, write: true });
+    if (modBlock) return modBlock;
 
     const rate = checkRateLimit(`saved-search-post:${user.id}`, 30, 15 * 60 * 1000);
     if (!rate.success) {
@@ -171,6 +167,9 @@ export async function PATCH(request: Request) {
     if (!user) {
       return NextResponse.json({ error: "لطفاً ابتدا وارد حساب کاربری خود شوید." }, { status: 401 });
     }
+
+    const modBlock = await requireModule("savedSearches", { userRole: user.role, write: true });
+    if (modBlock) return modBlock;
 
     const rate = checkRateLimit(`saved-search-patch:${user.id}`, 60, 15 * 60 * 1000);
     if (!rate.success) {
@@ -272,6 +271,9 @@ export async function DELETE(request: Request) {
     if (!user) {
       return NextResponse.json({ error: "لطفاً ابتدا وارد حساب کاربری خود شوید." }, { status: 401 });
     }
+
+    const modBlock = await requireModule("savedSearches", { userRole: user.role, write: true });
+    if (modBlock) return modBlock;
 
     const rate = checkRateLimit(`saved-search-del:${user.id}`, 30, 15 * 60 * 1000);
     if (!rate.success) {

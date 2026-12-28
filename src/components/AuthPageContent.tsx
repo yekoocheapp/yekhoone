@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useUser } from "@/context/UserContext";
+import { useModules } from "@/context/ModulesContext";
 import SmartCaptcha, { type CaptchaPayload } from "./SmartCaptcha";
 import WebOtpLoginPanel from "./WebOtpLoginPanel";
 import ProvinceCitySelect from "./ProvinceCitySelect";
@@ -97,8 +98,16 @@ export default function AuthPageContent({
 }: AuthPageContentProps) {
   const router = useRouter();
   const { signUpClassic, signInClassic, verifyAdminTwoFactor, activeProvince, activeCity, hasExplicitLocation } = useUser();
-  const [mode, setMode] = useState<"signup" | "signin">(defaultMode);
+  const { isModuleEnabled } = useModules();
+  const classicAuthEnabled = isModuleEnabled("classicAuth");
+  const [mode, setMode] = useState<"signup" | "signin">(
+    classicAuthEnabled ? defaultMode : "signin"
+  );
   const [signInMethod, setSignInMethod] = useState<"otp" | "password" | "reset">("otp");
+  const effectiveMode: "signup" | "signin" = classicAuthEnabled ? mode : "signin";
+  const effectiveSignInMethod: "otp" | "password" | "reset" = classicAuthEnabled
+    ? signInMethod
+    : "otp";
   const [twoFactorToken, setTwoFactorToken] = useState<string | null>(null);
   const [twoFactorCode, setTwoFactorCode] = useState("");
 
@@ -811,10 +820,15 @@ export default function AuthPageContent({
                 بازگشت به فرم ورود
               </button>
             </form>
-          ) : mode === "signin" && (signInMethod === "otp" || signInMethod === "reset") ? (
+          ) : effectiveMode === "signin" && (effectiveSignInMethod === "otp" || effectiveSignInMethod === "reset") ? (
             /* SIGNIN OTP / RESET FLOW — outside outer <form> to avoid nested <form> hydration error */
             <div className="space-y-4 py-1">
-              {signInMethod !== "reset" && (
+              {!classicAuthEnabled && (
+                <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs text-center">
+                  ورود و ثبت‌نام با رمز عبور موقتاً غیرفعال است؛ لطفاً با کد پیامکی (OTP) وارد شوید.
+                </div>
+              )}
+              {classicAuthEnabled && effectiveSignInMethod !== "reset" && (
                 <div className="grid grid-cols-2 p-1 rounded-2xl bg-slate-950/90 border border-slate-800">
                   <button
                     type="button"
@@ -824,7 +838,7 @@ export default function AuthPageContent({
                       setFieldErrors({});
                     }}
                     className={`py-2 px-3 rounded-xl text-xs font-black transition-all cursor-pointer ${
-                      signInMethod === "otp"
+                      effectiveSignInMethod === "otp"
                         ? "bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20"
                         : "text-slate-400 hover:text-white"
                     }`}
@@ -838,7 +852,7 @@ export default function AuthPageContent({
                       setErrorMsg(null);
                       setFieldErrors({});
                     }}
-                    className="py-2 px-3 rounded-xl text-xs font-black transition-all cursor-pointer text-slate-400 hover:text-white"
+                    className={`py-2 px-3 rounded-xl text-xs font-black transition-all cursor-pointer text-slate-400 hover:text-white`}
                   >
                     ورود با رمز عبور
                   </button>
@@ -846,7 +860,7 @@ export default function AuthPageContent({
               )}
 
               <WebOtpLoginPanel
-                initialFlow={signInMethod === "reset" ? "reset_password" : "login"}
+                initialFlow={effectiveSignInMethod === "reset" ? "reset_password" : "login"}
                 defaultProvince={province}
                 defaultCity={city}
                 onAuthenticated={(role) => {

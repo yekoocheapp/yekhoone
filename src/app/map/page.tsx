@@ -9,6 +9,7 @@ import BuildingInspectorDrawer, { type MapListingDetail } from "@/components/Bui
 import CityLocationModal from "@/components/CityLocationModal";
 import PropertyFilterStudioModal from "@/components/PropertyFilterStudioModal";
 import ActiveFilterChipsBar from "@/components/ActiveFilterChipsBar";
+import ModuleGate from "@/components/modules/ModuleGate";
 import { useUser } from "@/context/UserContext";
 import { getCityCenter } from "@/data/iranLocations";
 import { parsePositiveNumber } from "@/data/properties";
@@ -622,19 +623,21 @@ function MapPageContent() {
 
 export default function MapPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="w-screen h-screen bg-slate-950 flex flex-col items-center justify-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 animate-spin">
-            <Layers className="w-5 h-5" />
+    <ModuleGate moduleId="mapAtlas">
+      <Suspense
+        fallback={
+          <div className="w-screen h-screen bg-slate-950 flex flex-col items-center justify-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 animate-spin">
+              <Layers className="w-5 h-5" />
+            </div>
+            <span className="text-xs text-slate-400 font-bold">
+              در حال بارگذاری نقشه هوشمند تهران...
+            </span>
           </div>
-          <span className="text-xs text-slate-400 font-bold">
-            در حال بارگذاری نقشه هوشمند تهران...
-          </span>
-        </div>
-      }
-    >
-      <MapPageContent />
-    </Suspense>
+        }
+      >
+        <MapPageContent />
+      </Suspense>
+    </ModuleGate>
   );
 }

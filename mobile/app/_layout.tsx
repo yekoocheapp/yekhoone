@@ -86,6 +86,7 @@ export default function RootLayout() {
                   <Stack.Screen name="chat/[id]" />
                   <Stack.Screen name="invite/[token]" />
                   <Stack.Screen name="neshasst" />
+                  <Stack.Screen name="favorites" />
                   <Stack.Screen name="support" />
                   <Stack.Screen name="notifications" />
                   <Stack.Screen name="auth" options={{ presentation: "modal" }} />

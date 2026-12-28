@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import crypto from "crypto";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { requireModule } from "@/lib/modules/moduleGuard";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { isValidIranMobile, normalizeIranMobile } from "@/data/iranLocations";
 import { getSiteUrl } from "@/lib/env";
@@ -19,6 +20,12 @@ export async function POST(request: Request) {
     if (!agencyOwner) {
       return NextResponse.json({ error: "لطفاً ابتدا وارد حساب کاربری خود شوید." }, { status: 401 });
     }
+
+    const modBlock = await requireModule("agencies", {
+      userRole: agencyOwner.role,
+      write: true,
+    });
+    if (modBlock) return modBlock;
 
     if (agencyOwner.role !== "agency" || !agencyOwner.agencyId) {
       return NextResponse.json(

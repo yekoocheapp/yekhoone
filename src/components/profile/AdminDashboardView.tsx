@@ -13,6 +13,7 @@ import AdminOverviewPanel, {
   type AdminOverviewAuditLog,
   type AdminOverviewMetrics
 } from "@/components/profile/AdminOverviewPanel";
+import AdminModulesPanel from "@/components/profile/AdminModulesPanel";
 import { useUser } from "@/context/UserContext";
 import {
   ADMIN_ROLE_META,
@@ -23,6 +24,7 @@ import {
 import {
   ShieldAlert,
   Sliders,
+  Cpu,
   Bookmark,
   MessageSquare,
   Radio,
@@ -268,6 +270,7 @@ export type AdminDashboardTab =
   | "overview"
   | "finance"
   | "cms"
+  | "modules"
   | "users"
   | "role_requests"
   | "agencies"
@@ -1137,6 +1140,7 @@ export default function AdminDashboardView({
           { id: "overview", label: "آمار کلان سامانه", icon: ShieldAlert, allowed: hasAdminPermission(effectiveAdminRole, "admin:overview") },
           { id: "finance", label: "حسابداری و مالی", icon: Wallet, allowed: hasAdminPermission(effectiveAdminRole, "finance:read") },
           { id: "cms", label: "مدیریت سایت (CMS)", icon: Sliders, allowed: hasAdminPermission(effectiveAdminRole, "cms:read") },
+          { id: "modules", label: "مدیریت ماژول‌ها", icon: Cpu, allowed: hasAdminPermission(effectiveAdminRole, "modules:manage") },
           { id: "users", label: "مدیریت کاربران و تیم", icon: Users, allowed: hasAdminPermission(effectiveAdminRole, "users:read") },
           { id: "role_requests", label: "درخواست‌های ارتقای رسته", icon: CheckCircle2, allowed: hasAdminPermission(effectiveAdminRole, "moderation:role_requests") },
           { id: "agencies", label: "احراز دپارتمان‌ها", icon: Building2, allowed: hasAdminPermission(effectiveAdminRole, "moderation:agencies") },
@@ -1179,7 +1183,12 @@ export default function AdminDashboardView({
 
       {/* TAB: CMS SITE CONTROL CENTER */}
       {activeTab === "cms" && hasAdminPermission(effectiveAdminRole, "cms:read") && (
-        <CmsSiteControlPanel />
+        <CmsSiteControlPanel onNavigateToModules={() => setActiveTab("modules")} />
+      )}
+
+      {/* TAB: MODULAR PLATFORM CONTROL CENTER */}
+      {activeTab === "modules" && hasAdminPermission(effectiveAdminRole, "modules:manage") && (
+        <AdminModulesPanel showToast={(msg) => showToast(msg)} />
       )}
 
       {/* TAB: EVIDENCE ARCHIVE & BLACKLIST */}

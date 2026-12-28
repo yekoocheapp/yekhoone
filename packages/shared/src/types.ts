@@ -350,6 +350,8 @@ export interface ChatConversationItem {
     createdAt: string;
     senderId: string;
   } | null;
+  isBlockedByMe?: boolean;
+  hasBlockedMe?: boolean;
   unreadCount?: number;
   updatedAt: string;
 }
@@ -360,6 +362,8 @@ export interface ChatConversationDetail {
   propertyTitle: string;
   propertyDistrict: string;
   isOwner: boolean;
+  isBlockedByMe?: boolean;
+  hasBlockedMe?: boolean;
   otherParty: {
     id: string;
     fullName: string;
@@ -443,6 +447,13 @@ export interface UserReportItem {
   resolutionNote: string | null;
   resolvedAt: string | null;
   createdAt: string;
+}
+
+export interface BlockedUserItem {
+  id: string;
+  fullName: string;
+  role: string;
+  blockedAt: string;
 }
 
 export interface SupportTicketItem {

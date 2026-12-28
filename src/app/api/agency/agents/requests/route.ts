@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { requireModule } from "@/lib/modules/moduleGuard";
 
 export async function PATCH(request: Request) {
   try {
@@ -8,6 +9,12 @@ export async function PATCH(request: Request) {
     if (!agencyOwner || agencyOwner.role !== "agency" || !agencyOwner.agencyId) {
       return NextResponse.json({ error: "دسترسی غیرمجاز" }, { status: 403 });
     }
+
+    const modBlock = await requireModule("agencies", {
+      userRole: agencyOwner.role,
+      write: true,
+    });
+    if (modBlock) return modBlock;
 
     const agency = await prisma.agency.findUnique({
       where: { id: agencyOwner.agencyId },

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -14,10 +14,11 @@ import {
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import * as Haptics from "expo-haptics";
-import { useRouter } from "expo-router";
-import { useQuery } from "@tanstack/react-query";
+import { useFocusEffect, useRouter } from "expo-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  Ban,
   Building2,
   Camera,
   Check,
@@ -25,8 +26,10 @@ import {
   Edit3,
   KeyRound,
   LogOut,
+  RefreshCw,
   Search,
   Share2,
+  ShieldCheck,
   Trash2,
   UserPlus,
   Users,
@@ -34,6 +37,8 @@ import {
 } from "lucide-react-native";
 import {
   formatPropertyPriceLabel,
+  formatRelativeTimeFa,
+  getRoleLabelFa,
   isValidIranMobile,
   normalizeIranMobile,
   toPersianDigits,
@@ -883,10 +888,33 @@ export function PasswordSecurityPanel({
 
 export function MyListingsPanel({ user }: { user: UserSessionProfile }) {
   const router = useRouter();
-  const { data, isLoading, refetch } = useQuery({
+  const [justRefreshed, setJustRefreshed] = useState(false);
+  const { data, isLoading, isFetching, isError, error, refetch } = useQuery({
     queryKey: ["my-properties", user.id],
     queryFn: () => apiClient.getMyProperties(),
+    staleTime: 0,
   });
+
+  useFocusEffect(
+    useCallback(() => {
+      void refetch({ cancelRefetch: false });
+    }, [refetch])
+  );
+
+  const handleManualRefresh = async () => {
+    Haptics.selectionAsync().catch(() => undefined);
+    setJustRefreshed(false);
+    try {
+      const result = await refetch({ cancelRefetch: false });
+      if (!result.error) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+        setJustRefreshed(true);
+        setTimeout(() => setJustRefreshed(false), 1600);
+      }
+    } catch {
+      // error state handled by isError banner
+    }
+  };
 
   const items = (data?.properties || []).slice(0, 15);
 
@@ -925,12 +953,71 @@ export function MyListingsPanel({ user }: { user: UserSessionProfile }) {
             آگهی‌های من ({toPersianDigits(items.length)})
           </Text>
         </View>
-        <Pressable onPress={() => void refetch()} hitSlop={8}>
-          <Text style={[styles.muted, { color: COLORS.skyLight, fontFamily: FONTS.bold }]}>
-            به‌روزرسانی
+        <Pressable
+          onPress={() => void handleManualRefresh()}
+          disabled={isFetching}
+          hitSlop={10}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 5,
+            paddingHorizontal: 10,
+            paddingVertical: 5,
+            borderRadius: 9,
+            backgroundColor: justRefreshed
+              ? "rgba(16,185,129,0.14)"
+              : "rgba(56,189,248,0.12)",
+            borderWidth: 1,
+            borderColor: justRefreshed
+              ? "rgba(16,185,129,0.35)"
+              : "rgba(56,189,248,0.3)",
+          }}
+        >
+          {isFetching ? (
+            <ActivityIndicator size="small" color={COLORS.skyLight} />
+          ) : justRefreshed ? (
+            <CheckCircle2 size={13} color={COLORS.emeraldLight} />
+          ) : (
+            <RefreshCw size={13} color={COLORS.skyLight} />
+          )}
+          <Text
+            style={{
+              fontFamily: FONTS.bold,
+              fontSize: 11,
+              color: justRefreshed ? COLORS.emeraldLight : COLORS.skyLight,
+            }}
+          >
+            {isFetching ? "در حال دریافت..." : justRefreshed ? "به‌روزرسانی شد" : "به‌روزرسانی"}
           </Text>
         </Pressable>
       </View>
+
+      {isError ? (
+        <View
+          style={{
+            backgroundColor: "rgba(244,63,94,0.12)",
+            borderWidth: 1,
+            borderColor: "rgba(244,63,94,0.35)",
+            borderRadius: RADIUS.sm,
+            padding: 10,
+            gap: 6,
+          }}
+        >
+          <Text style={{ fontFamily: FONTS.bold, fontSize: 11.5, color: "#fda4af" }}>
+            {error instanceof Error
+              ? error.message
+              : "خطا در به‌روزرسانی لیست آگهی‌ها."}
+          </Text>
+          <Pressable
+            onPress={() => void handleManualRefresh()}
+            style={{ alignSelf: "flex-start" }}
+          >
+            <Text style={{ fontFamily: FONTS.black, fontSize: 11, color: COLORS.amberLight }}>
+              تلاش مجدد
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {isLoading ? (
         <ActivityIndicator color={COLORS.amber} style={{ marginVertical: 14 }} />
@@ -1012,6 +1099,131 @@ export function MyListingsPanel({ user }: { user: UserSessionProfile }) {
               </Pressable>
             );
           })}
+        </View>
+      )}
+    </View>
+  );
+}
+
+export function BlockedUsersPanel({ user }: { user: UserSessionProfile }) {
+  const queryClient = useQueryClient();
+  const [unblockingId, setUnblockingId] = useState<string | null>(null);
+  const { data, isLoading, refetch } = useQuery({
+    queryKey: ["blocked-users", user.id],
+    queryFn: () => apiClient.getBlockedUsers(),
+  });
+
+  const blockedUsers = data?.blockedUsers || [];
+
+  const handleUnblock = (targetId: string, fullName: string) => {
+    Alert.alert(
+      "رفع مسدودیت کاربر",
+      `آیا می‌خواهید مسدودیت «${fullName}» را بردارید تا امکان چت دوباره برقرار شود؟`,
+      [
+        { text: "انصراف", style: "cancel" },
+        {
+          text: "رفع مسدودیت",
+          onPress: async () => {
+            try {
+              setUnblockingId(targetId);
+              await apiClient.unblockUser(targetId);
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
+                () => undefined
+              );
+              await Promise.all([
+                refetch(),
+                queryClient.invalidateQueries({ queryKey: ["conversations"] }),
+                queryClient.invalidateQueries({ queryKey: ["chat-messages"] }),
+              ]);
+            } catch (err: unknown) {
+              Alert.alert(
+                "خطا",
+                err instanceof Error ? err.message : "رفع مسدودیت انجام نشد."
+              );
+            } finally {
+              setUnblockingId(null);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  return (
+    <View style={styles.card}>
+      <View style={styles.rowBetween}>
+        <View style={styles.rowCenter}>
+          <Ban size={16} color={COLORS.rose} />
+          <Text style={styles.cardTitle}>
+            کاربران مسدودشده ({toPersianDigits(blockedUsers.length)})
+          </Text>
+        </View>
+      </View>
+
+      {isLoading ? (
+        <ActivityIndicator color={COLORS.amber} style={{ marginVertical: 10 }} />
+      ) : blockedUsers.length === 0 ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <ShieldCheck size={14} color={COLORS.emeraldLight} />
+          <Text style={styles.muted}>هیچ کاربری را مسدود نکرده‌اید.</Text>
+        </View>
+      ) : (
+        <View style={{ gap: 8 }}>
+          {blockedUsers.map((bu) => (
+            <View
+              key={bu.id}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                backgroundColor: COLORS.bg,
+                borderWidth: 1,
+                borderColor: COLORS.border,
+                borderRadius: RADIUS.sm,
+                paddingHorizontal: 11,
+                paddingVertical: 10,
+              }}
+            >
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text
+                  style={{ fontFamily: FONTS.bold, fontSize: 12.5, color: COLORS.textPrimary }}
+                  numberOfLines={1}
+                >
+                  {bu.fullName}
+                </Text>
+                <Text style={styles.muted} numberOfLines={1}>
+                  {getRoleLabelFa(bu.role)} · مسدود شده {formatRelativeTimeFa(bu.blockedAt)}
+                </Text>
+              </View>
+              <Pressable
+                disabled={unblockingId === bu.id}
+                onPress={() => handleUnblock(bu.id, bu.fullName)}
+                style={{
+                  paddingHorizontal: 10,
+                  paddingVertical: 6,
+                  borderRadius: 9,
+                  backgroundColor: "rgba(16,185,129,0.14)",
+                  borderWidth: 1,
+                  borderColor: "rgba(16,185,129,0.35)",
+                }}
+              >
+                {unblockingId === bu.id ? (
+                  <ActivityIndicator size="small" color={COLORS.emeraldLight} />
+                ) : (
+                  <Text
+                    style={{
+                      fontFamily: FONTS.black,
+                      fontSize: 11,
+                      color: COLORS.emeraldLight,
+                    }}
+                  >
+                    رفع مسدودیت
+                  </Text>
+                )}
+              </Pressable>
+            </View>
+          ))}
         </View>
       )}
     </View>

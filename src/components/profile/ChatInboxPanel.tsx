@@ -16,6 +16,7 @@ import {
   Users
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
+import { useModules } from "@/context/ModulesContext";
 import NeshasstCreateModal from "@/components/neshasst/NeshasstCreateModal";
 import { formatPersianNumber } from "@/data/properties";
 import ChatMessageBubble, {
@@ -104,6 +105,10 @@ function FullScreenChatInbox({
   fullScreen = true
 }: ChatInboxPanelProps) {
   const { currentRole } = useUser();
+  const { isModuleEnabled, canWriteModule } = useModules();
+  const neshasstWritable = canWriteModule("neshasst");
+  const liveChatWritable = canWriteModule("liveChat");
+  const liveChatReadable = isModuleEnabled("liveChat");
   const [neshasstCreateOpen, setNeshasstCreateOpen] = useState<boolean>(false);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [loadingList, setLoadingList] = useState<boolean>(true);
@@ -141,6 +146,10 @@ function FullScreenChatInbox({
   }, []);
 
   const fetchConversations = useCallback(async () => {
+    if (!liveChatReadable) {
+      setLoadingList(false);
+      return;
+    }
     try {
       const res = await fetch("/api/chat/conversations");
       if (!res.ok) return;
@@ -155,7 +164,7 @@ function FullScreenChatInbox({
     } finally {
       setLoadingList(false);
     }
-  }, [selectedId]);
+  }, [selectedId, liveChatReadable]);
 
   const commitDeleteToServer = useCallback(
     async (convId: string, messageId: string, scope: DeleteScope) => {
@@ -676,7 +685,10 @@ function FullScreenChatInbox({
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    {activeConv.isOwner && currentRole !== "buyer" && currentRole !== "guest" && (
+                    {activeConv.isOwner &&
+                      neshasstWritable &&
+                      currentRole !== "buyer" &&
+                      currentRole !== "guest" && (
                       <button
                         type="button"
                         onClick={() => setNeshasstCreateOpen(true)}
@@ -778,7 +790,11 @@ function FullScreenChatInbox({
                     onUndo={handleUndoDelete}
                   />
 
-                  {editingMessage ? (
+                  {!liveChatWritable ? (
+                    <div className="p-3 rounded-2xl bg-sky-500/10 border border-sky-500/30 text-sky-200 text-xs text-center">
+                      گفتگوی زنده موقتاً در حالت فقط‌خواندنی است؛ مشاهده تاریخچه پیام‌ها باز است اما ارسال پیام جدید متوقف شده است.
+                    </div>
+                  ) : editingMessage ? (
                     <EditMessageBar
                       message={editingMessage}
                       saving={savingEdit}
@@ -817,7 +833,7 @@ function FullScreenChatInbox({
         onConfirm={handleConfirmDelete}
       />
 
-      {activeConv && (
+      {activeConv && neshasstWritable && (
         <NeshasstCreateModal
           open={neshasstCreateOpen}
           onClose={() => setNeshasstCreateOpen(false)}

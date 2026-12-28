@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Alert,
   Pressable,
-  SafeAreaView,
   StyleSheet,
   Text,
   View,
@@ -63,6 +62,7 @@ import {
   type UniversalPropertyFilter,
 } from "@yekhoone/shared";
 import { useApp } from "../../src/context/AppContext";
+import { MobileModuleGate } from "../../src/components/MobileModuleGate";
 import { apiClient } from "../../src/services/api";
 import { FilterStudioModal } from "../../src/components/FilterStudioModal";
 import { COLORS, FONTS, RADIUS, SPACING } from "../../src/theme/tokens";
@@ -147,7 +147,8 @@ export default function AtlasMapScreen() {
   const sheetRef = useRef<BottomSheet>(null);
   const strokePointsRef = useRef<ScreenPoint[]>([]);
   const mapSizeRef = useRef({ width: 0, height: 0 });
-  const { activeProvince, activeCity } = useApp();
+  const { activeProvince, activeCity, isModuleEnabled } = useApp();
+  const mapEnabled = isModuleEnabled("mapAtlas");
 
   const provinceMeta = useMemo(() => findProvinceShared(activeProvince), [activeProvince]);
   const [drawMode, setDrawMode] = useState(false);
@@ -174,6 +175,7 @@ export default function AtlasMapScreen() {
         city: activeCity,
         polygon: polygon.length >= 3 ? polygon : undefined,
       }),
+    enabled: mapEnabled,
   });
 
   const rawPins = useMemo(() => data?.properties || [], [data?.properties]);
@@ -432,8 +434,16 @@ export default function AtlasMapScreen() {
   const snapPoints = useMemo(() => ["18%", "45%", "82%"], []);
   const liveSvgPath = useMemo(() => buildSvgPath(strokePoints), [strokePoints]);
 
+  if (!mapEnabled) {
+    return (
+      <MobileModuleGate moduleId="mapAtlas" backLabel="بازگشت">
+        <View />
+      </MobileModuleGate>
+    );
+  }
+
   return (
-    <SafeAreaView style={styles.root}>
+    <View style={styles.root}>
       <View style={styles.mapContainer} onLayout={handleMapLayout}>
         <Map
           ref={mapRef}
@@ -917,7 +927,7 @@ export default function AtlasMapScreen() {
         mode="map"
         activeCity={activeCity}
       />
-    </SafeAreaView>
+    </View>
   );
 }
 

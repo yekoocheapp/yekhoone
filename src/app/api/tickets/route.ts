@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { requireModule } from "@/lib/modules/moduleGuard";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { parseAttachmentList, sanitizeAttachmentList } from "@/lib/reportEvidence";
 
@@ -18,6 +19,12 @@ export async function GET() {
     if (!user) {
       return NextResponse.json({ error: "احراز هویت الزامی است." }, { status: 401 });
     }
+
+    const modBlock = await requireModule("supportTickets", {
+      userRole: user.role,
+      write: false,
+    });
+    if (modBlock) return modBlock;
 
     const tickets = await prisma.supportTicket.findMany({
       where: { userId: user.id },
@@ -47,6 +54,12 @@ export async function POST(request: Request) {
         { status: 401 }
       );
     }
+
+    const modBlock = await requireModule("supportTickets", {
+      userRole: user.role,
+      write: true,
+    });
+    if (modBlock) return modBlock;
 
     const rate = checkRateLimit(`tickets:${user.id}`, 6, 60 * 60 * 1000);
     if (!rate.success) {

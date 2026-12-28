@@ -37,6 +37,10 @@ function resolveDevScriptHost(): string | null {
 }
 
 function resolveApiBaseUrl(): string {
+  const envUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
+  if (envUrl) {
+    return envUrl.replace(/\/+$/, "");
+  }
   if (__DEV__) {
     const devHost = resolveDevScriptHost();
     if (devHost === "localhost" || devHost === "127.0.0.1") {
@@ -46,7 +50,7 @@ function resolveApiBaseUrl(): string {
       return `http://${devHost}:3000`;
     }
   }
-  return process.env.EXPO_PUBLIC_API_URL || "https://yekhoone.ir";
+  return "https://yekhoone.ir";
 }
 
 export const API_BASE_URL = resolveApiBaseUrl();

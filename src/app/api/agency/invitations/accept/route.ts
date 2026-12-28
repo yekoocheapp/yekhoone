@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import crypto from "crypto";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { requireModule } from "@/lib/modules/moduleGuard";
 
 export async function POST(request: Request) {
   try {
@@ -9,6 +10,9 @@ export async function POST(request: Request) {
     if (!user) {
       return NextResponse.json({ error: "لطفاً ابتدا وارد حساب کاربری خود شوید." }, { status: 401 });
     }
+
+    const modBlock = await requireModule("agencies", { userRole: user.role, write: true });
+    if (modBlock) return modBlock;
 
     // Only accounts with role 'agent' may join an agency as a licensed agent
     if (user.role !== "agent") {

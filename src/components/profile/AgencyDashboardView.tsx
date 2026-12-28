@@ -8,6 +8,7 @@ import BookmarkedPropertiesPanel from "@/components/profile/BookmarkedProperties
 import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
 import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
 import MessengerAlertsPanel from "@/components/MessengerAlertsPanel";
+import { useModules } from "@/context/ModulesContext";
 import { UndoDeleteToast, type PendingUndoItem } from "@/components/UndoDeleteToast";
 import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
 import { formatRelativePostedTime } from "@/lib/relativeTime";
@@ -143,12 +144,29 @@ export default function AgencyDashboardView({
   initialTab?: "listings" | "agents" | "neshasst" | "barter_jv" | "chat" | "alerts" | "analytics" | "favorites" | "legal_settings";
   onOpenSettings?: () => void;
 } = {}) {
+  const { isModuleEnabled } = useModules();
+  const neshasstEnabled = isModuleEnabled("neshasst");
+  const liveChatEnabled = isModuleEnabled("liveChat");
+  const favoritesEnabled = isModuleEnabled("favorites");
+  const botsEnabled = isModuleEnabled("messengerBots");
+  const agenciesEnabled = isModuleEnabled("agencies");
+  const barterOrPartEnabled =
+    isModuleEnabled("barter") || isModuleEnabled("partnership");
   const [activeTab, setActiveTab] = useState<"listings" | "agents" | "neshasst" | "barter_jv" | "chat" | "alerts" | "analytics" | "favorites" | "legal_settings">(initialTab);
   const [prevInitialTab, setPrevInitialTab] = useState(initialTab);
   if (initialTab !== prevInitialTab) {
     setPrevInitialTab(initialTab);
     if (initialTab) setActiveTab(initialTab);
   }
+  const effectiveTab =
+    (activeTab === "neshasst" && !neshasstEnabled) ||
+    (activeTab === "chat" && !liveChatEnabled) ||
+    (activeTab === "favorites" && !favoritesEnabled) ||
+    (activeTab === "alerts" && !botsEnabled) ||
+    (activeTab === "agents" && !agenciesEnabled) ||
+    (activeTab === "barter_jv" && !barterOrPartEnabled)
+      ? "listings"
+      : activeTab;
   const [, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -943,70 +961,80 @@ export default function AgencyDashboardView({
           <span>فایلینگ دپارتمان ({formatPersianNumber(totalListingsCount)})</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => setActiveTab("agents")}
-          className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
-            activeTab === "agents"
-              ? "bg-gradient-to-l from-purple-500 to-indigo-600 text-white shadow-md shadow-purple-500/20"
-              : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
-          }`}
-        >
-          <Users className="w-3.5 h-3.5 shrink-0" />
-          <span>مشاوران و رنج‌ها ({formatPersianNumber(totalAgentsCount)})</span>
-        </button>
+        {agenciesEnabled && (
+          <button
+            type="button"
+            onClick={() => setActiveTab("agents")}
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
+              effectiveTab === "agents"
+                ? "bg-gradient-to-l from-purple-500 to-indigo-600 text-white shadow-md shadow-purple-500/20"
+                : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
+            }`}
+          >
+            <Users className="w-3.5 h-3.5 shrink-0" />
+            <span>مشاوران و رنج‌ها ({formatPersianNumber(totalAgentsCount)})</span>
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => setActiveTab("neshasst")}
-          className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
-            activeTab === "neshasst"
-              ? "bg-gradient-to-l from-purple-500 to-indigo-600 text-white shadow-md shadow-purple-500/20"
-              : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
-          }`}
-        >
-          <Calendar className="w-3.5 h-3.5 shrink-0" />
-          <span>اتاق‌های نشست ({formatPersianNumber(neshasstSessions.length)})</span>
-        </button>
+        {neshasstEnabled && (
+          <button
+            type="button"
+            onClick={() => setActiveTab("neshasst")}
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
+              effectiveTab === "neshasst"
+                ? "bg-gradient-to-l from-purple-500 to-indigo-600 text-white shadow-md shadow-purple-500/20"
+                : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
+            }`}
+          >
+            <Calendar className="w-3.5 h-3.5 shrink-0" />
+            <span>اتاق‌های نشست ({formatPersianNumber(neshasstSessions.length)})</span>
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => setActiveTab("barter_jv")}
-          className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
-            activeTab === "barter_jv"
-              ? "bg-gradient-to-l from-purple-500 to-indigo-600 text-white shadow-md shadow-purple-500/20"
-              : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
-          }`}
-        >
-          <ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />
-          <span>تهاتر و مشارکت ({formatPersianNumber(barterAndJvProperties.length)})</span>
-        </button>
+        {barterOrPartEnabled && (
+          <button
+            type="button"
+            onClick={() => setActiveTab("barter_jv")}
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
+              effectiveTab === "barter_jv"
+                ? "bg-gradient-to-l from-purple-500 to-indigo-600 text-white shadow-md shadow-purple-500/20"
+                : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
+            }`}
+          >
+            <ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />
+            <span>تهاتر و مشارکت ({formatPersianNumber(barterAndJvProperties.length)})</span>
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => setActiveTab("chat")}
-          className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
-            activeTab === "chat"
-              ? "bg-gradient-to-l from-purple-500 to-indigo-600 text-white shadow-md shadow-purple-500/20"
-              : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
-          }`}
-        >
-          <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-          <span>گفتگوها و چت</span>
-        </button>
+        {liveChatEnabled && (
+          <button
+            type="button"
+            onClick={() => setActiveTab("chat")}
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
+              effectiveTab === "chat"
+                ? "bg-gradient-to-l from-purple-500 to-indigo-600 text-white shadow-md shadow-purple-500/20"
+                : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
+            }`}
+          >
+            <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+            <span>گفتگوها و چت</span>
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => setActiveTab("alerts")}
-          className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
-            activeTab === "alerts"
-              ? "bg-gradient-to-l from-purple-500 to-indigo-600 text-white shadow-md shadow-purple-500/20"
-              : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
-          }`}
-        >
-          <Radio className="w-3.5 h-3.5 shrink-0" />
-          <span>ربات‌ها و گوش‌به‌زنگ</span>
-        </button>
+        {botsEnabled && (
+          <button
+            type="button"
+            onClick={() => setActiveTab("alerts")}
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
+              effectiveTab === "alerts"
+                ? "bg-gradient-to-l from-purple-500 to-indigo-600 text-white shadow-md shadow-purple-500/20"
+                : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
+            }`}
+          >
+            <Radio className="w-3.5 h-3.5 shrink-0" />
+            <span>ربات‌ها و گوش‌به‌زنگ</span>
+          </button>
+        )}
 
         <button
           type="button"
@@ -1021,18 +1049,20 @@ export default function AgencyDashboardView({
           <span>آمار بازدید</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => setActiveTab("favorites")}
-          className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
-            activeTab === "favorites"
-              ? "bg-gradient-to-l from-purple-500 to-indigo-600 text-white shadow-md shadow-purple-500/20"
-              : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
-          }`}
-        >
-          <Bookmark className="w-3.5 h-3.5 shrink-0" />
-          <span>نشان‌شده‌ها</span>
-        </button>
+        {favoritesEnabled && (
+          <button
+            type="button"
+            onClick={() => setActiveTab("favorites")}
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
+              effectiveTab === "favorites"
+                ? "bg-gradient-to-l from-purple-500 to-indigo-600 text-white shadow-md shadow-purple-500/20"
+                : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
+            }`}
+          >
+            <Bookmark className="w-3.5 h-3.5 shrink-0" />
+            <span>نشان‌شده‌ها</span>
+          </button>
+        )}
 
         <button
           type="button"
@@ -1060,7 +1090,7 @@ export default function AgencyDashboardView({
       </div>
 
       {/* TAB: Chat Inbox */}
-      {activeTab === "chat" && <ChatInboxPanel />}
+      {effectiveTab === "chat" && liveChatEnabled && <ChatInboxPanel />}
 
       {/* TAB: Messenger Bots & Alerts */}
       {activeTab === "alerts" && <MessengerAlertsPanel />}
@@ -1738,7 +1768,7 @@ export default function AgencyDashboardView({
       )}
 
       {/* TAB 3: Neshasst Legal Supervision */}
-      {activeTab === "neshasst" && (
+      {effectiveTab === "neshasst" && neshasstEnabled && (
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="p-4 rounded-2xl bg-purple-500/10 border border-purple-500/30 flex items-center gap-3 text-xs text-purple-300 flex-1">

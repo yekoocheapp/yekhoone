@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { requireModule } from "@/lib/modules/moduleGuard";
 import { safeResolveInside } from "@/lib/fileSecurity";
 
 const SAFE_CHAT_FILENAME_RE = /^chat_\d+_[a-f0-9]{32}\.[a-z0-9]{2,5}$/;
@@ -53,6 +54,9 @@ export async function GET(
         { status: 401 }
       );
     }
+
+    const modBlock = await requireModule("liveChat", { userRole: user.role, write: false });
+    if (modBlock) return modBlock;
 
     const { filename } = await params;
     if (!SAFE_CHAT_FILENAME_RE.test(filename)) {

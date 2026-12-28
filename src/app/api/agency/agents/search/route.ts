@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { requireModule } from "@/lib/modules/moduleGuard";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { isAgentRestrictedAsGuest } from "@/lib/agentStatus";
 import { toLatinDigits } from "@/lib/authValidation";
@@ -26,6 +27,12 @@ export async function GET(request: Request) {
         { status: 401 }
       );
     }
+
+    const modBlock = await requireModule("agencies", {
+      userRole: agencyOwner.role,
+      write: false,
+    });
+    if (modBlock) return modBlock;
 
     if (agencyOwner.role !== "agency" || !agencyOwner.agencyId) {
       return NextResponse.json(

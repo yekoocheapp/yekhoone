@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { requireModule } from "@/lib/modules/moduleGuard";
 import { setUserTyping } from "@/lib/chatTypingStore";
 
 export async function POST(
@@ -13,6 +14,9 @@ export async function POST(
       return NextResponse.json({ success: false }, { status: 401 });
     }
 
+    const modBlock = await requireModule("liveChat", { userRole: user.role, write: true });
+    if (modBlock) return modBlock;
+
     const { id } = await params;
     const body = await request.json().catch(() => ({}));
     const isTyping = Boolean(body?.isTyping);
@@ -24,6 +28,19 @@ export async function POST(
     });
     if (!conv || (conv.buyerId !== user.id && conv.ownerId !== user.id)) {
       return NextResponse.json({ success: false }, { status: 403 });
+    }
+
+    const blocked = await prisma.userBlock.findFirst({
+      where: {
+        OR: [
+          { blockerId: conv.buyerId, blockedId: conv.ownerId },
+          { blockerId: conv.ownerId, blockedId: conv.buyerId }
+        ]
+      },
+      select: { id: true }
+    });
+    if (blocked) {
+      return NextResponse.json({ success: true });
     }
 
     setUserTyping(id, user.id, isTyping);

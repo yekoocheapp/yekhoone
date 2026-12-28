@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { isCmsFeatureEnabled } from "@/lib/cms/siteConfigService";
+import { requireModule } from "@/lib/modules/moduleGuard";
 import { checkRateLimit } from "@/lib/rate-limit";
 import {
   createMessengerLinkToken,
@@ -30,6 +30,12 @@ export async function GET() {
         { status: 401 }
       );
     }
+
+    const modBlock = await requireModule("messengerBots", {
+      userRole: user.role,
+      write: false,
+    });
+    if (modBlock) return modBlock;
 
     const [connections, savedSearches, recentDeliveries] = await Promise.all([
       prisma.messengerConnection.findMany({
@@ -93,15 +99,11 @@ export async function POST(request: Request) {
       );
     }
 
-    if (user.role !== "admin") {
-      const botsEnabled = await isCmsFeatureEnabled("enableMessengerBots");
-      if (!botsEnabled) {
-        return NextResponse.json(
-          { error: "سرویس اتصال بات‌های پیام‌رسان به‌صورت موقت توسط مدیریت سامانه غیرفعال شده است." },
-          { status: 503 }
-        );
-      }
-    }
+    const modBlock = await requireModule("messengerBots", {
+      userRole: user.role,
+      write: true,
+    });
+    if (modBlock) return modBlock;
 
     const rateCheck = checkRateLimit(`messenger-conn:${user.id}`, 20, 15 * 60 * 1000);
     if (!rateCheck.success) {
@@ -256,6 +258,12 @@ export async function DELETE(request: Request) {
         { status: 401 }
       );
     }
+
+    const modBlock = await requireModule("messengerBots", {
+      userRole: user.role,
+      write: true,
+    });
+    if (modBlock) return modBlock;
 
     const rateCheck = checkRateLimit(`messenger-del:${user.id}`, 30, 15 * 60 * 1000);
     if (!rateCheck.success) {

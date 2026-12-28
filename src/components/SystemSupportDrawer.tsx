@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
-import { X, Lock, RefreshCw, ShieldCheck, Clock } from "lucide-react";
+import { X, Lock, RefreshCw, ShieldCheck, Clock, Trash2, CheckSquare, Square } from "lucide-react";
 import VerifiedBadge from "@/components/VerifiedBadge";
 
 export interface SystemNotificationMsg {
@@ -49,8 +49,65 @@ export default function SystemSupportDrawer({
 }: SystemSupportDrawerProps) {
   const [messages, setMessages] = useState<SystemNotificationMsg[]>(initialMessages || []);
   const [loading, setLoading] = useState(false);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [deleting, setDeleting] = useState(false);
   const focusedRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  const exitSelection = () => {
+    setSelectionMode(false);
+    setSelectedIds([]);
+  };
+
+  const toggleSelect = (id: string) => {
+    setSelectionMode(true);
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const allSelected =
+    messages.length > 0 && messages.every((m) => selectedIds.includes(m.id));
+
+  const runDelete = async (payload: { id?: string; ids?: string[]; all?: boolean; scope?: "official" }) => {
+    setDeleting(true);
+    try {
+      const res = await fetch("/api/notifications", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) return;
+      if (payload.all) {
+        setMessages([]);
+        exitSelection();
+      } else if (payload.ids) {
+        const removed = new Set(payload.ids);
+        setMessages((prev) => prev.filter((m) => !removed.has(m.id)));
+        exitSelection();
+      } else if (payload.id) {
+        setMessages((prev) => prev.filter((m) => m.id !== payload.id));
+        setSelectedIds((prev) => prev.filter((x) => x !== payload.id));
+      }
+      onMessagesRead?.();
+    } catch {
+      // ignore transient error
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleDeleteAll = () => {
+    if (messages.length === 0 || deleting) return;
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm("آیا از پاک کردن همه پیام‌های رسمی پشتیبانی یه‌خونه مطمئن هستید؟")
+    ) {
+      return;
+    }
+    void runDelete({ all: true, scope: "official" });
+  };
 
   // Close with Escape
   useEffect(() => {
@@ -181,15 +238,80 @@ export default function SystemSupportDrawer({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="بستن پیام‌های پشتیبانی"
-            className="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {messages.length > 0 && !selectionMode && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setSelectionMode(true)}
+                  title="انتخاب چندتایی"
+                  className="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <CheckSquare className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={handleDeleteAll}
+                  title="پاک کردن همه پیام‌های رسمی"
+                  className="w-8 h-8 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="بستن پیام‌های پشتیبانی"
+              className="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </header>
+
+        {selectionMode && (
+          <div className="px-4 py-2.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={exitSelection}
+                className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+              <span className="text-xs font-black text-white">
+                {selectedIds.length.toLocaleString("fa-IR")} انتخاب شده
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedIds(allSelected ? [] : messages.map((m) => m.id))
+                }
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-slate-200 cursor-pointer"
+              >
+                {allSelected ? (
+                  <CheckSquare className="w-3.5 h-3.5 text-amber-400" />
+                ) : (
+                  <Square className="w-3.5 h-3.5" />
+                )}
+                <span>{allSelected ? "لغو همه" : "انتخاب همه"}</span>
+              </button>
+              <button
+                type="button"
+                disabled={deleting || selectedIds.length === 0}
+                onClick={() => void runDelete({ ids: selectedIds })}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-[11px] font-black text-white cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>حذف</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Messages Stream */}
         <div className="flex-1 overflow-y-auto px-4 py-5 space-y-4 bg-[radial-gradient(ellipse_at_top,_rgba(14,165,233,0.06),_transparent_55%)]">
@@ -212,13 +334,26 @@ export default function SystemSupportDrawer({
           ) : (
             messages.map((msg) => {
               const isFocused = Boolean(focusNotificationId && msg.id === focusNotificationId);
+              const isSelected = selectedIds.includes(msg.id);
               const isSecurity = /هشدار|امنیت|مسدود|تعلیق/.test(`${msg.title} ${msg.message}`);
               return (
                 <div
                   key={msg.id}
                   ref={isFocused ? focusedRef : null}
-                  className="flex items-start gap-2.5"
+                  onClick={() => {
+                    if (selectionMode) toggleSelect(msg.id);
+                  }}
+                  className={`flex items-start gap-2.5 ${selectionMode ? "cursor-pointer" : ""}`}
                 >
+                  {selectionMode && (
+                    <div className="pt-2 shrink-0">
+                      {isSelected ? (
+                        <CheckSquare className="w-4 h-4 text-amber-400" />
+                      ) : (
+                        <Square className="w-4 h-4 text-slate-500" />
+                      )}
+                    </div>
+                  )}
                   <div className="w-8 h-8 rounded-xl overflow-hidden border border-sky-500/30 shrink-0 mt-0.5">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src="/logo.jpg" alt="یه‌خونه" className="w-full h-full object-cover" />
@@ -226,7 +361,9 @@ export default function SystemSupportDrawer({
 
                   <div
                     className={`max-w-[85%] rounded-2xl rounded-tr-sm px-4 py-3 border shadow-lg space-y-1.5 transition-all ${
-                      isFocused
+                      isSelected
+                        ? "ring-2 ring-amber-400/90 border-amber-500/60"
+                        : isFocused
                         ? "ring-2 ring-sky-400/80 shadow-sky-500/20"
                         : ""
                     } ${
@@ -235,9 +372,25 @@ export default function SystemSupportDrawer({
                         : "bg-slate-900 border-slate-700/80"
                     }`}
                   >
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[11px] font-black text-sky-300">پشتیبانی یه‌خونه</span>
-                      <VerifiedBadge size="xs" />
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] font-black text-sky-300">پشتیبانی یه‌خونه</span>
+                        <VerifiedBadge size="xs" />
+                      </div>
+                      {!selectionMode && (
+                        <button
+                          type="button"
+                          disabled={deleting}
+                          title="حذف این پیام"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void runDelete({ id: msg.id });
+                          }}
+                          className="p-1 rounded-md text-slate-500 hover:text-rose-300 hover:bg-rose-500/15 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
 
                     <h3

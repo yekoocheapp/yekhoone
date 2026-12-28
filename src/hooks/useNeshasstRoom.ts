@@ -104,6 +104,8 @@ export function useNeshasstRoom({
   );
   const [isScreenSharing, setIsScreenSharing] = useState<boolean>(false);
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
+  const [moduleDisabledReason, setModuleDisabledReason] = useState<string | null>(null);
+  const moduleStoppedRef = useRef(false);
 
   const rawAudioStreamRef = useRef<MediaStream | null>(null);
   const rawVideoStreamRef = useRef<MediaStream | null>(null);
@@ -192,6 +194,19 @@ export function useNeshasstRoom({
           body: JSON.stringify({ toUserId, signalType, payload })
         });
         if (!res.ok) {
+          if (res.status === 503) {
+            const errData = (await res.json().catch(() => null)) as {
+              code?: string;
+              error?: string;
+            } | null;
+            if (errData?.code === "MODULE_DISABLED") {
+              moduleStoppedRef.current = true;
+              setModuleDisabledReason(
+                errData.error ||
+                  "سرویس اتاق نشست آنلاین توسط مدیریت سامانه موقتاً غیرفعال شده است."
+              );
+            }
+          }
           console.warn("Neshasst signal failed:", signalType, res.status);
         }
       } catch (err) {
@@ -370,8 +385,10 @@ export function useNeshasstRoom({
       const remoteMediaStream = new MediaStream();
       emitRemoteState(peerUserId, pc, remoteMediaStream, false);
 
-      // W3C Perfect Negotiation: handles track additions and late camera activation safely
+      // Only the designated offerer (myUserId < peerUserId) initiates offers in response to track changes.
+      // This completely eliminates double-offer / ufrag mismatch collisions between PC and Android WebView.
       pc.onnegotiationneeded = async () => {
+        if (myUserId > peerUserId) return;
         try {
           if (pc.signalingState !== "stable" || makingOfferRef.current.get(peerUserId)) return;
           makingOfferRef.current.set(peerUserId, true);
@@ -381,6 +398,24 @@ export function useNeshasstRoom({
           });
           if (pc.signalingState !== "stable") return;
           await pc.setLocalDescription(offer);
+          await new Promise<void>((resolve) => {
+            if (pc.iceGatheringState === "complete") {
+              resolve();
+              return;
+            }
+            const timer = setTimeout(() => {
+              pc.removeEventListener("icegatheringstatechange", onState);
+              resolve();
+            }, 1200);
+            const onState = () => {
+              if (pc.iceGatheringState === "complete") {
+                clearTimeout(timer);
+                pc.removeEventListener("icegatheringstatechange", onState);
+                resolve();
+              }
+            };
+            pc.addEventListener("icegatheringstatechange", onState);
+          });
           if (pc.localDescription) {
             await sendSignal(peerUserId, "offer", pc.localDescription.toJSON());
           }
@@ -407,13 +442,13 @@ export function useNeshasstRoom({
       };
 
       pc.onicecandidate = (ev) => {
-        if (ev.candidate) {
+        if (ev.candidate && ev.candidate.candidate) {
           const counts = candidateCountsRef.current.get(peerUserId) || { local: 0, remote: 0 };
           counts.local += 1;
           candidateCountsRef.current.set(peerUserId, counts);
           emitRemoteState(peerUserId, pc, remoteMediaStream, false);
           void sendSignal(peerUserId, "ice", ev.candidate.toJSON());
-        } else {
+        } else if (!ev.candidate) {
           const counts = candidateCountsRef.current.get(peerUserId) || { local: 0, remote: 0 };
           if (counts.local === 0 && !zeroCandidateWarnedRef.current) {
             zeroCandidateWarnedRef.current = true;
@@ -609,6 +644,25 @@ export function useNeshasstRoom({
             await flushBufferedIce(peerId, pc);
             const answer = await pc.createAnswer();
             await pc.setLocalDescription(answer);
+            // Brief wait so answer SDP embeds gathered ICE candidates reliably on Android WebView
+            await new Promise<void>((resolve) => {
+              if (pc.iceGatheringState === "complete") {
+                resolve();
+                return;
+              }
+              const timer = setTimeout(() => {
+                pc.removeEventListener("icegatheringstatechange", onState);
+                resolve();
+              }, 1200);
+              const onState = () => {
+                if (pc.iceGatheringState === "complete") {
+                  clearTimeout(timer);
+                  pc.removeEventListener("icegatheringstatechange", onState);
+                  resolve();
+                }
+              };
+              pc.addEventListener("icegatheringstatechange", onState);
+            });
             if (pc.localDescription) {
               await sendSignal(peerId, "answer", pc.localDescription.toJSON());
             }
@@ -655,7 +709,7 @@ export function useNeshasstRoom({
     };
 
     const syncOnce = async () => {
-      if (inFlight || cancelled) return;
+      if (inFlight || cancelled || moduleStoppedRef.current) return;
       inFlight = true;
       try {
         const qs = new URLSearchParams({
@@ -668,6 +722,23 @@ export function useNeshasstRoom({
         const res = await fetch(`/api/neshasst/${sessionId}/sync?${qs.toString()}`, {
           cache: "no-store"
         });
+        if (res.status === 503) {
+          const errData = (await res.json().catch(() => null)) as {
+            code?: string;
+            error?: string;
+          } | null;
+          if (errData?.code === "MODULE_DISABLED") {
+            moduleStoppedRef.current = true;
+            cancelled = true;
+            peersRef.current.forEach((_, pid) => cleanupPeer(pid));
+            stopAllMedia();
+            setModuleDisabledReason(
+              errData.error ||
+                "سرویس اتاق نشست آنلاین توسط مدیریت سامانه موقتاً غیرفعال شده است."
+            );
+            return;
+          }
+        }
         if (!res.ok || cancelled) return;
         const data = await res.json();
         if (!data?.success || cancelled) return;
@@ -720,24 +791,31 @@ export function useNeshasstRoom({
         await mediaReadyRef.current;
         if (cancelled) return;
 
-        // Deterministic Glare-Free Offer: peer with lexicographically smaller userId initiates offer
+        // Deterministic Single-Offerer Handshake:
+        // Creating the peer triggers `onnegotiationneeded` automatically once tracks exist.
+        // We only send an explicit offer if `onnegotiationneeded` didn't already kick off within this tick.
         for (const p of onlinePeers) {
           if (!peersRef.current.has(p.userId) && myUserId < p.userId) {
             const pc = createOrGetPeer(p.userId);
             if (!pc) continue;
-            try {
-              makingOfferRef.current.set(p.userId, true);
-              const offer = await pc.createOffer({
-                offerToReceiveAudio: true,
-                offerToReceiveVideo: true
-              });
-              await pc.setLocalDescription(offer);
-              if (pc.localDescription) {
-                await sendSignal(p.userId, "offer", pc.localDescription.toJSON());
+            const hasSenders = pc.getSenders().length > 0;
+            if (!hasSenders && !makingOfferRef.current.get(p.userId)) {
+              try {
+                makingOfferRef.current.set(p.userId, true);
+                const offer = await pc.createOffer({
+                  offerToReceiveAudio: true,
+                  offerToReceiveVideo: true
+                });
+                if (pc.signalingState === "stable") {
+                  await pc.setLocalDescription(offer);
+                  if (pc.localDescription) {
+                    await sendSignal(p.userId, "offer", pc.localDescription.toJSON());
+                  }
+                }
+              } catch {
+              } finally {
+                makingOfferRef.current.set(p.userId, false);
               }
-            } catch {
-            } finally {
-              makingOfferRef.current.set(p.userId, false);
             }
           }
         }
@@ -767,6 +845,7 @@ export function useNeshasstRoom({
     flushBufferedIce,
     sendSignal,
     stopVideoTracks,
+    stopAllMedia,
     rebuildOutgoingAudio
   ]);
 
@@ -957,6 +1036,7 @@ export function useNeshasstRoom({
     isCamOn,
     isScreenSharing,
     mediaNotice,
+    moduleDisabledReason,
     setMediaNotice,
     toggleMic,
     toggleCam,

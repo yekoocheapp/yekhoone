@@ -3,9 +3,13 @@ import { handleIncomingBotUpdate } from "@/lib/messenger";
 import { parseRubikaWebhookUpdate } from "@/lib/messenger/adapters/rubika";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { timingSafeEqualStrings } from "@/lib/webhookSecurity";
+import { requireModule } from "@/lib/modules/moduleGuard";
 
 export async function POST(request: Request) {
   try {
+    const modBlock = await requireModule("messengerBots");
+    if (modBlock) return modBlock;
+
     const clientIp = getClientIp(request);
     const rateCheck = checkRateLimit(`webhook-rubika:${clientIp}`, 120, 60000);
     if (!rateCheck.success) {

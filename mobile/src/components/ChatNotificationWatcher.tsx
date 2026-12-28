@@ -9,6 +9,7 @@ import {
   View,
 } from "react-native";
 import { usePathname, useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Notifications from "expo-notifications";
 import * as Haptics from "expo-haptics";
@@ -17,15 +18,19 @@ import { apiClient } from "../services/api";
 import { useApp } from "../context/AppContext";
 import { COLORS, FONTS, RADIUS } from "../theme/tokens";
 
-// Ensure foreground OS notifications always display banner + sound + badge
+// Suppress duplicate OS heads-up banners while the app is open in the foreground
+// so OS notifications never collide with the in-app toast.
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-    shouldShowBanner: true,
-    shouldShowList: true,
-  }),
+  handleNotification: async () => {
+    const isForeground = AppState.currentState === "active";
+    return {
+      shouldShowAlert: !isForeground,
+      shouldPlaySound: !isForeground,
+      shouldSetBadge: true,
+      shouldShowBanner: !isForeground,
+      shouldShowList: true,
+    };
+  },
 });
 
 const AVATAR_PALETTE = [
@@ -74,9 +79,18 @@ interface ToastState {
 }
 
 export function ChatNotificationWatcher() {
-  const { user, setUnreadChatCount, setUnreadNotificationCount } = useApp();
+  const { user, isModuleEnabled, setUnreadChatCount, setUnreadNotificationCount } = useApp();
+  const liveChatEnabled = isModuleEnabled("liveChat");
+  const liveChatEnabledRef = useRef(liveChatEnabled);
+  useEffect(() => {
+    liveChatEnabledRef.current = liveChatEnabled;
+    if (!liveChatEnabled) {
+      setUnreadChatCount(0);
+    }
+  }, [liveChatEnabled, setUnreadChatCount]);
   const router = useRouter();
   const pathname = usePathname();
+  const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
 
   const pathnameRef = useRef(pathname);
@@ -85,7 +99,7 @@ export function ChatNotificationWatcher() {
   const seenNotifIdsRef = useRef<Set<string>>(new Set());
   const notifSeededRef = useRef(false);
   const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const slideAnim = useRef(new Animated.Value(-120)).current;
+  const slideAnim = useRef(new Animated.Value(-160)).current;
   const [toast, setToast] = useState<ToastState | null>(null);
 
   useEffect(() => {
@@ -98,7 +112,7 @@ export function ChatNotificationWatcher() {
       dismissTimerRef.current = null;
     }
     Animated.timing(slideAnim, {
-      toValue: -120,
+      toValue: -160,
       duration: 200,
       useNativeDriver: true,
     }).start(() => setToast(null));
@@ -109,7 +123,7 @@ export function ChatNotificationWatcher() {
       clearTimeout(dismissTimerRef.current);
     }
     setToast(next);
-    slideAnim.setValue(-120);
+    slideAnim.setValue(-160);
     Animated.spring(slideAnim, {
       toValue: 0,
       friction: 7,
@@ -185,6 +199,10 @@ export function ChatNotificationWatcher() {
 
     const poll = async () => {
       if (cancelled || !appActive) return;
+      if (!liveChatEnabledRef.current) {
+        setUnreadChatCount(0);
+        return;
+      }
       try {
         const res = await apiClient.getConversations();
         if (cancelled || !res?.conversations) return;
@@ -245,23 +263,6 @@ export function ChatNotificationWatcher() {
             preview,
             avatarColor: getAvatarColor(c.otherParty?.id || senderName),
           });
-
-          Notifications.scheduleNotificationAsync({
-            content: {
-              title: senderName,
-              subtitle: propertyTitle,
-              body: preview,
-              ...(Platform.OS === "ios" ? { sound: true } : {}),
-              data: {
-                type: "chat",
-                conversationId: c.id,
-                propertyId: c.propertyId,
-                targetRoute: `/chat/${c.id}`,
-              },
-              ...(Platform.OS === "android" ? { channelId: "chat-messages" } : {}),
-            },
-            trigger: null,
-          }).catch(() => undefined);
         }
       } catch {
         // Silent retry next interval
@@ -320,21 +321,6 @@ export function ChatNotificationWatcher() {
             preview: n.message,
             avatarColor: accentColor,
           });
-
-          Notifications.scheduleNotificationAsync({
-            content: {
-              title: n.title,
-              body: n.message,
-              ...(Platform.OS === "ios" ? { sound: true } : {}),
-              data: {
-                notifType: n.type,
-                propertyId: n.propertyId ?? undefined,
-                targetRoute,
-              },
-              ...(Platform.OS === "android" ? { channelId: "system-alerts" } : {}),
-            },
-            trigger: null,
-          }).catch(() => undefined);
         }
       } catch {
         // Silent retry next interval
@@ -364,11 +350,13 @@ export function ChatNotificationWatcher() {
 
   if (!toast) return null;
 
+  const toastTopOffset = Math.max(insets.top, Platform.OS === "android" ? 28 : 12) + 8;
+
   return (
     <Animated.View
       style={[
         styles.toastWrap,
-        { transform: [{ translateY: slideAnim }] },
+        { top: toastTopOffset, transform: [{ translateY: slideAnim }] },
       ]}
     >
       <Pressable
@@ -424,7 +412,7 @@ export function ChatNotificationWatcher() {
 const styles = StyleSheet.create({
   toastWrap: {
     position: "absolute",
-    top: 8,
+    top: 36,
     left: 12,
     right: 12,
     zIndex: 9999,

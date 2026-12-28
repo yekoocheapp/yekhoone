@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { requireModule } from "@/lib/modules/moduleGuard";
 import {
   ALL_ALERT_CHANNEL_IDS,
   DEFAULT_ALERT_CHANNELS,
@@ -45,6 +46,9 @@ export async function GET() {
       return NextResponse.json({ error: "لطفاً ابتدا وارد حساب کاربری خود شوید." }, { status: 401 });
     }
 
+    const modBlock = await requireModule("savedSearches", { userRole: user.role, write: false });
+    if (modBlock) return modBlock;
+
     const savedSearches = await prisma.savedSearch.findMany({
       where: { userId: user.id },
       orderBy: { createdAt: "desc" }
@@ -76,6 +80,9 @@ export async function POST(request: Request) {
     if (!user) {
       return NextResponse.json({ error: "لطفاً ابتدا وارد حساب کاربری خود شوید." }, { status: 401 });
     }
+
+    const modBlock = await requireModule("savedSearches", { userRole: user.role, write: true });
+    if (modBlock) return modBlock;
 
     const body = await request.json();
     const { title, filters, isAlertEnabled, notifyChannels } = body;
@@ -129,6 +136,9 @@ export async function PATCH(request: Request) {
     if (!user) {
       return NextResponse.json({ error: "لطفاً ابتدا وارد حساب کاربری خود شوید." }, { status: 401 });
     }
+
+    const modBlock = await requireModule("savedSearches", { userRole: user.role, write: true });
+    if (modBlock) return modBlock;
 
     const body = await request.json();
     const { id, title, filters, isAlertEnabled, notifyChannels } = body;
@@ -211,6 +221,9 @@ export async function DELETE(request: Request) {
     if (!user) {
       return NextResponse.json({ error: "لطفاً ابتدا وارد حساب کاربری خود شوید." }, { status: 401 });
     }
+
+    const modBlock = await requireModule("savedSearches", { userRole: user.role, write: true });
+    if (modBlock) return modBlock;
 
     let id: string | null = null;
     const { searchParams } = new URL(request.url);

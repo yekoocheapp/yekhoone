@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import path from "node:path";
 import { mkdir, writeFile } from "node:fs/promises";
 import { getCurrentUser } from "@/lib/auth";
+import { requireModule } from "@/lib/modules/moduleGuard";
 import { checkRateLimit } from "@/lib/rate-limit";
 import {
   AGENT_GUEST_RESTRICTION_MESSAGE,
@@ -24,6 +25,9 @@ export async function POST(request: Request) {
         { status: 401 }
       );
     }
+
+    const modBlock = await requireModule("liveChat", { userRole: user.role, write: true });
+    if (modBlock) return modBlock;
 
     if (isAgentRestrictedAsGuest(user)) {
       return NextResponse.json({ error: AGENT_GUEST_RESTRICTION_MESSAGE }, { status: 403 });

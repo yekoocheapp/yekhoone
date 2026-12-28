@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { isCmsFeatureEnabled } from "@/lib/cms/siteConfigService";
+import { requireModule } from "@/lib/modules/moduleGuard";
 import {
   AGENT_GUEST_RESTRICTION_MESSAGE,
   isAgentRestrictedAsGuest
@@ -33,6 +33,9 @@ export async function GET() {
         { status: 401 }
       );
     }
+
+    const modBlock = await requireModule("neshasst", { userRole: user.role, write: false });
+    if (modBlock) return modBlock;
 
     const orConditions: Array<Record<string, unknown>> = [
       { buyerId: user.id },
@@ -203,15 +206,8 @@ export async function POST(request: Request) {
       );
     }
 
-    if (user.role !== "admin") {
-      const neshasstEnabled = await isCmsFeatureEnabled("enableNeshasst");
-      if (!neshasstEnabled) {
-        return NextResponse.json(
-          { error: "سرویس اتاق نشست آنلاین قرارداد به‌صورت موقت توسط مدیریت سامانه غیرفعال شده است." },
-          { status: 503 }
-        );
-      }
-    }
+    const modBlock = await requireModule("neshasst", { userRole: user.role, write: true });
+    if (modBlock) return modBlock;
 
     const rateCheck = checkRateLimit(`neshasst-create:${user.id}`, 12, 15 * 60 * 1000);
     if (!rateCheck.success) {
@@ -432,5 +428,135 @@ export async function POST(request: Request) {
   } catch (error: unknown) {
     console.error("POST /api/neshasst error:", error);
     return NextResponse.json({ error: "خطا در ایجاد اتاق نشست آنلاین" }, { status: 500 });
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json(
+        { error: "برای حذف نشست‌ها، لطفاً ابتدا وارد حساب کاربری خود شوید." },
+        { status: 401 }
+      );
+    }
+
+    const modBlock = await requireModule("neshasst", { userRole: user.role, write: false });
+    if (modBlock) return modBlock;
+
+    const { searchParams } = new URL(request.url);
+    const body = await request.json().catch(() => ({}));
+
+    const deleteAll = body?.all === true || searchParams.get("all") === "true";
+    const singleId =
+      typeof body?.id === "string" && body.id.trim()
+        ? body.id.trim()
+        : (searchParams.get("id") || "").trim();
+    const rawIds: unknown[] = Array.isArray(body?.ids) ? body.ids : [];
+    const targetIds: string[] = Array.from(
+      new Set(
+        rawIds
+          .filter((x): x is string => typeof x === "string")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      )
+    ).slice(0, 200);
+
+    if (!deleteAll && targetIds.length === 0 && !singleId) {
+      return NextResponse.json(
+        { error: "هیچ نشستی برای حذف انتخاب نشده است." },
+        { status: 400 }
+      );
+    }
+
+    const orConditions: Array<Record<string, unknown>> = [
+      { buyerId: user.id },
+      { sellerId: user.id },
+      { hostUserId: user.id },
+      { property: { userId: user.id } }
+    ];
+    if (user.role === "agency" && user.agencyId) {
+      orConditions.push({ property: { agencyId: user.agencyId } });
+    }
+    if (user.role === "agent") {
+      const phone = user.phone || user.contact;
+      if (phone) orConditions.push({ property: { agentPhone: phone } });
+      if (user.contact && user.contact !== phone) {
+        orConditions.push({ property: { agentPhone: user.contact } });
+      }
+    }
+
+    const idFilter = deleteAll
+      ? {}
+      : targetIds.length > 0
+      ? { id: { in: targetIds } }
+      : { id: singleId };
+
+    const candidates = await prisma.neshasstSession.findMany({
+      where: {
+        ...idFilter,
+        ...(user.role === "admin" ? {} : { OR: orConditions })
+      },
+      select: {
+        id: true,
+        status: true,
+        hostUserId: true,
+        property: {
+          select: {
+            userId: true,
+            agencyId: true,
+            agentPhone: true
+          }
+        }
+      }
+    });
+
+    const deletableIds: string[] = [];
+    let skippedActiveCount = 0;
+
+    for (const s of candidates) {
+      const isHistory = s.status === "concluded" || s.status === "cancelled";
+      const isAdmin = user.role === "admin";
+      const isHostOrOwner =
+        s.hostUserId === user.id ||
+        s.property.userId === user.id ||
+        (user.role === "agency" && Boolean(user.agencyId && s.property.agencyId === user.agencyId)) ||
+        (user.role === "agent" &&
+          ((Boolean(user.phone) && s.property.agentPhone === user.phone) ||
+            (Boolean(user.contact) && s.property.agentPhone === user.contact)));
+
+      if (isHistory || isAdmin || isHostOrOwner) {
+        deletableIds.push(s.id);
+      } else {
+        skippedActiveCount += 1;
+      }
+    }
+
+    let deletedCount = 0;
+    if (deletableIds.length > 0) {
+      const res = await prisma.neshasstSession.deleteMany({
+        where: { id: { in: deletableIds } }
+      });
+      deletedCount = res.count;
+    }
+
+    if (deletedCount === 0 && skippedActiveCount > 0) {
+      return NextResponse.json(
+        {
+          error:
+            "فقط نشست‌های پایان‌یافته/لغوشده یا نشست‌هایی که میزبان آن‌ها هستید قابل حذف‌اند."
+        },
+        { status: 403 }
+      );
+    }
+
+    return NextResponse.json({
+      success: true,
+      deletedCount,
+      skippedActiveCount
+    });
+  } catch (error: unknown) {
+    console.error("DELETE /api/neshasst error:", error);
+    return NextResponse.json({ error: "خطا در حذف نشست‌ها" }, { status: 500 });
   }
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/admin";
+import { requireModule } from "@/lib/modules/moduleGuard";
 import { runShadowModerationForProperty } from "@/lib/aiModerationLite";
 
 /**
@@ -14,6 +15,12 @@ export async function POST(request: Request) {
     if (auth.error) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
+
+    const modBlock = await requireModule("aiModeration", {
+      userRole: auth.user?.role ?? null,
+      write: true,
+    });
+    if (modBlock) return modBlock;
 
     let singlePropertyId: number | null = null;
     try {

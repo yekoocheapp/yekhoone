@@ -52,6 +52,7 @@ export type AdminPermission =
   | "cms:publish_seo"
   | "cms:manage_maintenance"
   | "cms:manage_flags"
+  | "modules:manage"
   | "finance:read"
   | "finance:write"
   | "finance:export";
@@ -117,6 +118,7 @@ const ROLE_PERMISSION_SETS: Record<AdminRole, readonly AdminPermission[]> = {
     "cms:publish_seo",
     "cms:manage_maintenance",
     "cms:manage_flags",
+    "modules:manage",
     "finance:read",
     "finance:write",
     "finance:export",

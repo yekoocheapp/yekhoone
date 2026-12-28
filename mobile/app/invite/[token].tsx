@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Alert,
   Pressable,
-  SafeAreaView,
   StyleSheet,
   Text,
   View,
@@ -13,6 +12,7 @@ import { Image } from "expo-image";
 import { ArrowRight, Building2, CheckCircle2, XCircle } from "lucide-react-native";
 import { apiClient, resolveMediaUrl } from "../../src/services/api";
 import { useApp } from "../../src/context/AppContext";
+import { MobileModuleGate } from "../../src/components/MobileModuleGate";
 import { VerifiedBlueTick } from "../../src/components/profile/MobileProfilePanels";
 import { COLORS, FONTS, RADIUS } from "../../src/theme/tokens";
 
@@ -37,7 +37,8 @@ interface InvitePreview {
 export default function InviteAcceptScreen() {
   const { token } = useLocalSearchParams<{ token: string }>();
   const router = useRouter();
-  const { refreshUser } = useApp();
+  const { refreshUser, isModuleEnabled } = useApp();
+  const agenciesEnabled = isModuleEnabled("agencies");
 
   const [loading, setLoading] = useState(true);
   const [accepting, setAccepting] = useState(false);
@@ -83,7 +84,8 @@ export default function InviteAcceptScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.root}>
+    <MobileModuleGate moduleId="agencies" backLabel="بازگشت">
+      <View style={styles.root}>
       <View style={styles.header}>
         <Pressable
           onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)"))}
@@ -155,7 +157,8 @@ export default function InviteAcceptScreen() {
           </View>
         )}
       </View>
-    </SafeAreaView>
+      </View>
+    </MobileModuleGate>
   );
 }
 

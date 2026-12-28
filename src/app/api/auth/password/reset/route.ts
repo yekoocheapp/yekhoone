@@ -8,6 +8,7 @@ import {
   verifyOtpHash,
 } from "@/lib/auth";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { requireModule } from "@/lib/modules/moduleGuard";
 import { DEFAULT_CITY, DEFAULT_PROVINCE } from "@/data/iranLocations";
 import {
   getAgentAgencyApprovalState,
@@ -30,6 +31,9 @@ function validateStandardPassword(password: string): string | null {
 
 export async function POST(request: Request) {
   try {
+    const modBlock = await requireModule("classicAuth", { write: true });
+    if (modBlock) return modBlock;
+
     const clientIp = getClientIp(request);
     const ipRate = checkRateLimit(`pwd-reset-ip:${clientIp}`, 10, 15 * 60 * 1000);
     if (!ipRate.success) {

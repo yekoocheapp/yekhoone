@@ -4,6 +4,7 @@ import React, { createContext, useContext, useState, useEffect, useRef } from "r
 import Link from "next/link";
 import { Bookmark, BookmarkCheck, X } from "lucide-react";
 import { DEFAULT_CITY, DEFAULT_PROVINCE } from "@/data/iranLocations";
+import { useModules } from "@/context/ModulesContext";
 import {
   UserRole,
   BaseUserProfile,
@@ -151,6 +152,11 @@ export function saveRegisteredUserRecord(record: Partial<RegisteredAccountRecord
 const UserContext = createContext<UserContextType | undefined>(undefined);
 
 export function UserProvider({ children }: { children: React.ReactNode }) {
+  const { isModuleEnabled } = useModules();
+  const favoritesEnabledRef = useRef<boolean>(true);
+  useEffect(() => {
+    favoritesEnabledRef.current = isModuleEnabled("favorites");
+  }, [isModuleEnabled]);
   const [currentRole, setCurrentRole] = useState<UserRole>("guest");
   const [baseUser, setBaseUser] = useState<BaseUserProfile | null>(null);
   const [activeProvince, setActiveProvince] = useState<string>(DEFAULT_PROVINCE);
@@ -279,18 +285,20 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
           } catch {}
           persistLocationCookie(accProv, accCity, "account");
 
-          // Fetch live database favorites
-          fetch("/api/favorites")
-            .then((r) => (r.ok ? r.json() : null))
-            .then((favData) => {
-              if (active && favData?.success && Array.isArray(favData.propertyIds)) {
-                setBuyerProfile((prev) => ({
-                  ...prev,
-                  favoritePropertyIds: favData.propertyIds
-                }));
-              }
-            })
-            .catch(() => {});
+          // Fetch live database favorites (only when favorites module is enabled)
+          if (favoritesEnabledRef.current) {
+            fetch("/api/favorites")
+              .then((r) => (r.ok ? r.json() : null))
+              .then((favData) => {
+                if (active && favData?.success && Array.isArray(favData.propertyIds)) {
+                  setBuyerProfile((prev) => ({
+                    ...prev,
+                    favoritePropertyIds: favData.propertyIds
+                  }));
+                }
+              })
+              .catch(() => {});
+          }
         } else {
           restoreGuestCache();
         }
@@ -503,21 +511,23 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         persistLocationCookie(resolvedProv, resolvedCity, "account");
       }
 
-      // Sync bookmarked properties from SQLite DB immediately upon sign-in
-      fetch("/api/favorites")
-        .then((r) => (r.ok ? r.json() : null))
-        .then((favData) => {
-          if (favData?.success && Array.isArray(favData.propertyIds)) {
-            setBuyerProfile((prev) => {
-              const updated = { ...prev, favoritePropertyIds: favData.propertyIds };
-              if (typeof window !== "undefined") {
-                localStorage.setItem("yekhoone_buyer_profile", JSON.stringify(updated));
-              }
-              return updated;
-            });
-          }
-        })
-        .catch(() => {});
+      // Sync bookmarked properties from DB immediately upon sign-in (only when favorites module is enabled)
+      if (favoritesEnabledRef.current) {
+        fetch("/api/favorites")
+          .then((r) => (r.ok ? r.json() : null))
+          .then((favData) => {
+            if (favData?.success && Array.isArray(favData.propertyIds)) {
+              setBuyerProfile((prev) => {
+                const updated = { ...prev, favoritePropertyIds: favData.propertyIds };
+                if (typeof window !== "undefined") {
+                  localStorage.setItem("yekhoone_buyer_profile", JSON.stringify(updated));
+                }
+                return updated;
+              });
+            }
+          })
+          .catch(() => {});
+      }
 
       return { success: true, userName: u.fullName };
     } catch {
@@ -582,20 +592,22 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       persistLocationCookie(resolvedProv, resolvedCity, "account");
     }
 
-    fetch("/api/favorites")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((favData) => {
-        if (favData?.success && Array.isArray(favData.propertyIds)) {
-          setBuyerProfile((prev) => {
-            const updated = { ...prev, favoritePropertyIds: favData.propertyIds };
-            if (typeof window !== "undefined") {
-              localStorage.setItem("yekhoone_buyer_profile", JSON.stringify(updated));
-            }
-            return updated;
-          });
-        }
-      })
-      .catch(() => {});
+    if (favoritesEnabledRef.current) {
+      fetch("/api/favorites")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((favData) => {
+          if (favData?.success && Array.isArray(favData.propertyIds)) {
+            setBuyerProfile((prev) => {
+              const updated = { ...prev, favoritePropertyIds: favData.propertyIds };
+              if (typeof window !== "undefined") {
+                localStorage.setItem("yekhoone_buyer_profile", JSON.stringify(updated));
+              }
+              return updated;
+            });
+          }
+        })
+        .catch(() => {});
+    }
 
     return chosenRole;
   };
@@ -936,8 +948,8 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     // Show clear global toast notification
     showBookmarkToast(isCurrentlyFav ? "removed" : "added");
 
-    // If authenticated, sync with SQLite DB
-    if (baseUser) {
+    // If authenticated and favorites module is enabled, sync with DB
+    if (baseUser && favoritesEnabledRef.current) {
       const method = isCurrentlyFav ? "DELETE" : "POST";
       fetch("/api/favorites", {
         method,
@@ -1038,17 +1050,19 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         );
         persistLocationCookie(accProv, accCity, "account");
       }
-      fetch("/api/favorites")
-        .then((r) => (r.ok ? r.json() : null))
-        .then((favData) => {
-          if (favData?.success && Array.isArray(favData.propertyIds)) {
-            setBuyerProfile((prev) => ({
-              ...prev,
-              favoritePropertyIds: favData.propertyIds
-            }));
-          }
-        })
-        .catch(() => {});
+      if (favoritesEnabledRef.current) {
+        fetch("/api/favorites")
+          .then((r) => (r.ok ? r.json() : null))
+          .then((favData) => {
+            if (favData?.success && Array.isArray(favData.propertyIds)) {
+              setBuyerProfile((prev) => ({
+                ...prev,
+                favoritePropertyIds: favData.propertyIds
+              }));
+            }
+          })
+          .catch(() => {});
+      }
       return updatedBase;
     } catch {
       return null;

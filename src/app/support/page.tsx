@@ -3,6 +3,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { ArrowRight } from "lucide-react";
 import UserReportsAndAppealsPanel from "@/components/profile/UserReportsAndAppealsPanel";
+import ModuleGate from "@/components/modules/ModuleGate";
 
 export const metadata = {
   title: "پشتیبانی، اعتراضات و گزارش‌های من | یه‌خونه",
@@ -15,10 +16,11 @@ export default async function SupportPage({
 }) {
   const sp = await searchParams;
   return (
-    <div
-      dir="rtl"
-      className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans"
-    >
+    <ModuleGate moduleId="supportTickets" backHref="/profile" backLabel="بازگشت به پروفایل">
+      <div
+        dir="rtl"
+        className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans"
+      >
       <header className="sticky top-0 z-30 bg-slate-950/90 backdrop-blur-md border-b border-slate-800 px-4 sm:px-8 py-3.5">
         <div className="max-w-4xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -45,6 +47,7 @@ export default async function SupportPage({
           defaultTargetId={sp.targetId || ""}
         />
       </main>
-    </div>
+      </div>
+    </ModuleGate>
   );
 }

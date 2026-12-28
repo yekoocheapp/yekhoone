@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
 import PropertySubmissionForm from "@/components/PropertySubmissionForm";
+import ModuleGate from "@/components/modules/ModuleGate";
 
 interface EditablePropertyRecord extends Record<string, unknown> {
   id: number;
@@ -87,7 +88,8 @@ export default function EditPropertyPage() {
   const isDemand = property?.postKind === "buyer_request";
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans" dir="rtl">
+    <ModuleGate moduleId="propertySubmission" requireWrite>
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans" dir="rtl">
       {/* Header */}
       <header className="sticky top-0 z-40 bg-slate-950/90 backdrop-blur-md border-b border-slate-800/80 px-4 lg:px-8 py-3.5">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
@@ -257,6 +259,7 @@ export default function EditPropertyPage() {
           </>
         )}
       </main>
-    </div>
+      </div>
+    </ModuleGate>
   );
 }

@@ -1,6 +1,8 @@
+import type { EffectiveModulesResponse } from "./modules";
 import type {
   ActiveAgentSearchResult,
   AuthTokenPair,
+  BlockedUserItem,
   ChatConversationDetail,
   ChatConversationItem,
   ChatMessageItem,
@@ -396,7 +398,8 @@ export class YeKhooneApiClient {
 
   public async getMyProperties() {
     return this.request<{ success: boolean; count?: number; properties: PropertyItem[] }>(
-      "/api/properties?mine=true"
+      `/api/properties?mine=true&_t=${Date.now()}`,
+      { cache: "no-store" }
     );
   }
 
@@ -429,6 +432,21 @@ export class YeKhooneApiClient {
     return this.request<{ success: boolean; sessions: NeshasstSessionSummary[] }>(
       "/api/neshasst"
     );
+  }
+
+  public async deleteNeshasstSessions(opts: {
+    id?: string;
+    ids?: string[];
+    all?: boolean;
+  }) {
+    return this.request<{
+      success: boolean;
+      deletedCount: number;
+      skippedActiveCount: number;
+    }>("/api/neshasst", {
+      method: "DELETE",
+      body: JSON.stringify(opts),
+    });
   }
 
   public async submitReport(payload: {
@@ -518,11 +536,58 @@ export class YeKhooneApiClient {
   }
 
   // ==================== FAVORITES, CHAT & NOTIFICATIONS ====================
-  public async toggleFavorite(propertyId: number) {
+  public async getFavorites() {
+    return this.request<{
+      success: boolean;
+      propertyIds: number[];
+      favorites: PropertyItem[];
+    }>(`/api/favorites?_t=${Date.now()}`, { cache: "no-store" });
+  }
+
+  public async addFavorite(propertyId: number) {
     return this.request<{ success: boolean; isFavorite: boolean }>("/api/favorites", {
       method: "POST",
       body: JSON.stringify({ propertyId }),
     });
+  }
+
+  public async removeFavorite(propertyId: number) {
+    return this.request<{ success: boolean; isFavorite: boolean }>(
+      `/api/favorites?propertyId=${encodeURIComponent(String(propertyId))}`,
+      { method: "DELETE" }
+    );
+  }
+
+  public async toggleFavorite(propertyId: number, currentlyFavorite?: boolean) {
+    if (currentlyFavorite === true) {
+      return this.removeFavorite(propertyId);
+    }
+    return this.addFavorite(propertyId);
+  }
+
+  public async getBlockedUsers() {
+    return this.request<{
+      success: boolean;
+      blockedUserIds: string[];
+      blockedUsers: BlockedUserItem[];
+    }>(`/api/chat/blocks?_t=${Date.now()}`, { cache: "no-store" });
+  }
+
+  public async blockUser(userId: string, reason?: string) {
+    return this.request<{ success: boolean; isBlocked: boolean; userId: string }>(
+      "/api/chat/blocks",
+      {
+        method: "POST",
+        body: JSON.stringify({ userId, ...(reason ? { reason } : {}) }),
+      }
+    );
+  }
+
+  public async unblockUser(userId: string) {
+    return this.request<{ success: boolean; isBlocked: boolean; userId: string }>(
+      `/api/chat/blocks?userId=${encodeURIComponent(userId)}`,
+      { method: "DELETE" }
+    );
   }
 
   public async getConversations() {
@@ -635,6 +700,22 @@ export class YeKhooneApiClient {
   public async markNotificationRead(opts: { id?: string; markAll?: boolean }) {
     return this.request<{ success: boolean; unreadCount: number }>("/api/notifications", {
       method: "PATCH",
+      body: JSON.stringify(opts),
+    });
+  }
+
+  public async deleteNotifications(opts: {
+    id?: string;
+    ids?: string[];
+    all?: boolean;
+    scope?: "all" | "official";
+  }) {
+    return this.request<{
+      success: boolean;
+      deletedCount: number;
+      unreadCount: number;
+    }>("/api/notifications", {
+      method: "DELETE",
       body: JSON.stringify(opts),
     });
   }
@@ -809,6 +890,15 @@ export class YeKhooneApiClient {
       {
         method: "POST",
         body: JSON.stringify({ token }),
+      }
+    );
+  }
+
+  public async getModulesStatus() {
+    return this.request<EffectiveModulesResponse>(
+      `/api/modules/status?_t=${Date.now()}`,
+      {
+        cache: "no-store",
       }
     );
   }

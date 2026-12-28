@@ -7,6 +7,7 @@ import { UndoDeleteToast, type PendingUndoItem } from "@/components/UndoDeleteTo
 import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
 import BrandLogoUploader from "@/components/BrandLogoUploader";
 import VerifiedBadge from "@/components/VerifiedBadge";
+import { useModules } from "@/context/ModulesContext";
 import { formatRelativePostedTime } from "@/lib/relativeTime";
 import {
   HardHat,
@@ -85,7 +86,17 @@ export default function DeveloperDashboardView({
   initialTab = "projects",
   onOpenSettings
 }: DeveloperDashboardViewProps = {}) {
+  const { isModuleEnabled } = useModules();
+  const liveChatEnabled = isModuleEnabled("liveChat");
+  const favoritesEnabled = isModuleEnabled("favorites");
+  const botsEnabled = isModuleEnabled("messengerBots");
   const [activeTab, setActiveTab] = useState<DeveloperTab>(initialTab);
+  const effectiveTab: DeveloperTab =
+    (activeTab === "chat" && !liveChatEnabled) ||
+    (activeTab === "favorites" && !favoritesEnabled) ||
+    (activeTab === "alerts" && !botsEnabled)
+      ? "projects"
+      : activeTab;
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
@@ -386,10 +397,16 @@ export default function DeveloperDashboardView({
         {[
           { id: "projects" as DeveloperTab, label: "پروژه‌ها و فایل‌های فروش", icon: Building2 },
           { id: "portfolio" as DeveloperTab, label: "پورتفولیو و رزومه ساخت", icon: Layers },
-          { id: "chat" as DeveloperTab, label: "گفتگوها و چت", icon: MessageSquare },
-          { id: "alerts" as DeveloperTab, label: "ربات‌ها و گوش‌به‌زنگ", icon: Radio },
+          ...(liveChatEnabled
+            ? [{ id: "chat" as DeveloperTab, label: "گفتگوها و چت", icon: MessageSquare }]
+            : []),
+          ...(botsEnabled
+            ? [{ id: "alerts" as DeveloperTab, label: "ربات‌ها و گوش‌به‌زنگ", icon: Radio }]
+            : []),
           { id: "analytics" as DeveloperTab, label: "آمار بازدید", icon: BarChart3 },
-          { id: "favorites" as DeveloperTab, label: "نشان‌شده‌ها", icon: Bookmark },
+          ...(favoritesEnabled
+            ? [{ id: "favorites" as DeveloperTab, label: "نشان‌شده‌ها", icon: Bookmark }]
+            : []),
           { id: "legal" as DeveloperTab, label: "هویت حقوقی و پروانه انبوه‌سازی", icon: Award }
         ].map((tab) => {
           const Icon = tab.icon;
@@ -699,7 +716,7 @@ export default function DeveloperDashboardView({
       )}
 
       {/* TAB 3: Chat Inbox */}
-      {activeTab === "chat" && <ChatInboxPanel />}
+      {effectiveTab === "chat" && liveChatEnabled && <ChatInboxPanel />}
 
       {/* TAB: Messenger Bots & Alerts */}
       {activeTab === "alerts" && <MessengerAlertsPanel />}

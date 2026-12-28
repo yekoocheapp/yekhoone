@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Linking, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Linking, Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { Camera, GeoJSONSource, Layer, Map } from "@maplibre/maplibre-react-native";
 import Svg, { Circle, Line, Path, Rect } from "react-native-svg";
 import * as Haptics from "expo-haptics";
@@ -113,8 +113,14 @@ export function PropertyLocationCard({
   );
 
   const handleOpenExternalNavigation = () => {
-    const url = `geo:${lat},${lng}?q=${lat},${lng}(${encodeURIComponent(title)})`;
-    void Linking.openURL(url).catch(() => undefined);
+    const fallbackUrl = `https://maps.google.com/?q=${lat},${lng}`;
+    const url =
+      Platform.OS === "ios"
+        ? `http://maps.apple.com/?ll=${lat},${lng}&q=${encodeURIComponent(title)}`
+        : `geo:${lat},${lng}?q=${lat},${lng}(${encodeURIComponent(title)})`;
+    void Linking.openURL(url).catch(() => {
+      void Linking.openURL(fallbackUrl).catch(() => undefined);
+    });
   };
 
   return (

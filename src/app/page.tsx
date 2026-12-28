@@ -98,6 +98,7 @@ import {
   Flag
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
+import { useModules } from "@/context/ModulesContext";
 import { useCmsConfig } from "@/context/CmsConfigContext";
 import {
   interpolateCityTemplate,
@@ -173,7 +174,12 @@ function getFooterLinkClass(accent: FooterLinkAccent): string {
 
 export default function HomePage() {
   const { config: cmsConfig } = useCmsConfig();
+  const { isModuleEnabled, canWriteModule } = useModules();
   const flags = cmsConfig.featureFlags;
+  const favoritesEnabled = isModuleEnabled("favorites");
+  const reportsEnabled = isModuleEnabled("reportsAndModeration");
+  const submissionWritable = canWriteModule("propertySubmission");
+  const savedSearchesEnabled = isModuleEnabled("savedSearches");
   const {
     currentRole,
     baseUser,
@@ -735,7 +741,7 @@ export default function HomePage() {
                   </span>
                 </Link>
                 <NotificationBell align="left" />
-                {(flags.enableNeshasst || currentRole === "admin") && (
+                {isModuleEnabled("neshasst") && (
                   <Link
                     href="/neshasst"
                     className="h-9 sm:h-10 inline-flex items-center gap-1.5 px-2.5 sm:px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 backdrop-blur-md border border-amber-400/40 text-[11px] sm:text-xs font-bold text-amber-200 transition-all shadow-sm whitespace-nowrap"
@@ -749,7 +755,7 @@ export default function HomePage() {
             )}
 
             {/* Primary CTA: Register Property / Buyer Request */}
-            {(flags.enablePropertySubmission || currentRole === "admin") && (
+            {submissionWritable && (
               <Link
                 href="/submit-property"
                 className={`h-9 sm:h-10 inline-flex items-center gap-1 sm:gap-2 px-2.5 sm:px-4 rounded-xl font-black text-[11px] sm:text-sm shadow-lg transition-all hover:scale-[1.02] whitespace-nowrap ${
@@ -981,7 +987,7 @@ export default function HomePage() {
                   ) : null}
                 </button>
 
-                {(flags.enableSavedSearches || currentRole === "admin") && (
+                {savedSearchesEnabled && (
                   <button
                     type="button"
                     onClick={() => setSavedFiltersModalMode("save")}
@@ -1382,26 +1388,29 @@ export default function HomePage() {
                       <Share2 className="w-3.5 h-3.5" />
                     </button>
 
-                    <button
-                      type="button"
-                      title={isFavorite(prop.id) ? "حذف از نشان‌شده‌ها" : "نشان کردن آگهی"}
-                      aria-label={isFavorite(prop.id) ? "حذف از نشان‌شده‌ها" : "نشان کردن آگهی"}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        toggleFavorite(prop.id);
-                      }}
-                      className={`w-8 h-8 rounded-xl flex items-center justify-center backdrop-blur-md border transition-all cursor-pointer ${
-                        isFavorite(prop.id)
-                          ? "bg-amber-500 text-slate-950 border-amber-300 shadow-lg shadow-amber-500/30 scale-105"
-                          : "bg-slate-950/75 text-slate-200 border-white/20 hover:text-amber-300 hover:border-amber-400/50 hover:bg-slate-950/90"
-                      }`}
-                    >
-                      <Bookmark className={`w-4 h-4 ${isFavorite(prop.id) ? "fill-current" : ""}`} />
-                    </button>
+                    {favoritesEnabled && (
+                      <button
+                        type="button"
+                        title={isFavorite(prop.id) ? "حذف از نشان‌شده‌ها" : "نشان کردن آگهی"}
+                        aria-label={isFavorite(prop.id) ? "حذف از نشان‌شده‌ها" : "نشان کردن آگهی"}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          toggleFavorite(prop.id);
+                        }}
+                        className={`w-8 h-8 rounded-xl flex items-center justify-center backdrop-blur-md border transition-all cursor-pointer ${
+                          isFavorite(prop.id)
+                            ? "bg-amber-500 text-slate-950 border-amber-300 shadow-lg shadow-amber-500/30 scale-105"
+                            : "bg-slate-950/75 text-slate-200 border-white/20 hover:text-amber-300 hover:border-amber-400/50 hover:bg-slate-950/90"
+                        }`}
+                      >
+                        <Bookmark className={`w-4 h-4 ${isFavorite(prop.id) ? "fill-current" : ""}`} />
+                      </button>
+                    )}
 
                     {/* Sleek YouTube-style overflow menu for Preview Card Report */}
-                    <div className="relative">
+                    {reportsEnabled && (
+                      <div className="relative">
                       <button
                         type="button"
                         title="گزینه‌های بیشتر"
@@ -1443,6 +1452,7 @@ export default function HomePage() {
                         </div>
                       )}
                     </div>
+                    )}
                   </div>
                 </div>
 
@@ -2484,7 +2494,7 @@ export default function HomePage() {
         onClose={() => setShareModalProperty(null)}
       />
 
-      {reportPreviewProperty && (
+      {reportsEnabled && reportPreviewProperty && (
         <ReportViolationModal
           open={Boolean(reportPreviewProperty)}
           onClose={() => setReportPreviewProperty(null)}

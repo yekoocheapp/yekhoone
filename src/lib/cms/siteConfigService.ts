@@ -8,6 +8,11 @@ import {
   canPublishCmsSections,
 } from "./permissions";
 import {
+  LEGACY_FLAG_TO_MODULE_ID,
+  MODULE_REGISTRY,
+} from "@yekhoone/shared";
+import { checkModuleAccess, getModuleStates } from "@/lib/modules/moduleService";
+import {
   CMS_SECTION_LABELS,
   DEFAULT_SITE_CONFIG,
   type SiteConfigData,
@@ -284,6 +289,23 @@ export async function getEffectiveSiteConfig(options?: {
           scheduledPublishAt: null,
         };
 
+    // Overlay live SystemModule states onto legacy featureFlags so there is a single source of truth
+    try {
+      const { states } = await getModuleStates();
+      const nextFlags = { ...result.config.featureFlags };
+      for (const def of MODULE_REGISTRY) {
+        if (!def.legacyCmsFlagKey) continue;
+        const key = def.legacyCmsFlagKey as keyof SiteConfigData["featureFlags"];
+        if (key in nextFlags) {
+          const modState = states[def.id];
+          nextFlags[key] = !modState || modState.status !== "disabled";
+        }
+      }
+      result.config = { ...result.config, featureFlags: nextFlags };
+    } catch {
+      // Non-fatal fallback: keep CMS snapshot flags
+    }
+
     // Cap cache lifetime so scheduled publications activate right on time without external cron
     const nowMs = Date.now();
     const nextScheduleMs = record.scheduledPublishAt?.getTime();
@@ -309,10 +331,19 @@ export async function getEffectiveSiteConfig(options?: {
 
 /**
  * Convenience helper for APIs enforcing live feature flags server-side.
+ * Delegates to the unified SystemModule engine.
  */
 export async function isCmsFeatureEnabled(
   flagKey: keyof SiteConfigData["featureFlags"]
 ): Promise<boolean> {
+  const mappedModuleId = LEGACY_FLAG_TO_MODULE_ID[flagKey];
+  if (mappedModuleId) {
+    const access = await checkModuleAccess(mappedModuleId, {
+      isAdmin: false,
+      write: true,
+    });
+    return access.allowed;
+  }
   const { config } = await getEffectiveSiteConfig({ includeDraft: false });
   return config.featureFlags[flagKey];
 }

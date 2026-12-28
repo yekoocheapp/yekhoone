@@ -6,7 +6,7 @@ import React, {
   useMemo,
   useState,
 } from "react";
-import { Platform } from "react-native";
+import { Platform, AppState } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
 import * as LocalAuthentication from "expo-local-authentication";
@@ -15,14 +15,20 @@ import * as Notifications from "expo-notifications";
 import * as Device from "expo-device";
 import {
   DEFAULT_CITY,
+  DEFAULT_MODULE_STATES,
   DEFAULT_PROVINCE,
+  evaluateModuleAccess,
   findProvinceShared,
+  type ModuleAccessResult,
+  type ModuleId,
+  type ModuleStateMap,
   type UserSessionProfile,
 } from "@yekhoone/shared";
 import { apiClient, setOnSessionExpired } from "../services/api";
 
 const STORAGE_LOCATION_KEY = "yekhoone_active_location_v1";
 const STORAGE_FAVS_KEY = "yekhoone_fav_ids_v1";
+const STORAGE_MODULES_KEY = "yekhoone_modules_v1";
 
 interface AppContextValue {
   user: UserSessionProfile | null;
@@ -30,6 +36,11 @@ interface AppContextValue {
   activeProvince: string;
   activeCity: string;
   favoriteIds: Set<number>;
+  modules: ModuleStateMap;
+  refreshModules: () => Promise<void>;
+  getModuleAccess: (moduleId: ModuleId, options?: { write?: boolean }) => ModuleAccessResult;
+  isModuleEnabled: (moduleId: ModuleId, options?: { write?: boolean }) => boolean;
+  canWriteModule: (moduleId: ModuleId) => boolean;
   unreadChatCount: number;
   setUnreadChatCount: (count: number) => void;
   unreadNotificationCount: number;
@@ -78,6 +89,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [activeProvince, setActiveProvince] = useState(DEFAULT_PROVINCE);
   const [activeCity, setActiveCity] = useState(DEFAULT_CITY);
   const [favoriteIds, setFavoriteIds] = useState<Set<number>>(new Set());
+  const [modules, setModules] = useState<ModuleStateMap>(DEFAULT_MODULE_STATES);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
   const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
   const [pushToken, setPushToken] = useState<string | undefined>(undefined);
@@ -86,10 +98,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     (async () => {
       try {
-        const [locRaw, favRaw] = await Promise.all([
+        const [locRaw, favRaw, modsRaw] = await Promise.all([
           AsyncStorage.getItem(STORAGE_LOCATION_KEY),
           AsyncStorage.getItem(STORAGE_FAVS_KEY),
+          AsyncStorage.getItem(STORAGE_MODULES_KEY),
         ]);
+        if (modsRaw) {
+          const parsedMods = JSON.parse(modsRaw);
+          if (parsedMods && typeof parsedMods === "object") {
+            setModules({ ...DEFAULT_MODULE_STATES, ...parsedMods });
+          }
+        }
         if (locRaw) {
           const parsed = JSON.parse(locRaw);
           if (parsed?.province && parsed?.city) {
@@ -130,8 +149,72 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const syncFavoritesFromServer = useCallback(async () => {
+    if (!evaluateModuleAccess(modules, "favorites", { isAdmin: user?.role === "admin" }).allowed) {
+      return;
+    }
+    try {
+      const res = await apiClient.getFavorites();
+      if (res?.success && Array.isArray(res.propertyIds)) {
+        const nextSet = new Set(res.propertyIds.map(Number).filter(Number.isFinite));
+        setFavoriteIds(nextSet);
+        await AsyncStorage.setItem(STORAGE_FAVS_KEY, JSON.stringify([...nextSet])).catch(
+          () => undefined
+        );
+      }
+    } catch {
+      // keep existing local state if network hiccups
+    }
+  }, [modules, user?.role]);
+
+  const refreshModules = useCallback(async () => {
+    try {
+      const res = await apiClient.getModulesStatus();
+      if (res?.success && res.modules) {
+        const merged = { ...DEFAULT_MODULE_STATES, ...res.modules };
+        setModules(merged);
+        await AsyncStorage.setItem(STORAGE_MODULES_KEY, JSON.stringify(merged)).catch(
+          () => undefined
+        );
+      }
+    } catch {
+      // Keep cached state on transient network failure
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshModules();
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        void refreshModules();
+      }
+    });
+    return () => sub.remove();
+  }, [refreshModules]);
+
+  const getModuleAccess = useCallback(
+    (moduleId: ModuleId, options?: { write?: boolean }) =>
+      evaluateModuleAccess(modules, moduleId, {
+        isAdmin: user?.role === "admin",
+        write: options?.write,
+      }),
+    [modules, user?.role]
+  );
+
+  const isModuleEnabled = useCallback(
+    (moduleId: ModuleId, options?: { write?: boolean }) =>
+      getModuleAccess(moduleId, options).allowed,
+    [getModuleAccess]
+  );
+
+  const canWriteModule = useCallback(
+    (moduleId: ModuleId) => getModuleAccess(moduleId, { write: true }).allowed,
+    [getModuleAccess]
+  );
+
   const refreshUser = useCallback(async () => {
     setAuthLoading(true);
+    void refreshModules();
     try {
       const res = await apiClient.getMe();
       if (res.authenticated && res.user) {
@@ -140,6 +223,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setActiveProvince(res.user.province);
           setActiveCity(res.user.city);
         }
+        void syncFavoritesFromServer();
         registerDevicePush();
       } else {
         setUser(null);
@@ -149,7 +233,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setAuthLoading(false);
     }
-  }, [registerDevicePush]);
+  }, [registerDevicePush, syncFavoritesFromServer, refreshModules]);
 
   useEffect(() => {
     setOnSessionExpired(() => setUser(null));
@@ -205,11 +289,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (res.user.province && res.user.city) {
         await setLocation(res.user.province, res.user.city);
       }
+      void syncFavoritesFromServer();
       registerDevicePush();
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
       return res.user;
     },
-    [registerDevicePush, setLocation]
+    [registerDevicePush, setLocation, syncFavoritesFromServer]
   );
 
   const signUp = useCallback(
@@ -219,11 +304,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (res.user.province && res.user.city) {
         await setLocation(res.user.province, res.user.city);
       }
+      void syncFavoritesFromServer();
       registerDevicePush();
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
       return res.user;
     },
-    [registerDevicePush, setLocation]
+    [registerDevicePush, setLocation, syncFavoritesFromServer]
   );
 
   const requestOtp = useCallback(async (phone: string) => {
@@ -238,6 +324,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (res.user.province && res.user.city) {
           await setLocation(res.user.province, res.user.city);
         }
+        void syncFavoritesFromServer();
         registerDevicePush();
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
         return { mode: "signin" as const, user: res.user };
@@ -250,7 +337,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         e164: res.e164,
       };
     },
-    [registerDevicePush, setLocation]
+    [registerDevicePush, setLocation, syncFavoritesFromServer]
   );
 
   const completeOtpSignup = useCallback(
@@ -267,11 +354,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (res.user.province && res.user.city) {
         await setLocation(res.user.province, res.user.city);
       }
+      void syncFavoritesFromServer();
       registerDevicePush();
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
       return res.user;
     },
-    [registerDevicePush, setLocation]
+    [registerDevicePush, setLocation, syncFavoritesFromServer]
   );
 
   const logout = useCallback(async () => {
@@ -285,31 +373,39 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const toggleFavorite = useCallback(
     async (propertyId: number) => {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-      let nextVal = false;
-      setFavoriteIds((prev) => {
-        const next = new Set(prev);
-        if (next.has(propertyId)) {
-          next.delete(propertyId);
-          nextVal = false;
-        } else {
-          next.add(propertyId);
-          nextVal = true;
-        }
-        AsyncStorage.setItem(STORAGE_FAVS_KEY, JSON.stringify([...next])).catch(() => undefined);
-        return next;
-      });
+      const wasFavorite = favoriteIds.has(propertyId);
+      const nextVal = !wasFavorite;
 
-      if (user) {
+      const prevSet = new Set(favoriteIds);
+      const nextSet = new Set(favoriteIds);
+      if (wasFavorite) {
+        nextSet.delete(propertyId);
+      } else {
+        nextSet.add(propertyId);
+      }
+
+      setFavoriteIds(nextSet);
+      await AsyncStorage.setItem(STORAGE_FAVS_KEY, JSON.stringify([...nextSet])).catch(
+        () => undefined
+      );
+
+      if (user && evaluateModuleAccess(modules, "favorites", { isAdmin: user.role === "admin" }).allowed) {
         try {
-          const res = await apiClient.toggleFavorite(propertyId);
+          const res = wasFavorite
+            ? await apiClient.removeFavorite(propertyId)
+            : await apiClient.addFavorite(propertyId);
           return res.isFavorite;
         } catch {
-          return nextVal;
+          setFavoriteIds(prevSet);
+          await AsyncStorage.setItem(STORAGE_FAVS_KEY, JSON.stringify([...prevSet])).catch(
+            () => undefined
+          );
+          return wasFavorite;
         }
       }
       return nextVal;
     },
-    [user]
+    [favoriteIds, user, modules]
   );
 
   const isFavorite = useCallback((propertyId: number) => favoriteIds.has(propertyId), [favoriteIds]);
@@ -337,6 +433,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       activeProvince,
       activeCity,
       favoriteIds,
+      modules,
+      refreshModules,
+      getModuleAccess,
+      isModuleEnabled,
+      canWriteModule,
       unreadChatCount,
       setUnreadChatCount,
       unreadNotificationCount,
@@ -360,6 +461,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       activeProvince,
       activeCity,
       favoriteIds,
+      modules,
+      refreshModules,
+      getModuleAccess,
+      isModuleEnabled,
+      canWriteModule,
       unreadChatCount,
       unreadNotificationCount,
       setLocation,

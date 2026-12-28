@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import crypto from "crypto";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { requireModuleForCurrentUser } from "@/lib/modules/moduleGuard";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 function maskPhone(raw: string): string {
@@ -17,6 +18,9 @@ export async function GET(
   { params }: { params: Promise<{ token: string }> }
 ) {
   try {
+    const modBlock = await requireModuleForCurrentUser("agencies", { write: false });
+    if (modBlock) return modBlock;
+
     const clientIp = getClientIp(request);
     const rate = checkRateLimit(`invite-lookup:${clientIp}`, 30, 60_000);
     if (!rate.success) {

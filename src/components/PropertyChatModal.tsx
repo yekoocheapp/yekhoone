@@ -15,6 +15,7 @@ import {
   Users
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
+import { useModules } from "@/context/ModulesContext";
 import NeshasstCreateModal from "@/components/neshasst/NeshasstCreateModal";
 import { formatAllowedHoursLabel } from "@/lib/contactSchedule";
 import ChatMessageBubble, {
@@ -60,6 +61,9 @@ export default function PropertyChatModal({
   chatEndHour = 22
 }: PropertyChatModalProps) {
   const { baseUser, currentRole } = useUser();
+  const { canWriteModule } = useModules();
+  const neshasstWritable = canWriteModule("neshasst");
+  const liveChatWritable = canWriteModule("liveChat");
   const [conversationId, setConversationId] = useState<string | null>(initialConversationId);
   const [resolvedPropertyTitle, setResolvedPropertyTitle] = useState<string>(propertyTitle);
   const [resolvedPropertyDistrict, setResolvedPropertyDistrict] = useState<string | undefined>(propertyDistrict);
@@ -446,7 +450,7 @@ export default function PropertyChatModal({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {currentRole !== "buyer" && currentRole !== "guest" && conversationId && (
+            {neshasstWritable && currentRole !== "buyer" && currentRole !== "guest" && conversationId && (
               <button
                 type="button"
                 onClick={() => setNeshasstCreateOpen(true)}
@@ -589,7 +593,11 @@ export default function PropertyChatModal({
                   onUndo={handleUndoDelete}
                 />
 
-                {editingMessage ? (
+                {!liveChatWritable ? (
+                  <div className="p-3 rounded-2xl bg-sky-500/10 border border-sky-500/30 text-sky-200 text-xs text-center">
+                    گفتگوی زنده موقتاً در حالت فقط‌خواندنی است؛ امکان ارسال پیام جدید وجود ندارد.
+                  </div>
+                ) : editingMessage ? (
                   <EditMessageBar
                     message={editingMessage}
                     saving={savingEdit}
@@ -622,12 +630,14 @@ export default function PropertyChatModal({
         onConfirm={handleConfirmDelete}
       />
 
-      <NeshasstCreateModal
-        open={neshasstCreateOpen}
-        onClose={() => setNeshasstCreateOpen(false)}
-        defaultPropertyId={propertyId}
-        defaultPropertyTitle={resolvedPropertyTitle}
-      />
+      {neshasstWritable && (
+        <NeshasstCreateModal
+          open={neshasstCreateOpen}
+          onClose={() => setNeshasstCreateOpen(false)}
+          defaultPropertyId={propertyId}
+          defaultPropertyTitle={resolvedPropertyTitle}
+        />
+      )}
     </>
   );
 }

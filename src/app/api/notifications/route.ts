@@ -108,3 +108,99 @@ export async function PATCH(request: Request) {
     );
   }
 }
+
+const OFFICIAL_NOTIFICATION_TYPES = [
+  "system_message",
+  "system_support",
+  "offender_network_alert",
+  "report_resolved",
+  "ticket_reply",
+  "admin_notice",
+  "moderation_notice"
+];
+
+export async function DELETE(request: Request) {
+  try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json(
+        { error: "لطفاً ابتدا وارد حساب کاربری خود شوید." },
+        { status: 401 }
+      );
+    }
+
+    const { searchParams } = new URL(request.url);
+    const body = await request.json().catch(() => ({}));
+
+    const deleteAll = body?.all === true || searchParams.get("all") === "true";
+    const scope = typeof body?.scope === "string" ? body.scope : searchParams.get("scope");
+    const singleId =
+      typeof body?.id === "string" && body.id.trim()
+        ? body.id.trim()
+        : (searchParams.get("id") || "").trim();
+    const rawIds: unknown[] = Array.isArray(body?.ids) ? body.ids : [];
+    const ids: string[] = Array.from(
+      new Set(
+        rawIds
+          .filter((x): x is string => typeof x === "string")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      )
+    ).slice(0, 200);
+
+    let deletedCount = 0;
+
+    if (deleteAll) {
+      const whereClause =
+        scope === "official"
+          ? {
+              userId: user.id,
+              OR: [
+                { type: { in: OFFICIAL_NOTIFICATION_TYPES } },
+                { type: { startsWith: "system_" } },
+                { type: { startsWith: "offender_" } }
+              ]
+            }
+          : { userId: user.id };
+      const res = await prisma.notification.deleteMany({ where: whereClause });
+      deletedCount = res.count;
+    } else if (ids.length > 0) {
+      const res = await prisma.notification.deleteMany({
+        where: {
+          userId: user.id,
+          id: { in: ids }
+        }
+      });
+      deletedCount = res.count;
+    } else if (singleId) {
+      const res = await prisma.notification.deleteMany({
+        where: {
+          userId: user.id,
+          id: singleId
+        }
+      });
+      deletedCount = res.count;
+    } else {
+      return NextResponse.json(
+        { error: "هیچ اعلانی برای حذف انتخاب نشده است." },
+        { status: 400 }
+      );
+    }
+
+    const unreadCount = await prisma.notification.count({
+      where: { userId: user.id, isRead: false }
+    });
+
+    return NextResponse.json({
+      success: true,
+      deletedCount,
+      unreadCount
+    });
+  } catch (error) {
+    console.error("DELETE /api/notifications error:", error);
+    return NextResponse.json(
+      { error: "خطا در حذف اعلان‌ها" },
+      { status: 500 }
+    );
+  }
+}

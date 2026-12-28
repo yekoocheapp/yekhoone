@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { isCmsFeatureEnabled } from "@/lib/cms/siteConfigService";
+import { requireModule } from "@/lib/modules/moduleGuard";
 import { checkRateLimit } from "@/lib/rate-limit";
 import {
   AGENT_GUEST_RESTRICTION_MESSAGE,
@@ -74,46 +74,65 @@ export async function GET() {
       );
     }
 
+    const modBlock = await requireModule("liveChat", { userRole: user.role, write: false });
+    if (modBlock) return modBlock;
+
     await touchUserPresence(user.id);
 
-    const rows = await prisma.chatConversation.findMany({
-      where: {
-        OR: [
-          { buyerId: user.id, deletedForBuyer: false },
-          { ownerId: user.id, deletedForOwner: false }
-        ]
-      },
-      orderBy: { updatedAt: "desc" },
-      select: {
-        id: true,
-        propertyId: true,
-        buyerId: true,
-        ownerId: true,
-        updatedAt: true,
-        property: {
-          select: {
-            title: true,
-            district: true,
-            type: true,
-            images: true,
-            contactPreference: true,
-            chatHoursAllDay: true,
-            chatStartHour: true,
-            chatEndHour: true
+    const [rows, blockRows] = await Promise.all([
+      prisma.chatConversation.findMany({
+        where: {
+          OR: [
+            { buyerId: user.id, deletedForBuyer: false },
+            { ownerId: user.id, deletedForOwner: false }
+          ]
+        },
+        orderBy: { updatedAt: "desc" },
+        select: {
+          id: true,
+          propertyId: true,
+          buyerId: true,
+          ownerId: true,
+          updatedAt: true,
+          property: {
+            select: {
+              title: true,
+              district: true,
+              type: true,
+              images: true,
+              contactPreference: true,
+              chatHoursAllDay: true,
+              chatStartHour: true,
+              chatEndHour: true
+            }
+          },
+          buyer: {
+            select: { fullName: true, role: true, lastSeenAt: true }
+          },
+          owner: {
+            select: { fullName: true, role: true, lastSeenAt: true }
           }
-        },
-        buyer: {
-          select: { fullName: true, role: true, lastSeenAt: true }
-        },
-        owner: {
-          select: { fullName: true, role: true, lastSeenAt: true }
         }
-      }
-    });
+      }),
+      prisma.userBlock.findMany({
+        where: {
+          OR: [{ blockerId: user.id }, { blockedId: user.id }]
+        },
+        select: { blockerId: true, blockedId: true }
+      })
+    ]);
+
+    const blockedByMeSet = new Set<string>();
+    const blockedMeSet = new Set<string>();
+    for (const b of blockRows) {
+      if (b.blockerId === user.id) blockedByMeSet.add(b.blockedId);
+      if (b.blockedId === user.id) blockedMeSet.add(b.blockerId);
+    }
 
     const formatted = await Promise.all(
       rows.map(async (r) => {
         const isOwner = r.ownerId === user.id;
+        const otherUserId = isOwner ? r.buyerId : r.ownerId;
         const otherPresence = computeOnlineStatus(
           isOwner ? r.buyer.lastSeenAt : r.owner.lastSeenAt
         );
@@ -182,12 +201,14 @@ export async function GET() {
             chatEndHour: Number(r.property.chatEndHour ?? 22)
           },
           otherParty: {
-            id: isOwner ? r.buyerId : r.ownerId,
+            id: otherUserId,
             fullName: isOwner ? r.buyer.fullName : r.owner.fullName,
             role: isOwner ? r.buyer.role : r.owner.role,
             isOnline: otherPresence.isOnline,
             lastSeenAt: otherPresence.lastSeenAt
           },
+          isBlockedByMe: blockedByMeSet.has(otherUserId),
+          hasBlockedMe: blockedMeSet.has(otherUserId),
           lastMessage,
           unreadCount,
           updatedAt: r.updatedAt.toISOString()
@@ -225,15 +246,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: AGENT_GUEST_RESTRICTION_MESSAGE }, { status: 403 });
     }
 
-    if (user.role !== "admin") {
-      const chatEnabled = await isCmsFeatureEnabled("enableLiveChat");
-      if (!chatEnabled) {
-        return NextResponse.json(
-          { error: "سرویس گفتگوی زنده (چت) به‌صورت موقت توسط مدیریت سامانه غیرفعال شده است." },
-          { status: 503 }
-        );
-      }
-    }
+    const modBlock = await requireModule("liveChat", { userRole: user.role, write: true });
+    if (modBlock) return modBlock;
 
     const convRate = checkRateLimit(`chat-conv:${user.id}`, 20, 15 * 60 * 1000);
     if (!convRate.success) {
@@ -292,6 +306,28 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "شما صاحب این آگهی هستید. برای مشاهده پیام‌های متقاضیان به تب «گفتگوها و چت» در پروفایل خود بروید." },
         { status: 400 }
+      );
+    }
+
+    const blockRows = await prisma.userBlock.findMany({
+      where: {
+        OR: [
+          { blockerId: user.id, blockedId: ownerId },
+          { blockerId: ownerId, blockedId: user.id }
+        ]
+      },
+      select: { blockerId: true, blockedId: true }
+    });
+    if (blockRows.some((b) => b.blockerId === user.id && b.blockedId === ownerId)) {
+      return NextResponse.json(
+        { error: "شما این کاربر را مسدود کرده‌اید. برای شروع گفتگو ابتدا مسدودیت او را بردارید." },
+        { status: 403 }
+      );
+    }
+    if (blockRows.some((b) => b.blockerId === ownerId && b.blockedId === user.id)) {
+      return NextResponse.json(
+        { error: "امکان شروع گفتگو با این کاربر وجود ندارد." },
+        { status: 403 }
       );
     }
 
@@ -371,6 +407,9 @@ export async function DELETE(request: Request) {
         { status: 401 }
       );
     }
+
+    const modBlock = await requireModule("liveChat", { userRole: user.role, write: false });
+    if (modBlock) return modBlock;
 
     const body = await request.json().catch(() => ({}));
     const deleteAll = body?.all === true;

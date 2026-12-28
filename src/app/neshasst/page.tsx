@@ -6,15 +6,21 @@ import { useSearchParams, useRouter } from "next/navigation";
 import {
   ArrowRight,
   Calendar,
+  CheckSquare,
   Lock,
   LogIn,
   Plus,
   RefreshCw,
   ShieldCheck,
+  Square,
+  Trash2,
   Users,
-  Video
+  Video,
+  X
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
+import { useModules } from "@/context/ModulesContext";
+import ModuleGate from "@/components/modules/ModuleGate";
 import NeshasstPreJoinLobby from "@/components/neshasst/NeshasstPreJoinLobby";
 import NeshasstLiveRoom from "@/components/neshasst/NeshasstLiveRoom";
 import NeshasstCreateModal from "@/components/neshasst/NeshasstCreateModal";
@@ -61,13 +67,17 @@ function NeshasstPageInner() {
   const queryPropertyId = searchParams.get("propertyId");
   const queryBuyerUserId = searchParams.get("buyerUserId");
   const { baseUser, currentRole, locationReady } = useUser();
+  const { isModuleEnabled, canWriteModule } = useModules();
+  const neshasstReadable = isModuleEnabled("neshasst");
+  const neshasstWritable = canWriteModule("neshasst");
 
   const canCreate =
-    currentRole === "seller" ||
-    currentRole === "developer" ||
-    currentRole === "agent" ||
-    currentRole === "agency" ||
-    currentRole === "admin";
+    neshasstWritable &&
+    (currentRole === "seller" ||
+      currentRole === "developer" ||
+      currentRole === "agent" ||
+      currentRole === "agency" ||
+      currentRole === "admin");
 
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [loadingList, setLoadingList] = useState(false);
@@ -83,9 +93,93 @@ function NeshasstPageInner() {
     selectedCameraId?: string;
     selectedMicId?: string;
   } | null>(null);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [deleting, setDeleting] = useState(false);
+
+  const exitSelection = () => {
+    setSelectionMode(false);
+    setSelectedIds([]);
+  };
+
+  const toggleSelect = (id: string) => {
+    setSelectionMode(true);
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const allSelected =
+    sessions.length > 0 && sessions.every((s) => selectedIds.includes(s.id));
+
+  const runDeleteSessions = async (payload: { id?: string; ids?: string[]; all?: boolean }) => {
+    setDeleting(true);
+    try {
+      const res = await fetch("/api/neshasst", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (typeof window !== "undefined") {
+          window.alert(data?.error || "حذف نشست انجام نشد.");
+        }
+        return;
+      }
+      if (payload.all || payload.ids) {
+        exitSelection();
+      } else if (payload.id) {
+        setSelectedIds((prev) => prev.filter((x) => x !== payload.id));
+      }
+      await loadSessions();
+    } catch {
+      if (typeof window !== "undefined") {
+        window.alert("خطا در ارتباط با سرور هنگام حذف نشست.");
+      }
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const confirmDeleteSingle = (s: SessionSummary) => {
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm(`آیا از حذف «${s.title}» از تاریخچه نشست‌ها مطمئن هستید؟`)
+    ) {
+      return;
+    }
+    void runDeleteSessions({ id: s.id });
+  };
+
+  const confirmDeleteSelected = () => {
+    if (selectedIds.length === 0 || deleting) return;
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm(
+        `آیا از حذف ${selectedIds.length.toLocaleString("fa-IR")} نشست انتخاب‌شده مطمئن هستید؟`
+      )
+    ) {
+      return;
+    }
+    void runDeleteSessions({ ids: selectedIds });
+  };
+
+  const confirmDeleteAll = () => {
+    if (sessions.length === 0 || deleting) return;
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm(
+        `آیا از پاک کردن همه ${sessions.length.toLocaleString("fa-IR")} نشست از تاریخچه مطمئن هستید؟`
+      )
+    ) {
+      return;
+    }
+    void runDeleteSessions({ all: true });
+  };
 
   const loadSessions = useCallback(async () => {
-    if (!baseUser) return;
+    if (!baseUser || !neshasstReadable) return;
     setLoadingList(true);
     try {
       const res = await fetch("/api/neshasst", { cache: "no-store" });
@@ -97,7 +191,7 @@ function NeshasstPageInner() {
     } finally {
       setLoadingList(false);
     }
-  }, [baseUser]);
+  }, [baseUser, neshasstReadable]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -119,7 +213,7 @@ function NeshasstPageInner() {
   }, [canCreate, queryCreate, selectedSessionId]);
 
   useEffect(() => {
-    if (!baseUser || !selectedSessionId) {
+    if (!baseUser || !selectedSessionId || !neshasstReadable) {
       const t = setTimeout(() => setRoomDetail(null), 0);
       return () => clearTimeout(t);
     }
@@ -152,7 +246,7 @@ function NeshasstPageInner() {
       cancelled = true;
       clearTimeout(startTimer);
     };
-  }, [baseUser, selectedSessionId]);
+  }, [baseUser, selectedSessionId, neshasstReadable]);
 
   if (!locationReady) {
     return (
@@ -315,6 +409,71 @@ function NeshasstPageInner() {
               </div>
             )}
 
+            {sessions.length > 0 && (
+              <div className="flex items-center justify-between gap-2 px-1 text-xs">
+                {selectionMode ? (
+                  <>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={exitSelection}
+                        className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                        title="لغو انتخاب"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="font-bold text-slate-200">
+                        {selectedIds.length.toLocaleString("fa-IR")} انتخاب شده
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedIds(allSelected ? [] : sessions.map((s) => s.id))
+                        }
+                        className="text-[11px] font-bold text-slate-300 hover:text-white cursor-pointer px-1.5"
+                      >
+                        {allSelected ? "لغو همه" : "همه"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deleting || selectedIds.length === 0}
+                        onClick={confirmDeleteSelected}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-[11px] text-white font-bold cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>حذف ({selectedIds.length.toLocaleString("fa-IR")})</span>
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-slate-500 font-bold text-[11px]">
+                      تاریخچه نشست‌ها ({sessions.length.toLocaleString("fa-IR")})
+                    </span>
+                    <div className="flex items-center gap-3 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setSelectionMode(true)}
+                        className="text-slate-400 hover:text-slate-200 font-bold cursor-pointer transition-colors"
+                      >
+                        انتخاب
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deleting}
+                        onClick={confirmDeleteAll}
+                        className="text-rose-400/80 hover:text-rose-300 font-bold cursor-pointer transition-colors disabled:opacity-40"
+                      >
+                        پاک کردن همه
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
             {loadingList ? (
               <div className="py-16 text-center text-xs text-slate-400">
                 <RefreshCw className="w-6 h-6 animate-spin text-amber-400 mx-auto mb-2" />
@@ -344,32 +503,70 @@ function NeshasstPageInner() {
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {sessions.map((s) => (
+                {sessions.map((s) => {
+                  const isSelected = selectedIds.includes(s.id);
+                  return (
                   <div
                     key={s.id}
-                    className="p-5 rounded-3xl bg-slate-900/80 border border-slate-800 hover:border-amber-500/40 transition-all space-y-3 text-xs"
+                    onClick={() => {
+                      if (selectionMode) toggleSelect(s.id);
+                    }}
+                    className={`p-5 rounded-3xl bg-slate-900/80 border transition-all space-y-3 text-xs ${
+                      selectionMode ? "cursor-pointer" : ""
+                    } ${
+                      isSelected
+                        ? "border-amber-400 bg-amber-500/10"
+                        : "border-slate-800 hover:border-amber-500/40"
+                    }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-bold">
-                        {s.roomMode === "direct_2p" ? "۲ نفره مستقیم" : "نشست املاک"}
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          s.status === "live"
-                            ? "bg-emerald-500/20 text-emerald-300"
+                      <div className="flex items-center gap-2">
+                        {selectionMode && (
+                          <span className="shrink-0">
+                            {isSelected ? (
+                              <CheckSquare className="w-4 h-4 text-amber-400" />
+                            ) : (
+                              <Square className="w-4 h-4 text-slate-500" />
+                            )}
+                          </span>
+                        )}
+                        <span className="px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-bold">
+                          {s.roomMode === "direct_2p" ? "۲ نفره مستقیم" : "نشست املاک"}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            s.status === "live"
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : s.status === "concluded"
+                              ? "bg-slate-800 text-slate-400"
+                              : "bg-sky-500/15 text-sky-300"
+                          }`}
+                        >
+                          {s.status === "live"
+                            ? "در حال برگزاری"
                             : s.status === "concluded"
-                            ? "bg-slate-800 text-slate-400"
-                            : "bg-sky-500/15 text-sky-300"
-                        }`}
-                      >
-                        {s.status === "live"
-                          ? "در حال برگزاری"
-                          : s.status === "concluded"
-                          ? "پایان‌یافته"
-                          : s.status === "cancelled"
-                          ? "لغوشده"
-                          : "زمان‌بندی‌شده"}
-                      </span>
+                            ? "پایان‌یافته"
+                            : s.status === "cancelled"
+                            ? "لغوشده"
+                            : "زمان‌بندی‌شده"}
+                        </span>
+                        {!selectionMode && (
+                          <button
+                            type="button"
+                            disabled={deleting}
+                            title="حذف از تاریخچه نشست‌ها"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              confirmDeleteSingle(s);
+                            }}
+                            className="p-1 rounded-lg text-slate-500 hover:text-rose-300 hover:bg-rose-500/10 transition-colors cursor-pointer disabled:opacity-40"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     <div>
@@ -396,7 +593,10 @@ function NeshasstPageInner() {
                       </div>
                     </div>
 
-                    {s.status !== "cancelled" && s.status !== "concluded" && (
+                    {!selectionMode &&
+                      neshasstWritable &&
+                      s.status !== "cancelled" &&
+                      s.status !== "concluded" && (
                       <button
                         type="button"
                         onClick={() => {
@@ -410,38 +610,43 @@ function NeshasstPageInner() {
                       </button>
                     )}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
         )}
       </main>
 
-      <NeshasstCreateModal
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        defaultPropertyId={
-          queryPropertyId && Number.isFinite(Number(queryPropertyId))
-            ? Number(queryPropertyId)
-            : null
-        }
-        defaultBuyerId={queryBuyerUserId || null}
-        onCreated={() => void loadSessions()}
-      />
+      {canCreate && (
+        <NeshasstCreateModal
+          open={createOpen}
+          onClose={() => setCreateOpen(false)}
+          defaultPropertyId={
+            queryPropertyId && Number.isFinite(Number(queryPropertyId))
+              ? Number(queryPropertyId)
+              : null
+          }
+          defaultBuyerId={queryBuyerUserId || null}
+          onCreated={() => void loadSessions()}
+        />
+      )}
     </div>
   );
 }
 
 export default function NeshasstCallPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-400">
-          <RefreshCw className="w-6 h-6 animate-spin text-amber-400" />
-        </div>
-      }
-    >
-      <NeshasstPageInner />
-    </Suspense>
+    <ModuleGate moduleId="neshasst">
+      <Suspense
+        fallback={
+          <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-400">
+            <RefreshCw className="w-6 h-6 animate-spin text-amber-400" />
+          </div>
+        }
+      >
+        <NeshasstPageInner />
+      </Suspense>
+    </ModuleGate>
   );
 }

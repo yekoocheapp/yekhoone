@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
 import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
+import ModuleGate from "@/components/modules/ModuleGate";
 
 function ChatPageInner() {
   const searchParams = useSearchParams();
@@ -113,18 +114,20 @@ function ChatPageInner() {
 
 export default function ChatPage() {
   return (
-    <Suspense
-      fallback={
-        <div
-          dir="rtl"
-          className="h-dvh bg-slate-950 text-slate-400 flex flex-col items-center justify-center gap-3 text-xs"
-        >
-          <RefreshCw className="w-6 h-6 text-amber-400 animate-spin" />
-          <span>در حال بارگذاری چت آنلاین...</span>
-        </div>
-      }
-    >
-      <ChatPageInner />
-    </Suspense>
+    <ModuleGate moduleId="liveChat">
+      <Suspense
+        fallback={
+          <div
+            dir="rtl"
+            className="h-dvh bg-slate-950 text-slate-400 flex flex-col items-center justify-center gap-3 text-xs"
+          >
+            <RefreshCw className="w-6 h-6 text-amber-400 animate-spin" />
+            <span>در حال بارگذاری چت آنلاین...</span>
+          </div>
+        }
+      >
+        <ChatPageInner />
+      </Suspense>
+    </ModuleGate>
   );
 }

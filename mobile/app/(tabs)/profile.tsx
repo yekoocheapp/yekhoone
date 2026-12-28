@@ -3,7 +3,6 @@ import {
   Alert,
   Modal,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,12 +11,10 @@ import {
 import { useRouter } from "expo-router";
 import { Image } from "expo-image";
 import {
-  Bell,
   BellRing,
   Bookmark,
   Bot,
-  Building2,
-  Fingerprint,
+  ChevronLeft,
   LifeBuoy,
   LogOut,
   MapPin,
@@ -34,6 +31,7 @@ import { SafeModalWrapper } from "../../src/components/ui/SafeModalWrapper";
 import {
   AgencyTeamPanel,
   AgentAffiliationPanel,
+  BlockedUsersPanel,
   BrandLogoSection,
   MyListingsPanel,
   PasswordSecurityPanel,
@@ -48,13 +46,16 @@ export default function ProfileScreen() {
     activeProvince,
     activeCity,
     favoriteIds,
-    unreadNotificationCount,
     setLocation,
     detectLocationByGps,
     logout,
     refreshUser,
-    authenticateBiometric,
+    isModuleEnabled,
   } = useApp();
+  const favoritesEnabled = isModuleEnabled("favorites");
+  const ticketsEnabled = isModuleEnabled("supportTickets");
+  const botsEnabled = isModuleEnabled("messengerBots");
+  const agenciesEnabled = isModuleEnabled("agencies");
   const [cityModalOpen, setCityModalOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [linkingBot, setLinkingBot] = useState(false);
@@ -83,17 +84,8 @@ export default function ProfileScreen() {
     }
   };
 
-  const openNeshasstWithBiometrics = async () => {
-    const ok = await authenticateBiometric("احراز هویت بیومتریک برای ورود به اتاق نشست قرارداد");
-    if (ok) {
-      router.push("/neshasst" as never);
-    } else {
-      Alert.alert("تأیید نشد", "احراز هویت بیومتریک لغو یا ناموفق بود.");
-    }
-  };
-
   return (
-    <SafeAreaView style={styles.root}>
+    <View style={styles.root}>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.profileCard}>
           <View style={[styles.avatar, { overflow: "hidden" }]}>
@@ -147,11 +139,19 @@ export default function ProfileScreen() {
         </View>
 
         <View style={styles.statsRow}>
-          <View style={styles.statCard}>
-            <Bookmark size={18} color={COLORS.amber} />
-            <Text style={styles.statVal}>{toPersianDigits(favoriteIds.size)}</Text>
-            <Text style={styles.statLabel}>نشان‌شده‌ها</Text>
-          </View>
+          {favoritesEnabled ? (
+            <Pressable
+              onPress={() => router.push("/favorites" as never)}
+              style={({ pressed }) => [styles.statCard, pressed && { opacity: 0.8 }]}
+            >
+              <Bookmark size={18} color={COLORS.amber} />
+              <Text style={styles.statVal}>{toPersianDigits(favoriteIds.size)}</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
+                <Text style={styles.statLabel}>نشان‌شده‌ها</Text>
+                <ChevronLeft size={12} color={COLORS.textMuted} />
+              </View>
+            </Pressable>
+          ) : null}
           <Pressable onPress={() => setCityModalOpen(true)} style={styles.statCard}>
             <MapPin size={18} color={COLORS.emeraldLight} />
             <Text style={styles.statVal}>{activeCity}</Text>
@@ -159,65 +159,29 @@ export default function ProfileScreen() {
           </Pressable>
         </View>
 
-        <Pressable onPress={openNeshasstWithBiometrics} style={styles.actionRow}>
-          <View style={styles.actionIcon}>
-            <Fingerprint size={20} color={COLORS.amberLight} />
-          </View>
-          <View style={styles.actionText}>
-            <Text style={styles.actionTitle}>اتاق نشست آنلاین قراردادها (قفل بیومتریک)</Text>
-            <Text style={styles.actionSub}>ورود امن با اثرانگشت یا Face ID</Text>
-          </View>
-        </Pressable>
-
-        <Pressable onPress={() => router.push("/notifications" as never)} style={styles.actionRow}>
-          <View style={[styles.actionIcon, { backgroundColor: "rgba(14,165,233,0.14)" }]}>
-            <Bell size={20} color={COLORS.skyLight} />
-          </View>
-          <View style={styles.actionText}>
-            <Text style={styles.actionTitle}>
-              اعلان‌ها و پیام‌های رسمی یه‌خونه
-              {unreadNotificationCount > 0 ? ` (${toPersianDigits(unreadNotificationCount)})` : ""}
-            </Text>
-            <Text style={styles.actionSub}>دعوت‌نامه‌های نشست، هشدارها و پاسخ پشتیبانی با تیک آبی</Text>
-          </View>
-        </Pressable>
-
-        <Pressable onPress={() => router.push("/support" as never)} style={styles.actionRow}>
-          <View style={[styles.actionIcon, { backgroundColor: "rgba(16,185,129,0.14)" }]}>
-            <LifeBuoy size={20} color={COLORS.emeraldLight} />
-          </View>
-          <View style={styles.actionText}>
-            <Text style={styles.actionTitle}>پشتیبانی، شکایات و اعتراض به تعلیق</Text>
-            <Text style={styles.actionSub}>ثبت تیکت، ارسال مدرک و پیگیری تاریخچه گزارش‌ها</Text>
-          </View>
-        </Pressable>
-
-        {/* Role Command Center Quick Actions */}
-        <View style={styles.sectionCard}>
-          <View style={styles.sectionCardHead}>
-            <Building2 size={17} color={COLORS.amber} />
-            <Text style={styles.sectionCardTitle}>مرکز فرمان نقش و آگهی‌های من</Text>
-          </View>
-          <View style={styles.quickGrid}>
-            <Pressable onPress={() => router.push("/(tabs)/submit")} style={styles.quickBtn}>
-              <Text style={styles.quickBtnText}>+ ثبت ملک جدید</Text>
-            </Pressable>
-            <Pressable onPress={() => router.push("/neshasst" as never)} style={styles.quickBtn}>
-              <Text style={styles.quickBtnText}>اتاق نشست آنلاین</Text>
-            </Pressable>
-          </View>
-        </View>
+        {ticketsEnabled ? (
+          <Pressable onPress={() => router.push("/support" as never)} style={styles.actionRow}>
+            <View style={[styles.actionIcon, { backgroundColor: "rgba(16,185,129,0.14)" }]}>
+              <LifeBuoy size={20} color={COLORS.emeraldLight} />
+            </View>
+            <View style={styles.actionText}>
+              <Text style={styles.actionTitle}>پشتیبانی، شکایات و اعتراض به تعلیق</Text>
+              <Text style={styles.actionSub}>ثبت تیکت، ارسال مدرک و پیگیری تاریخچه گزارش‌ها</Text>
+            </View>
+          </Pressable>
+        ) : null}
 
         {/* My Listings + Edit + AI Moderation Status */}
         {user ? <MyListingsPanel user={user} /> : null}
 
         {/* Agency / Developer Logo Uploader & Agent Affiliation / Team Management */}
         {user ? <BrandLogoSection user={user} onUpdated={refreshUser} /> : null}
-        {user ? <AgentAffiliationPanel user={user} onUpdated={refreshUser} /> : null}
-        {user ? <AgencyTeamPanel user={user} /> : null}
+        {user && agenciesEnabled ? <AgentAffiliationPanel user={user} onUpdated={refreshUser} /> : null}
+        {user && agenciesEnabled ? <AgencyTeamPanel user={user} /> : null}
 
         {/* Omni-Channel Messenger Bot Sync */}
-        <View style={styles.sectionCard}>
+        {botsEnabled ? (
+          <View style={styles.sectionCard}>
           <View style={styles.sectionCardHead}>
             <Bot size={17} color={COLORS.skyLight} />
             <Text style={styles.sectionCardTitle}>اتصال مستقیم ربات‌های پیام‌رسان</Text>
@@ -246,6 +210,7 @@ export default function ProfileScreen() {
             ))}
           </View>
         </View>
+        ) : null}
 
         {user ? (
           <Pressable
@@ -317,6 +282,7 @@ export default function ProfileScreen() {
 
           <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
             {user ? <PasswordSecurityPanel user={user} onUpdated={refreshUser} /> : null}
+            {user ? <BlockedUsersPanel user={user} /> : null}
 
             <Pressable
               onPress={async () => {
@@ -341,7 +307,7 @@ export default function ProfileScreen() {
         onDetectGps={detectLocationByGps}
         onClose={() => setCityModalOpen(false)}
       />
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -456,24 +422,6 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.black,
     fontSize: 13,
     color: COLORS.textPrimary,
-  },
-  quickGrid: {
-    flexDirection: "row",
-    gap: 10,
-  },
-  quickBtn: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: RADIUS.md,
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.borderAmber,
-    alignItems: "center",
-  },
-  quickBtnText: {
-    fontFamily: FONTS.bold,
-    fontSize: 12,
-    color: COLORS.amberLight,
   },
   botRow: {
     flexDirection: "row",

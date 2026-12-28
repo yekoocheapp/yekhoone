@@ -13,7 +13,10 @@ import { COLORS, FONTS } from "../../src/theme/tokens";
 import { useApp } from "../../src/context/AppContext";
 
 export default function TabsLayout() {
-  const { unreadChatCount } = useApp();
+  const { unreadChatCount, isModuleEnabled, canWriteModule } = useApp();
+  const liveChatEnabled = isModuleEnabled("liveChat");
+  const mapEnabled = isModuleEnabled("mapAtlas");
+  const submitEnabled = canWriteModule("propertySubmission");
   return (
     <Tabs
       screenOptions={{
@@ -51,6 +54,7 @@ export default function TabsLayout() {
         name="map"
         options={{
           title: "نقشه",
+          href: mapEnabled ? undefined : null,
           tabBarIcon: ({ color, size }) => <Compass color={color} size={size - 2} />,
         }}
       />
@@ -58,6 +62,7 @@ export default function TabsLayout() {
         name="submit"
         options={{
           title: "ثبت ملک",
+          href: submitEnabled ? undefined : null,
           tabBarIcon: ({ color, size }) => <PlusCircle color={color} size={size} />,
         }}
       />
@@ -65,9 +70,10 @@ export default function TabsLayout() {
         name="chat"
         options={{
           title: "چت",
+          href: liveChatEnabled ? undefined : null,
           tabBarIcon: ({ color, size }) => <MessageSquare color={color} size={size - 2} />,
           tabBarBadge:
-            unreadChatCount > 0
+            liveChatEnabled && unreadChatCount > 0
               ? unreadChatCount > 99
                 ? "99+"
                 : unreadChatCount

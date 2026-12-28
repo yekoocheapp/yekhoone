@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import Image from "next/image";
 import { useUser } from "@/context/UserContext";
+import { useModules } from "@/context/ModulesContext";
 import TehranDistrictSelect from "@/components/TehranDistrictSelect";
 
 const AgencyCoveragePicker = dynamic(
@@ -225,12 +226,26 @@ export default function AgentDashboardView({
   onOpenSettings
 }: AgentDashboardViewProps = {}) {
   const { activeProvince, activeCity } = useUser();
+  const { isModuleEnabled } = useModules();
+  const neshasstEnabled = isModuleEnabled("neshasst");
+  const liveChatEnabled = isModuleEnabled("liveChat");
+  const favoritesEnabled = isModuleEnabled("favorites");
+  const botsEnabled = isModuleEnabled("messengerBots");
+  const agenciesEnabled = isModuleEnabled("agencies");
   const [activeTab, setActiveTab] = useState<AgentTab>(initialTab);
   const [prevInitialTab, setPrevInitialTab] = useState(initialTab);
   if (initialTab !== prevInitialTab) {
     setPrevInitialTab(initialTab);
     if (initialTab) setActiveTab(initialTab);
   }
+  const effectiveTab: AgentTab =
+    (activeTab === "neshasst" && !neshasstEnabled) ||
+    (activeTab === "chat" && !liveChatEnabled) ||
+    (activeTab === "favorites" && !favoritesEnabled) ||
+    (activeTab === "alerts" && !botsEnabled) ||
+    (activeTab === "affiliation" && !agenciesEnabled)
+      ? "listings"
+      : activeTab;
   const [, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -852,31 +867,35 @@ export default function AgentDashboardView({
             <span>پیشخوان و خلاصه</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab("chat")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
-              activeTab === "chat"
-                ? "bg-gradient-to-l from-amber-500 to-amber-600 text-slate-950 shadow-md shadow-amber-500/20"
-                : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
-            }`}
-          >
-            <MessageSquare className="w-4 h-4" />
-            <span>گفتگوها و چت</span>
-          </button>
+          {liveChatEnabled && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("chat")}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
+                effectiveTab === "chat"
+                  ? "bg-gradient-to-l from-amber-500 to-amber-600 text-slate-950 shadow-md shadow-amber-500/20"
+                  : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
+              }`}
+            >
+              <MessageSquare className="w-4 h-4" />
+              <span>گفتگوها و چت</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setActiveTab("alerts")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
-              activeTab === "alerts"
-                ? "bg-gradient-to-l from-amber-500 to-amber-600 text-slate-950 shadow-md shadow-amber-500/20"
-                : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
-            }`}
-          >
-            <Radio className="w-4 h-4" />
-            <span>ربات‌ها و گوش‌به‌زنگ</span>
-          </button>
+          {botsEnabled && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("alerts")}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
+                effectiveTab === "alerts"
+                  ? "bg-gradient-to-l from-amber-500 to-amber-600 text-slate-950 shadow-md shadow-amber-500/20"
+                  : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
+              }`}
+            >
+              <Radio className="w-4 h-4" />
+              <span>ربات‌ها و گوش‌به‌زنگ</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -891,18 +910,20 @@ export default function AgentDashboardView({
             <span>آمار بازدید</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab("favorites")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
-              activeTab === "favorites"
-                ? "bg-gradient-to-l from-amber-500 to-amber-600 text-slate-950 shadow-md shadow-amber-500/20"
-                : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
-            }`}
-          >
-            <Bookmark className="w-4 h-4" />
-            <span>نشان‌شده‌ها</span>
-          </button>
+          {favoritesEnabled && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("favorites")}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
+                effectiveTab === "favorites"
+                  ? "bg-gradient-to-l from-amber-500 to-amber-600 text-slate-950 shadow-md shadow-amber-500/20"
+                  : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
+              }`}
+            >
+              <Bookmark className="w-4 h-4" />
+              <span>نشان‌شده‌ها</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -931,7 +952,7 @@ export default function AgentDashboardView({
       )}
 
       {/* TAB: Chat Inbox */}
-      {activeTab === "chat" && <ChatInboxPanel />}
+      {effectiveTab === "chat" && liveChatEnabled && <ChatInboxPanel />}
 
       {/* TAB: Messenger Bots & Alerts */}
       {activeTab === "alerts" && <MessengerAlertsPanel />}
@@ -1618,7 +1639,7 @@ export default function AgentDashboardView({
       )}
 
       {/* TAB 4: Neshasst Sessions */}
-      {activeTab === "neshasst" && (
+      {effectiveTab === "neshasst" && neshasstEnabled && (
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>

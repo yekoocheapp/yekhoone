@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { requireModule } from "@/lib/modules/moduleGuard";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { evaluatePropertyReports } from "@/lib/aiModerationLite";
 import { parseAttachmentList, sanitizeAttachmentList } from "@/lib/reportEvidence";
@@ -28,6 +29,12 @@ export async function GET() {
     if (!user) {
       return NextResponse.json({ error: "احراز هویت الزامی است." }, { status: 401 });
     }
+
+    const modBlock = await requireModule("reportsAndModeration", {
+      userRole: user.role,
+      write: false,
+    });
+    if (modBlock) return modBlock;
 
     const reports = await prisma.report.findMany({
       where: { reporterId: user.id },
@@ -70,6 +77,12 @@ export async function POST(request: Request) {
         { status: 401 }
       );
     }
+
+    const modBlock = await requireModule("reportsAndModeration", {
+      userRole: user.role,
+      write: true,
+    });
+    if (modBlock) return modBlock;
 
     // Tiered anti-brigading rate limit based on account age
     const accountAgeDays = Math.max(

@@ -9,6 +9,8 @@
     "userInterfaceStyle": "dark",
     "ios": {
       "bundleIdentifier": "ir.yekhoone.app",
+      "buildNumber": "1",
+      "backgroundColor": "#020617",
       "supportsTablet": true,
       "associatedDomains": [
         "applinks:yekhoone.ir"
@@ -18,14 +20,28 @@
         "CFBundleLocalizations": [
           "fa"
         ],
+        "ITSAppUsesNonExemptEncryption": false,
+        "UIBackgroundModes": [
+          "remote-notification"
+        ],
+        "LSApplicationQueriesSchemes": [
+          "tel",
+          "sms",
+          "mailto",
+          "maps",
+          "comgooglemaps",
+          "waze",
+          "neshan",
+          "balad"
+        ],
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
         },
         "NSLocationWhenInUseUsageDescription": "برای نمایش املاک اطراف شما و انتخاب خودکار شهر روی نقشه یه خونه نیاز به دسترسی موقعیت مکانی است.",
-        "NSCameraUsageDescription": "برای عکاسی مستقیم از ملک و ارسال تصویر در چت یه خونه نیاز به دوربین است.",
+        "NSCameraUsageDescription": "برای عکاسی مستقیم از ملک، ارسال تصویر در چت و تماس تصویری در اتاق نشست آنلاین یه خونه نیاز به دوربین است.",
         "NSPhotoLibraryUsageDescription": "برای انتخاب تصاویر ملک از گالری نیاز به دسترسی به گالری است.",
         "NSPhotoLibraryAddUsageDescription": "برای ذخیره تصاویر و فایل‌های ملک و چت در گالری نیاز به دسترسی است.",
-        "NSMicrophoneUsageDescription": "برای ارسال پیام صوتی در چت املاک نیاز به میکروفون است.",
+        "NSMicrophoneUsageDescription": "برای ارسال پیام صوتی در چت املاک و تماس صوتی در اتاق نشست آنلاین یه خونه نیاز به میکروفون است.",
         "NSFaceIDUsageDescription": "برای ورود سریع و قفل امن اتاق نشست آنلاین قراردادها از Face ID استفاده می‌شود."
       }
     },
@@ -115,7 +131,14 @@
           "microphonePermission": "برای ضبط و ارسال پیام صوتی در چت املاک یه خونه نیاز به میکروفون است."
         }
       ],
-      "expo-document-picker"
+      "expo-document-picker",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "برای انتخاب تصاویر ملک و مدارک از گالری نیاز به دسترسی است.",
+          "cameraPermission": "برای عکاسی مستقیم از ملک و ارسال تصویر در چت نیاز به دوربین است."
+        }
+      ]
     ],
     "extra": {
       "supportsRTL": true,

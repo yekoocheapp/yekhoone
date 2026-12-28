@@ -14,7 +14,7 @@ import {
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { BLACKLIST_BLOCK_MESSAGE, isBlacklisted } from "@/lib/evidenceBlacklist";
 import { verifyAndConsumeCaptcha } from "@/lib/captcha";
-import { isCmsFeatureEnabled } from "@/lib/cms/siteConfigService";
+import { requireModule } from "@/lib/modules/moduleGuard";
 import { DEFAULT_CITY, DEFAULT_PROVINCE, normalizeIranMobile } from "@/data/iranLocations";
 import {
   getAgentAgencyApprovalState,
@@ -107,15 +107,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: BLACKLIST_BLOCK_MESSAGE }, { status: 403 });
     }
 
-    // If classic password sign-in is disabled by CMS Feature Flag, still allow admins to sign in
+    // Zero-Lockout Invariant: admins must ALWAYS be able to sign in via stealth portal + 2FA
     if (user.role !== "admin") {
-      const classicAuthEnabled = await isCmsFeatureEnabled("enableClassicAuth");
-      if (!classicAuthEnabled) {
-        return NextResponse.json(
-          { error: "ورود با کلمه عبور موقتاً غیرفعال شده است. لطفاً از طریق کد یک‌بارمصرف پیامکی (OTP) وارد شوید." },
-          { status: 503 }
-        );
-      }
+      const modBlock = await requireModule("classicAuth", {
+        userRole: user.role,
+        write: true,
+      });
+      if (modBlock) return modBlock;
     }
 
     // Mandatory 2FA challenge for admin accounts with Google Authenticator enabled

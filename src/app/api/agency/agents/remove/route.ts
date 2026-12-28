@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { requireModule } from "@/lib/modules/moduleGuard";
 
 export async function POST(request: Request) {
   try {
@@ -11,6 +12,9 @@ export async function POST(request: Request) {
         { status: 401 }
       );
     }
+
+    const modBlock = await requireModule("agencies", { userRole: user.role, write: true });
+    if (modBlock) return modBlock;
 
     // Authorization: strictly agency managers with an active agency affiliation
     if (user.role !== "agency" || !user.agencyId) {

@@ -16,6 +16,7 @@ import {
   Sparkles,
   Zap,
 } from "lucide-react";
+import ModuleGate from "@/components/modules/ModuleGate";
 
 type DetectedOS = "android" | "ios" | "desktop";
 
@@ -32,7 +33,8 @@ export default function AppDownloadHubPage() {
   const os = useSyncExternalStore<DetectedOS>(noopSubscribe, getClientOS, () => "desktop");
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+    <ModuleGate moduleId="appDownloadPromo">
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
       {/* Top Bar */}
       <header className="sticky top-0 z-30 bg-slate-950/85 backdrop-blur-xl border-b border-white/10">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
@@ -255,6 +257,7 @@ export default function AppDownloadHubPage() {
           </span>
         </div>
       </main>
-    </div>
+      </div>
+    </ModuleGate>
   );
 }

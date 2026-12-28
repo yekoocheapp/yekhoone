@@ -101,7 +101,13 @@ function formatFloorLabel(floor?: number, totalFloors?: number): string {
 export default function PropertyDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const { user, isFavorite, toggleFavorite } = useApp();
+  const { user, isFavorite, toggleFavorite, isModuleEnabled, canWriteModule } = useApp();
+  const liveChatEnabled = isModuleEnabled("liveChat");
+  const neshasstWritable = canWriteModule("neshasst");
+  const favoritesEnabled = isModuleEnabled("favorites");
+  const submissionWritable = canWriteModule("propertySubmission");
+  const mortgageCalcEnabled = isModuleEnabled("mortgageCalculator");
+  const reportsEnabled = isModuleEnabled("reportsAndModeration");
 
   const [gyroActive, setGyroActive] = useState(false);
   const [tourModalOpen, setTourModalOpen] = useState(false);
@@ -348,19 +354,21 @@ export default function PropertyDetailScreen() {
           <Pressable onPress={handleShare} style={styles.iconBtn}>
             <Share2 size={17} color={COLORS.textPrimary} />
           </Pressable>
-          <Pressable
-            onPress={() => {
-              void Haptics.selectionAsync().catch(() => undefined);
-              toggleFavorite(property.id);
-            }}
-            style={[styles.iconBtn, fav && styles.favBtnActive]}
-          >
-            <Bookmark
-              size={17}
-              color={fav ? "#020617" : COLORS.textPrimary}
-              fill={fav ? "#020617" : "transparent"}
-            />
-          </Pressable>
+          {favoritesEnabled ? (
+            <Pressable
+              onPress={() => {
+                void Haptics.selectionAsync().catch(() => undefined);
+                toggleFavorite(property.id);
+              }}
+              style={[styles.iconBtn, fav && styles.favBtnActive]}
+            >
+              <Bookmark
+                size={17}
+                color={fav ? "#020617" : COLORS.textPrimary}
+                fill={fav ? "#020617" : "transparent"}
+              />
+            </Pressable>
+          ) : null}
         </View>
       </View>
 
@@ -541,7 +549,8 @@ export default function PropertyDetailScreen() {
               </View>
 
               {/* Interactive Rahn-Ejareh Converter */}
-              <View style={styles.calcInner}>
+              {mortgageCalcEnabled ? (
+                <View style={styles.calcInner}>
                 <View style={styles.calcHeader}>
                   <View style={styles.calcTitleWrap}>
                     <Calculator size={14} color={COLORS.skyLight} />
@@ -589,6 +598,7 @@ export default function PropertyDetailScreen() {
                   </Pressable>
                 </View>
               </View>
+              ) : null}
             </View>
           ) : (
             <View style={styles.financialCard}>
@@ -975,7 +985,7 @@ export default function PropertyDetailScreen() {
                 </View>
               ) : null}
 
-              {contactPref !== "phone_only" ? (
+              {liveChatEnabled && contactPref !== "phone_only" ? (
                 <View style={styles.scheduleRow}>
                   <Text style={styles.scheduleLabel}>ساعات چت آنلاین:</Text>
                   <Text style={styles.scheduleVal}>{chatWindowText}</Text>
@@ -1006,7 +1016,7 @@ export default function PropertyDetailScreen() {
           {/* Management & Neshasst Actions */}
           {(data?.canEdit || (user && user.role !== "buyer")) ? (
             <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
-              {data?.canEdit ? (
+              {submissionWritable && data?.canEdit ? (
                 <Pressable
                   onPress={() =>
                     router.push({
@@ -1033,7 +1043,7 @@ export default function PropertyDetailScreen() {
                   </Text>
                 </Pressable>
               ) : null}
-              {user && user.role !== "buyer" ? (
+              {neshasstWritable && user && user.role !== "buyer" ? (
                 <Pressable
                   onPress={() =>
                     router.push({
@@ -1064,7 +1074,7 @@ export default function PropertyDetailScreen() {
           ) : null}
 
           {/* Trust & Safety Reporting Row */}
-          {!data?.canEdit ? (
+          {reportsEnabled && !data?.canEdit ? (
             <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
               <Pressable
                 onPress={() => {
@@ -1140,7 +1150,7 @@ export default function PropertyDetailScreen() {
           </Pressable>
         ) : null}
 
-        {contactPref !== "phone_only" ? (
+        {liveChatEnabled && contactPref !== "phone_only" ? (
           <Pressable
             onPress={handleStartChat}
             disabled={chatStarting}

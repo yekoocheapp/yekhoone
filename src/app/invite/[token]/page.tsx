@@ -15,6 +15,7 @@ import {
   Clock
 } from "lucide-react";
 import VerifiedBadge from "@/components/VerifiedBadge";
+import ModuleGate from "@/components/modules/ModuleGate";
 import { useUser } from "@/context/UserContext";
 
 interface InviteDetails {
@@ -107,10 +108,11 @@ export default function InviteLandingPage() {
   const nextParam = encodeURIComponent(`/invite/${token}`);
 
   return (
-    <div
-      dir="rtl"
-      className="min-h-screen bg-slate-950 text-slate-100 flex flex-col items-center justify-center p-4 sm:p-6 font-sans"
-    >
+    <ModuleGate moduleId="agencies">
+      <div
+        dir="rtl"
+        className="min-h-screen bg-slate-950 text-slate-100 flex flex-col items-center justify-center p-4 sm:p-6 font-sans"
+      >
       <Link href="/" className="flex items-center gap-2.5 mb-6">
         <div className="relative w-10 h-10 rounded-xl overflow-hidden border border-amber-500/30">
           <Image src="/logo.jpg" alt="یه خونه" fill className="object-cover" />
@@ -264,6 +266,7 @@ export default function InviteLandingPage() {
           </>
         )}
       </div>
-    </div>
+      </div>
+    </ModuleGate>
   );
 }

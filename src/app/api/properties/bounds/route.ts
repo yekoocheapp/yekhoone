@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { requireModuleForCurrentUser } from "@/lib/modules/moduleGuard";
 import { parseSafePartnershipDocs } from "@yekhoone/shared";
 
 interface PolygonPoint {
@@ -31,6 +32,9 @@ function isPointInPolygon(lat: number, lng: number, polygon: PolygonPoint[]): bo
  */
 export async function GET(request: Request) {
   try {
+    const modBlock = await requireModuleForCurrentUser("mapAtlas");
+    if (modBlock) return modBlock;
+
     const { searchParams } = new URL(request.url);
     const parseCoordParam = (key: string): number | null => {
       const raw = searchParams.get(key);

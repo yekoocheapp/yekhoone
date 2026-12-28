@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { requireModule } from "@/lib/modules/moduleGuard";
 import { checkRateLimit } from "@/lib/rate-limit";
 import {
   AGENT_GUEST_RESTRICTION_MESSAGE,
@@ -51,6 +52,9 @@ export async function GET(
         { status: 401 }
       );
     }
+
+    const modBlock = await requireModule("liveChat", { userRole: user.role, write: false });
+    if (modBlock) return modBlock;
 
     await touchUserPresence(user.id);
 
@@ -130,10 +134,25 @@ export async function GET(
     });
 
     const otherUserId = isOwner ? conv.buyerId : conv.ownerId;
+    const blockRows = await prisma.userBlock.findMany({
+      where: {
+        OR: [
+          { blockerId: user.id, blockedId: otherUserId },
+          { blockerId: otherUserId, blockedId: user.id }
+        ]
+      },
+      select: { blockerId: true, blockedId: true }
+    });
+    const isBlockedByMe = blockRows.some(
+      (b) => b.blockerId === user.id && b.blockedId === otherUserId
+    );
+    const hasBlockedMe = blockRows.some(
+      (b) => b.blockerId === otherUserId && b.blockedId === user.id
+    );
     const otherPresence = computeOnlineStatus(
       isOwner ? conv.buyer.lastSeenAt : conv.owner.lastSeenAt
     );
-    const otherIsTyping = isUserTyping(conv.id, otherUserId);
+    const otherIsTyping = !isBlockedByMe && !hasBlockedMe && isUserTyping(conv.id, otherUserId);
     const chatAllDay = conv.property.chatHoursAllDay !== false;
     const chatStart = Number(conv.property.chatStartHour ?? 9);
     const chatEnd = Number(conv.property.chatEndHour ?? 22);
@@ -148,6 +167,8 @@ export async function GET(
         propertyTitle: conv.property.title,
         propertyDistrict: conv.property.district,
         isOwner,
+        isBlockedByMe,
+        hasBlockedMe,
         otherParty: {
           id: otherUserId,
           fullName: isOwner ? conv.buyer.fullName : conv.owner.fullName,
@@ -162,7 +183,7 @@ export async function GET(
         chatHoursLabel: formatAllowedHoursLabel(chatAllDay, chatStart, chatEnd),
         isWithinChatHours,
         chatEnabled,
-        chatAllowedNow: isOwner || chatEnabled
+        chatAllowedNow: (isOwner || chatEnabled) && !isBlockedByMe && !hasBlockedMe
       },
       messages: msgRows.map((m) => ({
         id: m.id,
@@ -202,6 +223,9 @@ export async function POST(
         { status: 401 }
       );
     }
+
+    const modBlock = await requireModule("liveChat", { userRole: user.role, write: true });
+    if (modBlock) return modBlock;
 
     if (isAgentRestrictedAsGuest(user)) {
       return NextResponse.json({ error: AGENT_GUEST_RESTRICTION_MESSAGE }, { status: 403 });
@@ -315,6 +339,29 @@ export async function POST(
       );
     }
 
+    const recipientId = isOwner ? conv.buyerId : conv.ownerId;
+    const blockRows = await prisma.userBlock.findMany({
+      where: {
+        OR: [
+          { blockerId: user.id, blockedId: recipientId },
+          { blockerId: recipientId, blockedId: user.id }
+        ]
+      },
+      select: { blockerId: true, blockedId: true }
+    });
+    if (blockRows.some((b) => b.blockerId === user.id && b.blockedId === recipientId)) {
+      return NextResponse.json(
+        { error: "شما این کاربر را مسدود کرده‌اید. برای ارسال پیام ابتدا او را از حالت مسدود خارج کنید." },
+        { status: 403 }
+      );
+    }
+    if (blockRows.some((b) => b.blockerId === recipientId && b.blockedId === user.id)) {
+      return NextResponse.json(
+        { error: "امکان ارسال پیام در این گفتگو وجود ندارد." },
+        { status: 403 }
+      );
+    }
+
     const createdMsg = await prisma.chatMessage.create({
       data: {
         conversationId: conv.id,
@@ -344,7 +391,6 @@ export async function POST(
     setUserTyping(conv.id, user.id, false);
 
     // Notify recipient via NotificationBell
-    const recipientId = isOwner ? conv.buyerId : conv.ownerId;
     try {
       const preview = bodyText.length > 60 ? `${bodyText.slice(0, 60)}...` : bodyText;
       const ntfTitle = isOwner

@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { Bell, Bookmark, MessageSquare, Share2, CheckCheck, Clock, ExternalLink, UserPlus, CheckCircle2, AlertTriangle, ShieldCheck, Video } from "lucide-react";
+import { Bell, Bookmark, MessageSquare, Share2, CheckCheck, Clock, ExternalLink, UserPlus, CheckCircle2, AlertTriangle, ShieldCheck, Video, Trash2, CheckSquare, Square, X } from "lucide-react";
 import { useUser } from "@/context/UserContext";
 import SystemSupportDrawer from "@/components/SystemSupportDrawer";
 import VerifiedBadge from "@/components/VerifiedBadge";
@@ -44,6 +44,9 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
   const [focusedSystemId, setFocusedSystemId] = useState<string | null>(null);
   const [liveToast, setLiveToast] = useState<NotificationItem | null>(null);
   const [bellPulse, setBellPulse] = useState(false);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [deleting, setDeleting] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const seenIdsRef = useRef<Set<string> | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -182,6 +185,60 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
     } catch {}
   };
 
+  const exitSelection = () => {
+    setSelectionMode(false);
+    setSelectedIds([]);
+  };
+
+  const toggleSelect = (id: string) => {
+    setSelectionMode(true);
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const allSelected =
+    notifications.length > 0 && notifications.every((n) => selectedIds.includes(n.id));
+
+  const runDeleteNotifications = async (payload: { id?: string; ids?: string[]; all?: boolean }) => {
+    setDeleting(true);
+    try {
+      const res = await fetch("/api/notifications", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (typeof data.unreadCount === "number") {
+        setUnreadCount(data.unreadCount);
+      }
+      if (payload.all) {
+        setNotifications([]);
+        exitSelection();
+      } else if (payload.ids) {
+        const removed = new Set(payload.ids);
+        setNotifications((prev) => prev.filter((n) => !removed.has(n.id)));
+        exitSelection();
+      } else if (payload.id) {
+        setNotifications((prev) => prev.filter((n) => n.id !== payload.id));
+        setSelectedIds((prev) => prev.filter((x) => x !== payload.id));
+      }
+    } catch {
+      // ignore transient error
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleDeleteAll = () => {
+    if (notifications.length === 0 || deleting) return;
+    if (typeof window !== "undefined" && !window.confirm("آیا از پاک کردن همه اعلان‌ها مطمئن هستید؟")) {
+      return;
+    }
+    void runDeleteNotifications({ all: true });
+  };
+
   return (
     <div ref={containerRef} className="relative" dir="rtl">
       <button
@@ -264,25 +321,94 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
         >
           {/* Header */}
           <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-950/60">
-            <div className="flex items-center gap-2">
-              <Bell className="w-4 h-4 text-amber-400" />
-              <span className="text-xs sm:text-sm font-black text-white">اعلان‌ها</span>
-              {unreadCount > 0 && (
-                <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 text-[10px] font-black border border-amber-500/30">
-                  {unreadCount.toLocaleString("fa-IR")} جدید
-                </span>
-              )}
-            </div>
+            {selectionMode ? (
+              <>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={exitSelection}
+                    title="لغو انتخاب"
+                    className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="text-xs font-black text-white">
+                    {selectedIds.length.toLocaleString("fa-IR")} انتخاب شده
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedIds(allSelected ? [] : notifications.map((n) => n.id))
+                    }
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-slate-200 cursor-pointer"
+                  >
+                    {allSelected ? (
+                      <CheckSquare className="w-3 h-3 text-amber-400" />
+                    ) : (
+                      <Square className="w-3 h-3" />
+                    )}
+                    <span>{allSelected ? "لغو همه" : "همه"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deleting || selectedIds.length === 0}
+                    onClick={() => void runDeleteNotifications({ ids: selectedIds })}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-[10px] font-black text-white cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>حذف</span>
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center gap-2">
+                  <Bell className="w-4 h-4 text-amber-400" />
+                  <span className="text-xs sm:text-sm font-black text-white">اعلان‌ها</span>
+                  {unreadCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 text-[10px] font-black border border-amber-500/30">
+                      {unreadCount.toLocaleString("fa-IR")} جدید
+                    </span>
+                  )}
+                </div>
 
-            {unreadCount > 0 && (
-              <button
-                type="button"
-                onClick={handleMarkAllRead}
-                className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-400 hover:text-amber-300 transition-colors cursor-pointer"
-              >
-                <CheckCheck className="w-3.5 h-3.5" />
-                <span>خواندن همه</span>
-              </button>
+                <div className="flex items-center gap-2">
+                  {unreadCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleMarkAllRead}
+                      title="خواندن همه"
+                      className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-400 hover:text-amber-300 transition-colors cursor-pointer"
+                    >
+                      <CheckCheck className="w-3.5 h-3.5" />
+                      <span>خواندن</span>
+                    </button>
+                  )}
+                  {notifications.length > 0 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setSelectionMode(true)}
+                        title="انتخاب چندتایی"
+                        className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+                      >
+                        <CheckSquare className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deleting}
+                        onClick={handleDeleteAll}
+                        title="پاک کردن همه اعلان‌ها"
+                        className="p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 cursor-pointer disabled:opacity-40"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  )}
+                </div>
+              </>
             )}
           </div>
 
@@ -304,14 +430,26 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
               </div>
             ) : (
               notifications.map((item) => {
+                const isSelected = selectedIds.includes(item.id);
                 const content = (
                   <div
                     className={`p-3.5 flex items-start gap-3 transition-colors ${
-                      item.isRead
+                      isSelected
+                        ? "bg-amber-500/15"
+                        : item.isRead
                         ? "bg-transparent hover:bg-slate-800/40"
                         : "bg-amber-500/5 hover:bg-amber-500/10"
                     }`}
                   >
+                    {selectionMode && (
+                      <div className="pt-2 shrink-0">
+                        {isSelected ? (
+                          <CheckSquare className="w-4 h-4 text-amber-400" />
+                        ) : (
+                          <Square className="w-4 h-4 text-slate-500" />
+                        )}
+                      </div>
+                    )}
                     <div
                       className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 overflow-hidden ${
                         item.type === "system"
@@ -360,6 +498,28 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
                         <span className="text-[10px] text-slate-500 flex items-center gap-1 shrink-0">
                           <Clock className="w-3 h-3" />
                           <span>{formatNotificationTime(item.createdAt)}</span>
+                          {!selectionMode && (
+                            <span
+                              role="button"
+                              tabIndex={0}
+                              title="حذف این اعلان"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                void runDeleteNotifications({ id: item.id });
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  void runDeleteNotifications({ id: item.id });
+                                }
+                              }}
+                              className="mr-1 p-1 rounded-md text-slate-500 hover:text-rose-300 hover:bg-rose-500/15 transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </span>
+                          )}
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-300 leading-relaxed">
@@ -409,6 +569,19 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
                     </div>
                   </div>
                 );
+
+                if (selectionMode) {
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => toggleSelect(item.id)}
+                      className="block w-full text-right cursor-pointer"
+                    >
+                      {content}
+                    </button>
+                  );
+                }
 
                 const isSystemSupportMsg = item.type === "system";
 

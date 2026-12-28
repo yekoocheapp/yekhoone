@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { requireModule } from "@/lib/modules/moduleGuard";
 
 export async function PATCH(
   request: Request,
@@ -14,6 +15,9 @@ export async function PATCH(
         { status: 401 }
       );
     }
+
+    const modBlock = await requireModule("liveChat", { userRole: user.role, write: true });
+    if (modBlock) return modBlock;
 
     const { id: conversationId, messageId } = await params;
     const reqBody = await request.json().catch(() => ({}));
@@ -87,6 +91,9 @@ export async function DELETE(
         { status: 401 }
       );
     }
+
+    const modBlock = await requireModule("liveChat", { userRole: user.role, write: true });
+    if (modBlock) return modBlock;
 
     const { id: conversationId, messageId } = await params;
     const reqBody = await request.json().catch(() => ({}));

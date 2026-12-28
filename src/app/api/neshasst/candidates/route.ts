@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { requireModule } from "@/lib/modules/moduleGuard";
 import { canUserCreateNeshasst } from "@/lib/neshasstAuth";
 
 export async function GET(request: Request) {
@@ -9,6 +10,8 @@ export async function GET(request: Request) {
     if (!user) {
       return NextResponse.json({ error: "احراز هویت الزامی است." }, { status: 401 });
     }
+    const modBlock = await requireModule("neshasst", { userRole: user.role, write: true });
+    if (modBlock) return modBlock;
     if (!canUserCreateNeshasst(user.role)) {
       return NextResponse.json(
         { error: "متقاضیان مجاز به ایجاد اتاق نشست نیستند." },

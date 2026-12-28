@@ -26,7 +26,7 @@ import {
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { BLACKLIST_BLOCK_MESSAGE, isBlacklisted } from "@/lib/evidenceBlacklist";
 import { verifyAndConsumeCaptcha } from "@/lib/captcha";
-import { isCmsFeatureEnabled } from "@/lib/cms/siteConfigService";
+import { requireModule } from "@/lib/modules/moduleGuard";
 import {
   getAgentAgencyApprovalState,
   isAgentRestrictedAsGuest
@@ -34,13 +34,8 @@ import {
 
 export async function POST(request: Request) {
   try {
-    const classicAuthEnabled = await isCmsFeatureEnabled("enableClassicAuth");
-    if (!classicAuthEnabled) {
-      return NextResponse.json(
-        { error: "ثبت‌نام کلاسیک با کلمه عبور موقتاً غیرفعال است. لطفاً از ورود پیامکی (OTP) استفاده فرمایید." },
-        { status: 503 }
-      );
-    }
+    const modBlock = await requireModule("classicAuth", { write: true });
+    if (modBlock) return modBlock;
 
     // Strict IP sliding-window rate limit: max 8 classic signups per 15 minutes per IP
     const clientIp = getClientIp(request);

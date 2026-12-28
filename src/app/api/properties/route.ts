@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import crypto from "node:crypto";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { isCmsFeatureEnabled } from "@/lib/cms/siteConfigService";
+import { requireModule } from "@/lib/modules/moduleGuard";
 import { applyRoundRobinRanking, ALGORITHMIC_BUMP_INTERVAL_MS } from "@/lib/roundRobinBump";
 import {
   isPhoneAllowedByPreference,
@@ -417,15 +417,11 @@ export async function POST(request: Request) {
       );
     }
 
-    if (user.role !== "admin") {
-      const submissionEnabled = await isCmsFeatureEnabled("enablePropertySubmission");
-      if (!submissionEnabled) {
-        return NextResponse.json(
-          { error: "ثبت فایل ملکی جدید به‌صورت موقت توسط مدیریت سامانه متوقف شده است. لطفاً کمی بعد مجدداً تلاش کنید." },
-          { status: 503 }
-        );
-      }
-    }
+    const modBlock = await requireModule("propertySubmission", {
+      userRole: user.role,
+      write: true,
+    });
+    if (modBlock) return modBlock;
 
     if (!ALLOWED_CREATOR_ROLES.includes(user.role)) {
       return NextResponse.json(
@@ -519,6 +515,21 @@ export async function POST(request: Request) {
 
     if (type !== undefined && !ALLOWED_DEAL_TYPES.includes(String(type))) {
       return NextResponse.json({ error: "نوع معامله نامعتبر است." }, { status: 400 });
+    }
+
+    if (String(type) === "barter") {
+      const barterBlock = await requireModule("barter", {
+        userRole: user.role,
+        write: true,
+      });
+      if (barterBlock) return barterBlock;
+    }
+    if (String(type) === "partnership") {
+      const partBlock = await requireModule("partnership", {
+        userRole: user.role,
+        write: true,
+      });
+      if (partBlock) return partBlock;
     }
 
     if (bedrooms !== undefined && (isNaN(Number(bedrooms)) || !isFinite(Number(bedrooms)) || Number(bedrooms) < 0 || Number(bedrooms) > 100)) {

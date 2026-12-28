@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Platform,
   Pressable,
-  SafeAreaView,
   StyleSheet,
   Text,
   View,
@@ -23,6 +22,7 @@ import {
   X,
 } from "lucide-react-native";
 import { useApp } from "../src/context/AppContext";
+import { MobileModuleGate } from "../src/components/MobileModuleGate";
 import { API_BASE_URL, apiClient, getStoredAccessToken } from "../src/services/api";
 import { COLORS, FONTS, RADIUS } from "../src/theme/tokens";
 
@@ -34,7 +34,8 @@ export default function MobileNeshasstScreen() {
     propertyId?: string;
     buyerUserId?: string;
   }>();
-  const { user, authLoading } = useApp();
+  const { user, authLoading, isModuleEnabled } = useApp();
+  const neshasstEnabled = isModuleEnabled("neshasst");
   const webViewRef = useRef<WebView<Record<string, unknown>>>(null);
   const hasLoadedOnceRef = useRef(false);
 
@@ -70,7 +71,7 @@ export default function MobileNeshasstScreen() {
   }, [params.session, params.create, params.propertyId, params.buyerUserId]);
 
   const prepareSessionAndPermissions = useCallback(async () => {
-    if (!user) {
+    if (!user || !neshasstEnabled) {
       setPreparing(false);
       return;
     }
@@ -99,7 +100,7 @@ export default function MobileNeshasstScreen() {
     } finally {
       setPreparing(false);
     }
-  }, [user]);
+  }, [user, neshasstEnabled]);
 
   useEffect(() => {
     void prepareSessionAndPermissions();
@@ -122,9 +123,17 @@ export default function MobileNeshasstScreen() {
     }
   };
 
+  if (!neshasstEnabled) {
+    return (
+      <MobileModuleGate moduleId="neshasst" backLabel="بازگشت">
+        <View />
+      </MobileModuleGate>
+    );
+  }
+
   if (authLoading || preparing) {
     return (
-      <SafeAreaView style={styles.root}>
+      <View style={styles.root}>
         <View style={styles.header}>
           <Pressable onPress={handleGoBack} style={styles.iconBtn}>
             <ArrowRight size={19} color={COLORS.amberLight} />
@@ -136,13 +145,13 @@ export default function MobileNeshasstScreen() {
           <ActivityIndicator size="large" color={COLORS.amber} />
           <Text style={styles.loadingText}>در حال آماده‌سازی نشست امن و مجوز دوربین...</Text>
         </View>
-      </SafeAreaView>
+      </View>
     );
   }
 
   if (!user) {
     return (
-      <SafeAreaView style={styles.root}>
+      <View style={styles.root}>
         <View style={styles.header}>
           <Pressable onPress={handleGoBack} style={styles.iconBtn}>
             <ArrowRight size={19} color={COLORS.amberLight} />
@@ -168,14 +177,14 @@ export default function MobileNeshasstScreen() {
             </Pressable>
           </View>
         </View>
-      </SafeAreaView>
+      </View>
     );
   }
 
   const bridgeUrl = `${webBaseUrl}/api/auth/mobile-web-bridge?next=${encodeURIComponent(nextPath)}`;
 
   return (
-    <SafeAreaView style={styles.root}>
+    <View style={styles.root}>
       {/* Native Header */}
       <View style={styles.header}>
         <Pressable onPress={handleGoBack} style={styles.iconBtn}>
@@ -211,8 +220,18 @@ export default function MobileNeshasstScreen() {
         <View style={styles.warnBanner}>
           <AlertTriangle size={16} color={COLORS.amberLight} />
           <Text style={styles.warnText}>
-            برای فعال شدن دوربین و میکروفون روی گوشی در حالت تست، باید از کابل USB با دستور{" "}
-            <Text style={styles.warnCode}>adb reverse tcp:3000 tcp:3000</Text> (آدرس localhost) یا HTTPS استفاده شود.
+            {Platform.OS === "ios" ? (
+              <>
+                برای فعال شدن دوربین و میکروفون روی آیفون، باید از{" "}
+                <Text style={styles.warnCode}>localhost (شبیه‌ساز)</Text> یا آدرس امن{" "}
+                <Text style={styles.warnCode}>HTTPS (yekhoone.ir)</Text> استفاده شود.
+              </>
+            ) : (
+              <>
+                برای فعال شدن دوربین و میکروفون روی گوشی در حالت تست، باید از کابل USB با دستور{" "}
+                <Text style={styles.warnCode}>adb reverse tcp:3000 tcp:3000</Text> (آدرس localhost) یا HTTPS استفاده شود.
+              </>
+            )}
           </Text>
           <Pressable onPress={() => setShowHttpBanner(false)} hitSlop={8}>
             <X size={15} color={COLORS.amberLight} />
@@ -272,6 +291,9 @@ export default function MobileNeshasstScreen() {
             mediaPlaybackRequiresUserAction={false}
             mediaCapturePermissionGrantType="grant"
             allowsFullscreenVideo
+            bounces={false}
+            allowsBackForwardNavigationGestures={false}
+            contentInsetAdjustmentBehavior="never"
             originWhitelist={["*"]}
             onLoadStart={() => {
               if (!hasLoadedOnceRef.current) setWebLoading(true);
@@ -320,7 +342,7 @@ export default function MobileNeshasstScreen() {
           ) : null}
         </View>
       )}
-    </SafeAreaView>
+    </View>
   );
 }
 

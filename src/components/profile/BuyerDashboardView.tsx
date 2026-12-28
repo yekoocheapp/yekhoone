@@ -6,6 +6,7 @@ import Image from "next/image";
 import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
 import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
 import MessengerAlertsPanel from "@/components/MessengerAlertsPanel";
+import { useModules } from "@/context/ModulesContext";
 import { UndoDeleteToast, type PendingUndoItem } from "@/components/UndoDeleteToast";
 import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
 import { formatRelativePostedTime } from "@/lib/relativeTime";
@@ -222,12 +223,28 @@ export default function BuyerDashboardView({
   standaloneMode = false
 }: BuyerDashboardViewProps = {}) {
   const { baseUser, logout, updateBaseUser, toggleFavorite, currentRole, setCurrentRole } = useUser();
+  const { isModuleEnabled } = useModules();
+  const neshasstEnabled = isModuleEnabled("neshasst");
+  const liveChatEnabled = isModuleEnabled("liveChat");
+  const favoritesEnabled = isModuleEnabled("favorites");
+  const botsEnabled = isModuleEnabled("messengerBots");
+  const savedSearchesEnabled = isModuleEnabled("savedSearches");
+  const barterEnabled = isModuleEnabled("barter");
   const [activeTab, setActiveTab] = useState<BuyerTab>(initialTab);
   const [prevInitialTab, setPrevInitialTab] = useState<BuyerTab>(initialTab);
   if (initialTab !== prevInitialTab) {
     setPrevInitialTab(initialTab);
     if (initialTab) setActiveTab(initialTab);
   }
+  const effectiveTab: BuyerTab =
+    (activeTab === "neshasst" && !neshasstEnabled) ||
+    (activeTab === "chat" && !liveChatEnabled) ||
+    (activeTab === "favorites" && !favoritesEnabled) ||
+    (activeTab === "alerts" && !botsEnabled) ||
+    (activeTab === "saved_searches" && !savedSearchesEnabled) ||
+    (activeTab === "barter" && !barterEnabled)
+      ? "overview"
+      : activeTab;
 
   // Role Switcher & Delete Account States (Inside Settings)
   const [roleSwitching, setRoleSwitching] = useState(false);
@@ -1018,8 +1035,8 @@ export default function BuyerDashboardView({
 
   const TAB_ITEMS: { id: BuyerTab; label: string; icon: React.ComponentType<{ className?: string }>; count?: number }[] = [
     { id: "overview", label: "پیشخوان و خلاصه", icon: Sparkles },
-    { id: "chat", label: "گفتگوها و چت", icon: MessageSquare },
-    { id: "alerts", label: "ربات‌ها و گوش‌به‌زنگ", icon: Radio },
+    ...(liveChatEnabled ? [{ id: "chat" as BuyerTab, label: "گفتگوها و چت", icon: MessageSquare }] : []),
+    ...(botsEnabled ? [{ id: "alerts" as BuyerTab, label: "ربات‌ها و گوش‌به‌زنگ", icon: Radio }] : []),
     { id: "analytics", label: "آمار بازدید", icon: BarChart3 },
     { id: "settings", label: "تنظیمات و هویت", icon: Settings }
   ];
@@ -1101,7 +1118,7 @@ export default function BuyerDashboardView({
       )}
 
       {/* TAB: CHAT INBOX */}
-      {activeTab === "chat" && <ChatInboxPanel />}
+      {effectiveTab === "chat" && liveChatEnabled && <ChatInboxPanel />}
 
       {/* TAB: MESSENGER BOTS & ALERTS */}
       {activeTab === "alerts" && <MessengerAlertsPanel />}
@@ -1166,21 +1183,23 @@ export default function BuyerDashboardView({
             </Link>
 
             {/* KPI 4: Neshasst Sessions */}
-            <Link
-              href="/profile/neshasst"
-              className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-amber-500/40 cursor-pointer transition-all group block"
-            >
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold text-slate-400">جلسات نشست و قرارداد</span>
-                <div className="w-8 h-8 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-400 flex items-center justify-center group-hover:scale-105 transition-transform">
-                  <Calendar className="w-4 h-4" />
+            {neshasstEnabled && (
+              <Link
+                href="/profile/neshasst"
+                className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-amber-500/40 cursor-pointer transition-all group block"
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-semibold text-slate-400">جلسات نشست و قرارداد</span>
+                  <div className="w-8 h-8 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-400 flex items-center justify-center group-hover:scale-105 transition-transform">
+                    <Calendar className="w-4 h-4" />
+                  </div>
                 </div>
-              </div>
-              <div className="text-2xl sm:text-3xl font-black text-white">
-                {formatPersianNumber(neshasstSessions.length)}
-              </div>
-              <span className="text-[11px] text-slate-500 mt-1 block">نشست‌های هماهنگ‌شده با دفاتر</span>
-            </Link>
+                <div className="text-2xl sm:text-3xl font-black text-white">
+                  {formatPersianNumber(neshasstSessions.length)}
+                </div>
+                <span className="text-[11px] text-slate-500 mt-1 block">نشست‌های هماهنگ‌شده با دفاتر</span>
+              </Link>
+            )}
           </div>
 
           {/* Buyer Request Posts Section */}
@@ -2019,7 +2038,7 @@ export default function BuyerDashboardView({
       )}
 
       {/* TAB 6: NESHASST CONTRACT SESSIONS */}
-      {activeTab === "neshasst" && (
+      {effectiveTab === "neshasst" && neshasstEnabled && (
         <div className="space-y-6 animate-fadeIn">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 sm:p-6 rounded-3xl bg-slate-900/60 border border-slate-800">
             <div>

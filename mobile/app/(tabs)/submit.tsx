@@ -61,6 +61,7 @@ import {
   type AmenityKey,
 } from "@yekhoone/shared";
 import { useApp } from "../../src/context/AppContext";
+import { MobileModuleGate } from "../../src/components/MobileModuleGate";
 import { useKeyboardInset } from "../../src/hooks/useKeyboardInset";
 import { apiClient, resolveMediaUrl } from "../../src/services/api";
 import { COLORS, FONTS, RADIUS, SPACING } from "../../src/theme/tokens";
@@ -106,7 +107,8 @@ export default function SubmitPropertyScreen() {
   const router = useRouter();
   const { editId } = useLocalSearchParams<{ editId?: string }>();
   const queryClient = useQueryClient();
-  const { user, activeProvince, activeCity } = useApp();
+  const { user, activeProvince, activeCity, canWriteModule } = useApp();
+  const submitWritable = canWriteModule("propertySubmission");
 
   const [editingPropertyId, setEditingPropertyId] = useState<string | null>(null);
   const [loadingEdit, setLoadingEdit] = useState(false);
@@ -788,6 +790,14 @@ export default function SubmitPropertyScreen() {
     () => BUILDING_AGE_OPTIONS.find((o) => o.value === age)?.label || "نوساز",
     [age]
   );
+
+  if (!submitWritable) {
+    return (
+      <MobileModuleGate moduleId="propertySubmission" requireWrite backLabel="بازگشت">
+        <View />
+      </MobileModuleGate>
+    );
+  }
 
   if (isGuest) {
     return (
