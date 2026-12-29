@@ -118,7 +118,8 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
     };
 
     poll(true);
-    const interval = setInterval(() => poll(false), 4000);
+    // Optimized polling: 15s (pauses automatically when tab is hidden) + instant refresh on focus/visibility/events
+    const interval = setInterval(() => poll(false), 15000);
     const onFocus = () => poll(true);
     const onVisibility = () => {
       if (document.visibilityState === "visible") poll(true);

@@ -10,6 +10,10 @@ import PropertyAddressMapSection from "@/components/PropertyAddressMapSection";
 import PropertySubmissionForm from "@/components/PropertySubmissionForm";
 import { TEHRAN_DISTRICT_CENTERS } from "@/components/LocationMapPicker";
 import BookmarkedPropertiesPanel from "@/components/profile/BookmarkedPropertiesPanel";
+import WorkspaceShell, { type WorkspaceIdentity, type WorkspaceNavGroup } from "@/components/ui/WorkspaceShell";
+import YkStatCard from "@/components/ui/YkStatCard";
+import YkWorkspaceToolbar from "@/components/ui/YkWorkspaceToolbar";
+import YkManagedPropertyCard from "@/components/ui/YkManagedPropertyCard";
 import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
 import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
 import MessengerAlertsPanel from "@/components/MessengerAlertsPanel";
@@ -161,12 +165,14 @@ interface SellerDashboardViewProps {
   initialTab?: SellerTab;
   standaloneMode?: boolean;
   onOpenSettings?: () => void;
+  identity?: WorkspaceIdentity;
 }
 
 export default function SellerDashboardView({
   initialTab = "properties",
   standaloneMode = false,
-  onOpenSettings
+  onOpenSettings,
+  identity
 }: SellerDashboardViewProps = {}) {
   const { isModuleEnabled } = useModules();
   const neshasstEnabled = isModuleEnabled("neshasst");
@@ -761,8 +767,41 @@ export default function SellerDashboardView({
     return true;
   });
 
-  return (
-    <div className="space-y-6">
+  const sellerNavGroups: WorkspaceNavGroup[] = [
+    {
+      id: "listings",
+      title: "مدیریت املاک",
+      items: [
+        { id: "properties", label: "پیشخوان و املاک من", icon: <Sparkles className="w-4 h-4" />, badge: ownedProperties.length, badgeTone: "gold" },
+        ...(favoritesEnabled
+          ? [{ id: "favorites", label: "نشان‌شده‌ها", icon: <Bookmark className="w-4 h-4" /> }]
+          : []),
+      ],
+    },
+    {
+      id: "comms",
+      title: "ارتباطات",
+      items: [
+        ...(liveChatEnabled
+          ? [{ id: "chat", label: "گفتگوها و چت", icon: <MessageSquare className="w-4 h-4" /> }]
+          : []),
+        ...(botsEnabled
+          ? [{ id: "alerts", label: "ربات‌ها و گوش‌به‌زنگ", icon: <Radio className="w-4 h-4" /> }]
+          : []),
+      ],
+    },
+    {
+      id: "account",
+      title: "تحلیل و اسناد",
+      items: [
+        { id: "analytics", label: "آمار بازدید", icon: <BarChart3 className="w-4 h-4" /> },
+        { id: "settings", label: "احراز هویت و اسناد", icon: <ShieldCheck className="w-4 h-4" /> },
+      ],
+    },
+  ];
+
+  const mainContent = (
+    <div className="space-y-5">
       {/* Toast Feedback */}
       {actionToast && (
         <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/40 text-emerald-300 flex items-center gap-3 text-xs sm:text-sm animate-in fade-in">
@@ -794,320 +833,115 @@ export default function SellerDashboardView({
         </div>
       )}
 
-      {/* Tab Navigation (matching Buyer & Agent profile layout) */}
-      {!standaloneMode && (
-        <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-slate-800/80">
-          <button
-            type="button"
-            onClick={() => setActiveTab("properties")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
-              activeTab === "properties"
-                ? "bg-gradient-to-l from-amber-500 to-amber-600 text-slate-950 shadow-md shadow-amber-500/20"
-                : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
-            }`}
-          >
-            <Sparkles className="w-4 h-4" />
-            <span>پیشخوان و خلاصه</span>
-          </button>
-
-          {liveChatEnabled && (
-            <button
-              type="button"
-              onClick={() => setActiveTab("chat")}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
-                effectiveTab === "chat"
-                  ? "bg-gradient-to-l from-amber-500 to-amber-600 text-slate-950 shadow-md shadow-amber-500/20"
-                  : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
-              }`}
-            >
-              <MessageSquare className="w-4 h-4" />
-              <span>گفتگوها و چت</span>
-            </button>
-          )}
-
-          {botsEnabled && (
-            <button
-              type="button"
-              onClick={() => setActiveTab("alerts")}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
-                effectiveTab === "alerts"
-                  ? "bg-gradient-to-l from-amber-500 to-amber-600 text-slate-950 shadow-md shadow-amber-500/20"
-                  : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
-              }`}
-            >
-              <Radio className="w-4 h-4" />
-              <span>ربات‌ها و گوش‌به‌زنگ</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("analytics")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
-              activeTab === "analytics"
-                ? "bg-gradient-to-l from-amber-500 to-amber-600 text-slate-950 shadow-md shadow-amber-500/20"
-                : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
-            }`}
-          >
-            <BarChart3 className="w-4 h-4" />
-            <span>آمار بازدید</span>
-          </button>
-
-          {favoritesEnabled && (
-            <button
-              type="button"
-              onClick={() => setActiveTab("favorites")}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
-                effectiveTab === "favorites"
-                  ? "bg-gradient-to-l from-amber-500 to-amber-600 text-slate-950 shadow-md shadow-amber-500/20"
-                  : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
-              }`}
-            >
-              <Bookmark className="w-4 h-4" />
-              <span>نشان‌شده‌ها</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("settings")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 ${
-              activeTab === "settings"
-                ? "bg-gradient-to-l from-amber-500 to-amber-600 text-slate-950 shadow-md shadow-amber-500/20"
-                : "bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
-            }`}
-          >
-            <ShieldCheck className="w-4 h-4" />
-            <span>احراز هویت و اسناد مالکیت</span>
-          </button>
-
-          {onOpenSettings && (
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all shrink-0 bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800/60"
-            >
-              <Settings className="w-4 h-4" />
-              <span>تنظیمات</span>
-            </button>
-          )}
-        </div>
-      )}
-
       {/* TAB: Chat Inbox */}
       {effectiveTab === "chat" && liveChatEnabled && <ChatInboxPanel />}
 
       {/* TAB: Messenger Bots & Alerts */}
-      {activeTab === "alerts" && <MessengerAlertsPanel />}
+      {effectiveTab === "alerts" && <MessengerAlertsPanel />}
 
       {/* TAB: Views Analytics */}
-      {activeTab === "analytics" && <ViewsAnalyticsPanel />}
+      {effectiveTab === "analytics" && <ViewsAnalyticsPanel />}
 
       {/* TAB: Bookmarked Properties */}
-      {activeTab === "favorites" && <BookmarkedPropertiesPanel />}
+      {effectiveTab === "favorites" && <BookmarkedPropertiesPanel />}
 
       {/* TAB 1: Overview & Owned Properties */}
-      {activeTab === "properties" && (
-        <div className="space-y-6 animate-fadeIn">
-          {/* KPI Counters Grid (matching Buyer & Agent 4-card layout) */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
-            {/* KPI 1: Inbound Proposals */}
-            <Link
-              href="/profile/seller/proposals"
-              className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-amber-500/40 cursor-pointer transition-all group block"
-            >
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold text-slate-400">صندوق پیشنهادات</span>
-                <div className="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center group-hover:scale-105 transition-transform">
-                  <Inbox className="w-4 h-4" />
-                </div>
-              </div>
-              <div className="text-2xl sm:text-3xl font-black text-white">
-                {formatPersianNumber(inboundProposals.length)}
-              </div>
-              <span className="text-[11px] text-slate-500 mt-1 block">پیشنهادات خرید، رهن و تهاتر</span>
+      {effectiveTab === "properties" && (
+        <div className="space-y-5 animate-fadeIn">
+          {/* Unified 4-Card KPI Summary Row */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+            <Link href="/profile/seller/proposals" className="block h-full">
+              <YkStatCard
+                label="صندوق پیشنهادات"
+                value={formatPersianNumber(inboundProposals.length)}
+                hint="پیشنهادات خرید، رهن و تهاتر"
+                icon={<Inbox className="w-4 h-4" />}
+                accent="gold"
+                sparkline={[1, 2, 1, 3, Math.max(inboundProposals.length, 1)]}
+              />
             </Link>
 
-            {/* KPI 2: Neshasst Sessions */}
             {neshasstEnabled && (
-              <Link
-                href="/profile/seller/neshasst"
-                className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-amber-500/40 cursor-pointer transition-all group block"
-              >
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-semibold text-slate-400">جلسات نشست و قرارداد</span>
-                  <div className="w-8 h-8 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-400 flex items-center justify-center group-hover:scale-105 transition-transform">
-                    <Calendar className="w-4 h-4" />
-                  </div>
-                </div>
-                <div className="text-2xl sm:text-3xl font-black text-white">
-                  {formatPersianNumber(neshasstSessions.length)}
-                </div>
-                <span className="text-[11px] text-slate-500 mt-1 block">نشست‌های هماهنگ‌شده با دفاتر</span>
+              <Link href="/profile/seller/neshasst" className="block h-full">
+                <YkStatCard
+                  label="جلسات نشست و قرارداد"
+                  value={formatPersianNumber(neshasstSessions.length)}
+                  hint="نشست‌های هماهنگ‌شده با دفاتر"
+                  icon={<Calendar className="w-4 h-4" />}
+                  accent="sapphire"
+                />
               </Link>
             )}
 
-            {/* KPI 3: Builder Resume OR Properties Breakdown */}
             {sellerType === "builder" ? (
-              <Link
-                href="/profile/seller/resume"
-                className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-blue-500/40 cursor-pointer transition-all group block"
-              >
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-semibold text-slate-400">رزومه و پروژه‌های سازنده</span>
-                  <div className="w-8 h-8 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center group-hover:scale-105 transition-transform">
-                    <Hammer className="w-4 h-4" />
-                  </div>
-                </div>
-                <div className="text-2xl sm:text-3xl font-black text-white">
-                  {formatPersianNumber(builderProjects.length)}
-                </div>
-                <span className="text-[11px] text-slate-500 mt-1 block">پروژه‌های اجراشده و در حال ساخت</span>
+              <Link href="/profile/seller/resume" className="block h-full">
+                <YkStatCard
+                  label="رزومه و پروژه‌های سازنده"
+                  value={formatPersianNumber(builderProjects.length)}
+                  hint="پروژه‌های اجراشده و در حال ساخت"
+                  icon={<Hammer className="w-4 h-4" />}
+                  accent="sapphire"
+                />
               </Link>
             ) : (
-              <Link
-                href="/profile/seller/proposals"
-                className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-blue-500/40 cursor-pointer transition-all group block"
-              >
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-semibold text-slate-400">تهاتر و مشارکت</span>
-                  <div className="w-8 h-8 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center group-hover:scale-105 transition-transform">
-                    <Building2 className="w-4 h-4" />
-                  </div>
-                </div>
-                <div className="text-2xl sm:text-3xl font-black text-white">
-                  {formatPersianNumber(barterAndPartnershipCount)}
-                </div>
-                <span className="text-[11px] text-slate-500 mt-1 block">
-                  از مجموع {formatPersianNumber(ownedProperties.length)} فایل ثبت‌شده
-                </span>
+              <Link href="/profile/seller/proposals" className="block h-full">
+                <YkStatCard
+                  label="تهاتر و مشارکت"
+                  value={formatPersianNumber(barterAndPartnershipCount)}
+                  hint={`از مجموع ${formatPersianNumber(ownedProperties.length)} فایل ثبت‌شده`}
+                  icon={<Building2 className="w-4 h-4" />}
+                  accent="emerald"
+                />
               </Link>
             )}
 
-            {/* KPI 4: Verification & Ownership */}
-            <Link
-              href="/profile/seller/settings"
-              className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-emerald-500/40 cursor-pointer transition-all group block"
-            >
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold text-slate-400">احراز هویت و اسناد</span>
-                <div className="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center group-hover:scale-105 transition-transform">
-                  <ShieldCheck className="w-4 h-4" />
-                </div>
-              </div>
-              <div className="text-lg sm:text-xl font-black text-emerald-400 py-1">
-                {nationalIdVerified ? "تأیید شده" : "در انتظار تکمیل"}
-              </div>
-              <span className="text-[11px] text-slate-500 mt-1 block">مدارک مالکیت و تنظیمات حساب</span>
+            <Link href="/profile/seller/settings" className="block h-full">
+              <YkStatCard
+                label="احراز هویت و اسناد"
+                value={nationalIdVerified ? "تأیید شده" : "در انتظار تکمیل"}
+                hint="مدارک مالکیت و تنظیمات حساب"
+                icon={<ShieldCheck className="w-4 h-4" />}
+                accent={nationalIdVerified ? "emerald" : "gold"}
+                trendLabel={nationalIdVerified ? "تأیید رسمی" : "نیازمند اقدام"}
+              />
             </Link>
           </div>
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h2 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
-                <Building2 className="w-5 h-5 text-emerald-400" />
-                <span>املاک و فایل‌های فعال شما</span>
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                مدیریت جامع فایل‌های ثبت‌شده و کنترل قیمت‌گذاری در بازار مسکن تهران.
-              </p>
-            </div>
 
-            <button
-              type="button"
-              onClick={handleOpenCreateModal}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-l from-amber-500 to-amber-600 hover:from-amber-400 text-slate-950 font-bold text-xs shadow-md shadow-amber-500/20 transition-all shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              <span>ثبت ملک یا پروژه جدید</span>
-            </button>
-          </div>
-
-          {/* Search and Deal Type Filter Controls */}
-          {ownedProperties.length > 0 && (
-            <div className="p-4 rounded-2xl bg-slate-900/60 border border-slate-800 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-              <div className="relative flex-1">
-                <Search className="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  placeholder="جستجو در املاک با عنوان، محله یا آدرس..."
-                  value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
-                  className="w-full pr-10 pl-4 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setFilterDealType("all")}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 ${
-                    filterDealType === "all"
-                      ? "bg-slate-800 text-white border border-slate-700"
-                      : "text-slate-400 hover:text-white"
-                  }`}
-                >
-                  همه ({formatPersianNumber(ownedProperties.length)})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFilterDealType("sale")}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 ${
-                    filterDealType === "sale"
-                      ? "bg-emerald-500 text-slate-950 font-black shadow-sm"
-                      : "text-slate-400 hover:text-white"
-                  }`}
-                >
-                  فروش
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFilterDealType("rent")}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 ${
-                    filterDealType === "rent"
-                      ? "bg-blue-500 text-slate-950 font-black shadow-sm"
-                      : "text-slate-400 hover:text-white"
-                  }`}
-                >
-                  رهن و اجاره
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFilterDealType("barter")}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 ${
-                    filterDealType === "barter"
-                      ? "bg-amber-500 text-slate-950 font-black shadow-sm"
-                      : "text-slate-400 hover:text-white"
-                  }`}
-                >
-                  تهاتر
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFilterDealType("partnership")}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 ${
-                    filterDealType === "partnership"
-                      ? "bg-purple-500 text-slate-950 font-black shadow-sm"
-                      : "text-slate-400 hover:text-white"
-                  }`}
-                >
-                  مشارکت در ساخت
-                </button>
-              </div>
-            </div>
-          )}
+          {/* Single-Row Unified Toolbar */}
+          <YkWorkspaceToolbar
+            searchValue={searchQuery}
+            onSearchChange={setSearchQuery}
+            searchPlaceholder="جستجو در املاک با عنوان، محله یا آدرس..."
+            filters={[
+              { id: "all", label: "همه", count: ownedProperties.length },
+              { id: "sale", label: "فروش" },
+              { id: "rent", label: "رهن و اجاره" },
+              { id: "barter", label: "تهاتر" },
+              { id: "partnership", label: "مشارکت در ساخت" },
+            ]}
+            activeFilterId={filterDealType}
+            onFilterChange={(id) =>
+              setFilterDealType(id as "all" | "sale" | "rent" | "barter" | "partnership")
+            }
+            primaryAction={{
+              label: "ثبت ملک جدید",
+              onClick: handleOpenCreateModal,
+              icon: <Plus className="w-4 h-4" />,
+            }}
+          />
 
           {ownedProperties.length === 0 ? (
-            <div className="text-center p-12 rounded-3xl bg-slate-900/40 border border-slate-800 max-w-md mx-auto space-y-3">
-              <Building2 className="w-12 h-12 text-slate-600 mx-auto" />
-              <h3 className="text-sm font-bold text-white">هنوز ملکی ثبت نکرده‌اید</h3>
-              <p className="text-xs text-slate-400 leading-relaxed">
+            <div className="yk-glass-1 text-center p-12 rounded-3xl border border-dashed max-w-md mx-auto space-y-3" style={{ borderColor: "var(--yk-border-strong)" }}>
+              <Building2 className="w-12 h-12 mx-auto" style={{ color: "var(--yk-gold)" }} />
+              <h3 className="text-sm font-black" style={{ color: "var(--yk-ink-1)" }}>هنوز ملکی ثبت نکرده‌اید</h3>
+              <p className="text-xs leading-relaxed" style={{ color: "var(--yk-ink-3)" }}>
                 با ثبت فایل ملکی خود، آگهی شما در سامانه یه خونه منتشر شده و در دسترس هزاران خریدار و متقاضی تهاتر قرار می‌گیرد.
               </p>
               <div className="pt-2">
                 <button
                   type="button"
                   onClick={handleOpenCreateModal}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-l from-amber-500 to-amber-600 hover:from-amber-400 text-slate-950 font-bold text-xs shadow-md shadow-amber-500/20 transition-all"
+                  className="yk-btn-gold inline-flex items-center gap-2 px-5 h-10 rounded-xl text-xs font-black cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   <span>ثبت اولین ملک یا پروژه</span>
@@ -1115,23 +949,23 @@ export default function SellerDashboardView({
               </div>
             </div>
           ) : filteredProperties.length === 0 ? (
-            <div className="text-center p-10 rounded-3xl bg-slate-900/40 border border-slate-800 max-w-md mx-auto space-y-3">
-              <Filter className="w-10 h-10 text-slate-600 mx-auto" />
-              <h3 className="text-sm font-bold text-white">فایلی با فیلترهای انتخابی یافت نشد</h3>
-              <p className="text-xs text-slate-400">عبارت جستجو یا نوع معامله را تغییر دهید.</p>
+            <div className="yk-glass-1 text-center p-10 rounded-3xl max-w-md mx-auto space-y-3">
+              <Filter className="w-10 h-10 mx-auto" style={{ color: "var(--yk-ink-3)" }} />
+              <h3 className="text-sm font-black" style={{ color: "var(--yk-ink-1)" }}>فایلی با فیلترهای انتخابی یافت نشد</h3>
+              <p className="text-xs" style={{ color: "var(--yk-ink-3)" }}>عبارت جستجو یا نوع معامله را تغییر دهید.</p>
               <button
                 type="button"
                 onClick={() => {
                   setSearchQuery("");
                   setFilterDealType("all");
                 }}
-                className="px-4 py-1.5 rounded-xl bg-slate-800 text-white text-xs font-semibold hover:bg-slate-700 transition-all"
+                className="yk-btn-glass px-4 h-9 rounded-xl text-xs font-bold cursor-pointer"
               >
                 پاک کردن فیلترها
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
               {filteredProperties.map(prop => {
                 let displayImg = "/property-default-cover.svg";
                 if (prop.images) {
@@ -1152,156 +986,80 @@ export default function SellerDashboardView({
                   }
                 }
 
+                const isSold = prop.moderationStatus === "sold";
+                const dealTone = isSold
+                  ? "neutral"
+                  : prop.type === "partnership" || prop.isPartnership
+                  ? "emerald"
+                  : prop.type === "barter" || prop.isBarter
+                  ? "sapphire"
+                  : "gold";
+                const dealBadge = isSold
+                  ? "واگذار شد"
+                  : prop.type === "rent"
+                  ? "رهن و اجاره"
+                  : prop.type === "barter"
+                  ? "تهاتر"
+                  : prop.type === "partnership"
+                  ? "مشارکت"
+                  : "فروش نقدی";
+
+                const priceLabel =
+                  prop.type === "rent"
+                    ? prop.deposit
+                      ? `ودیعه ${prop.deposit}`
+                      : "توافقی"
+                    : prop.totalPrice
+                    ? formatPersianNumber(prop.totalPrice)
+                    : "توافقی";
+
                 return (
-                  <div
+                  <YkManagedPropertyCard
                     key={prop.id}
-                    className="rounded-3xl bg-slate-900/60 border border-slate-800 overflow-hidden flex flex-col justify-between hover:border-emerald-500/40 transition-all group shadow-md"
-                  >
-                    <div className="relative h-48 w-full bg-slate-950 overflow-hidden">
-                      <Image
-                        src={displayImg}
-                        alt={prop.title}
-                        fill
-                        className="object-cover group-hover:scale-105 transition-transform duration-300"
+                    id={prop.id}
+                    href={`/property/${prop.id}`}
+                    editHref={`/property/${prop.id}/edit`}
+                    title={prop.title}
+                    imageSrc={displayImg}
+                    dealBadge={dealBadge}
+                    dealTone={dealTone}
+                    district={prop.district}
+                    address={prop.address}
+                    metaLine={`${formatPersianNumber(prop.meters)} متر${prop.bedrooms > 0 ? ` • ${formatPersianNumber(prop.bedrooms)} خواب` : ""}${prop.floor !== undefined && prop.floor > 0 ? ` • ط ${formatPersianNumber(prop.floor)}` : ""}`}
+                    priceLabel={priceLabel}
+                    priceUnit={prop.type !== "rent" && prop.totalPrice ? "تومان" : undefined}
+                    postedTime={formatRelativePostedTime(prop.createdAt)}
+                    statusSlot={
+                      <PropertySoldToggleButton
+                        propertyId={prop.id}
+                        currentStatus={prop.moderationStatus}
+                        compact
+                        onStatusChanged={(nextStatus, msg) => {
+                          setOwnedProperties((prev) =>
+                            prev.map((item) =>
+                              item.id === prop.id
+                                ? { ...item, moderationStatus: nextStatus }
+                                : item
+                            )
+                          );
+                          setActionToast(msg);
+                        }}
                       />
-
-                      <div className="absolute top-2.5 inset-x-2.5 flex items-start justify-between gap-2 pointer-events-none">
-                        <span
-                          title={prop.district}
-                          className="px-2.5 py-1 rounded-xl bg-slate-950/85 backdrop-blur-md text-[11px] font-bold text-amber-400 border border-slate-800 max-w-full truncate"
-                        >
-                          {prop.district}
-                        </span>
-                      </div>
-
-                      <div className="absolute bottom-2.5 inset-x-2.5 flex flex-wrap items-center gap-1.5 pointer-events-none">
-                        <span className="px-2 py-0.5 rounded-lg bg-emerald-500 text-slate-950 text-[10px] font-black">
-                          {prop.type === "rent"
-                            ? "رهن و اجاره"
-                            : prop.type === "barter"
-                            ? "تهاتر"
-                            : prop.type === "partnership"
-                            ? "مشارکت"
-                            : "فروش نقدی"}
-                        </span>
-                        {prop.isBarter && prop.type !== "barter" && (
-                          <span className="px-2 py-0.5 rounded-lg bg-amber-500 text-slate-950 text-[10px] font-black">
-                            پذیرش تهاتر
-                          </span>
-                        )}
-                        {prop.isPartnership && prop.type !== "partnership" && (
-                          <span className="px-2 py-0.5 rounded-lg bg-purple-500 text-white text-[10px] font-black">
-                            مشارکت در ساخت
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
-                      <div>
-                        <h4 className="text-sm font-bold text-white line-clamp-1 group-hover:text-emerald-400 transition-colors">
-                          {prop.title}
-                        </h4>
-                        <p className="text-xs text-slate-400 line-clamp-1 mt-1">
-                          {prop.address}
-                        </p>
-                      </div>
-
-                      {/* Property Key Details */}
-                      <div className="flex items-center justify-between text-xs py-2 px-3 rounded-xl bg-slate-950 border border-slate-800/80">
-                        <span className="text-slate-300 font-medium">
-                          {formatPersianNumber(prop.meters)} متر
-                          {prop.bedrooms > 0 && ` • ${formatPersianNumber(prop.bedrooms)} خواب`}
-                          {prop.floor !== undefined && prop.floor > 0 && ` • ط ${formatPersianNumber(prop.floor)}`}
-                        </span>
-                        <span className="font-extrabold text-amber-400">
-                          {prop.type === "rent" ? (
-                            <span className="text-[11px]">
-                              {prop.deposit ? `ودیعه ${prop.deposit}` : "ودیعه توافقی"}
-                            </span>
-                          ) : (
-                            prop.totalPrice || "قیمت توافقی"
-                          )}
-                        </span>
-                      </div>
-
-                      {/* Listing Metadata */}
-                      <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1">
-                        <span className="flex items-center gap-1">
-                          <Clock className="w-3 h-3 text-slate-400" />
-                          <span>{formatRelativePostedTime(prop.createdAt)}</span>
-                        </span>
-                        <span>شناسه: #{prop.id}</span>
-                      </div>
-
-                      {/* Action Buttons Grid */}
-                      <div className="pt-2 border-t border-slate-800/80 space-y-2">
-                        <div className="flex items-center gap-2">
-                          <Link
-                            href={`/property/${prop.id}`}
-                            className="flex-1 text-center py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold transition-all flex items-center justify-center gap-1.5"
-                          >
-                            <ExternalLink className="w-3.5 h-3.5" />
-                            <span>مشاهده در سایت</span>
-                          </Link>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setShareProperty({
-                                id: prop.id,
-                                title: prop.title,
-                                district: prop.district,
-                                priceLabel:
-                                  prop.type === "rent"
-                                    ? `رهن: ${prop.deposit || "توافقی"} / اجاره: ${prop.rent || "توافقی"}`
-                                    : prop.totalPrice || "توافقی"
-                              })
-                            }
-                            className="px-3 py-2 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/30 text-xs font-bold flex items-center justify-center gap-1 transition-all cursor-pointer"
-                            title="اشتراک‌گذاری آگهی"
-                          >
-                            <Share2 className="w-3.5 h-3.5" />
-                            <span>اشتراک</span>
-                          </button>
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                          <Link
-                            href={`/property/${prop.id}/edit`}
-                            className="flex-1 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-slate-300 border border-slate-800 hover:border-amber-500/40 text-xs font-medium flex items-center justify-center gap-1.5 transition-all"
-                          >
-                            <Edit3 className="w-3.5 h-3.5 text-amber-400" />
-                            <span>ویرایش کامل آگهی</span>
-                          </Link>
-
-                          <PropertySoldToggleButton
-                            propertyId={prop.id}
-                            currentStatus={prop.moderationStatus}
-                            onStatusChanged={(nextStatus, msg) => {
-                              setOwnedProperties((prev) =>
-                                prev.map((item) =>
-                                  item.id === prop.id
-                                    ? { ...item, moderationStatus: nextStatus }
-                                    : item
-                                )
-                              );
-                              setActionToast(msg);
-                            }}
-                          />
-
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteProperty(prop)}
-                            className="py-1.5 px-3 rounded-xl bg-slate-950 hover:bg-rose-950/40 text-slate-400 hover:text-rose-400 border border-slate-800 text-xs font-medium flex items-center justify-center gap-1 transition-all"
-                            title="حذف فایل ملکی"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span>حذف</span>
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
+                    }
+                    onShare={() =>
+                      setShareProperty({
+                        id: prop.id,
+                        title: prop.title,
+                        district: prop.district,
+                        priceLabel:
+                          prop.type === "rent"
+                            ? `رهن: ${prop.deposit || "توافقی"} / اجاره: ${prop.rent || "توافقی"}`
+                            : prop.totalPrice || "توافقی"
+                      })
+                    }
+                    onDelete={() => setConfirmDeleteProperty(prop)}
+                    deleteTitle="حذف فایل ملکی"
+                  />
                 );
               })}
             </div>
@@ -1936,5 +1694,21 @@ export default function SellerDashboardView({
         onClose={() => setShareProperty(null)}
       />
     </div>
+  );
+
+  if (standaloneMode) {
+    return mainContent;
+  }
+
+  return (
+    <WorkspaceShell
+      identity={identity}
+      groups={sellerNavGroups}
+      activeId={effectiveTab}
+      onSelect={(id) => setActiveTab(id as SellerTab)}
+      mobileQuickIds={["properties", "chat", "analytics", "settings"]}
+    >
+      {mainContent}
+    </WorkspaceShell>
   );
 }

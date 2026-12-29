@@ -63,3 +63,8 @@ export function isUserTyping(conversationId: string, userId: string): boolean {
   }
   return true;
 }
+
+export function getChatTypingStoreStats(): { keys: number; maxKeys: number } {
+  const store = globalForTyping.__yekhooneChatTyping;
+  return { keys: store ? store.size : 0, maxKeys: MAX_TYPING_ENTRIES };
+}

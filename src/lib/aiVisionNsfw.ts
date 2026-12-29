@@ -1,6 +1,7 @@
 import path from "node:path";
 import fs from "node:fs/promises";
 import { safeResolveInside } from "./fileSecurity";
+import { recordAiScanTelemetry } from "./telemetry/telemetryStore";
 
 export const NSFW_MODEL_ID = "AdamCodd/vit-base-nsfw-detector";
 export const NSFW_FLAG_THRESHOLD = 0.55;
@@ -171,6 +172,9 @@ export async function scanPropertyImagesForNsfw(
 
   if (localItems.length === 0) return result;
 
+  const scanStartMs = performance.now();
+  let scanFailed = false;
+
   for (const item of localItems) {
     try {
       await fs.access(item.filePath);
@@ -192,9 +196,11 @@ export async function scanPropertyImagesForNsfw(
       console.error("NSFW scan error for", item.url, msg);
       result.available = false;
       result.error = msg;
+      scanFailed = true;
       break;
     }
   }
 
+  recordAiScanTelemetry(performance.now() - scanStartMs, scanFailed);
   return result;
 }

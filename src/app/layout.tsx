@@ -145,18 +145,18 @@ export default async function RootLayout({
   return (
     <html
       lang="fa"
-      dir="rtl"
+      dir="ltr"
       className={`${vazirmatn.variable} ${iranNastaliq.variable} h-full antialiased`}
       suppressHydrationWarning
     >
       <head>
         <link rel="icon" href={effective.config.header.logoUrl || "/logo.jpg"} />
-        <meta name="theme-color" content="#1e1b4b" />
+        <meta name="theme-color" content="#070b14" />
       </head>
       <body
         dir="rtl"
         suppressHydrationWarning
-        className="min-h-full flex flex-col font-sans bg-slate-950 text-slate-100 selection:bg-amber-500 selection:text-slate-950"
+        className="min-h-full flex flex-col font-sans yk-atmosphere-bg selection:bg-amber-500 selection:text-slate-950"
       >
         {!isStealthAdminRoute && (
           <script

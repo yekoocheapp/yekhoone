@@ -29,6 +29,7 @@ import {
 import { sanitizePartnershipTermsForDb } from "@/lib/partnershipSpecs";
 import { pingIndexNow, revalidateSeoRoutes } from "@/lib/seo/indexNow";
 import { buildPropertyUrl } from "@/lib/seo/seoConfig";
+import { recordApiTelemetry } from "@/lib/telemetry/telemetryStore";
 
 const ALLOWED_CREATOR_ROLES = ["buyer", "seller", "developer", "agent", "agency", "admin"];
 const ALLOWED_DEAL_TYPES = ["sale", "rent", "barter", "partnership"];
@@ -62,6 +63,8 @@ function isValidMonetaryInput(val: unknown): boolean {
 }
 
 export async function GET(request: Request) {
+  const reqStart = performance.now();
+  let statusCode = 200;
   try {
     const currentUser = await getCurrentUser();
     const { searchParams } = new URL(request.url);
@@ -401,11 +404,19 @@ export async function GET(request: Request) {
       properties: rankedProperties
     });
   } catch (error: unknown) {
+    statusCode = 500;
     console.error("GET Properties Error:", error);
     return NextResponse.json(
       { error: "خطایی هنگام واکشی فایل‌های ملکی رخ داد." },
       { status: 500 }
     );
+  } finally {
+    recordApiTelemetry({
+      domain: "listings_search",
+      route: "/api/properties",
+      durationMs: performance.now() - reqStart,
+      statusCode,
+    });
   }
 }
 

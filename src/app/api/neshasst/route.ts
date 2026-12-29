@@ -23,11 +23,15 @@ import {
   type NeshasstRoomMode
 } from "@/lib/neshasstAuth";
 import { normalizeIranMobile } from "@/data/iranLocations";
+import { recordApiTelemetry } from "@/lib/telemetry/telemetryStore";
 
 export async function GET() {
+  const reqStart = performance.now();
+  let statusCode = 200;
   try {
     const user = await getCurrentUser();
     if (!user) {
+      statusCode = 401;
       return NextResponse.json(
         { error: "برای مشاهده جلسات نشست، لطفاً ابتدا وارد حساب کاربری خود شوید." },
         { status: 401 }
@@ -176,8 +180,16 @@ export async function GET() {
       sessions: sanitizedSessions
     });
   } catch (error: unknown) {
+    statusCode = 500;
     console.error("GET /api/neshasst error:", error);
     return NextResponse.json({ error: "خطا در دریافت لیست نشست‌های آنلاین" }, { status: 500 });
+  } finally {
+    recordApiTelemetry({
+      domain: "neshasst_webrtc",
+      route: "/api/neshasst",
+      durationMs: performance.now() - reqStart,
+      statusCode,
+    });
   }
 }
 

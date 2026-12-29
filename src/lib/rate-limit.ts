@@ -140,6 +140,13 @@ export function getClientIp(request: Request): string {
 }
 
 /**
+ * Returns lightweight store occupancy stats for telemetry/scale monitoring.
+ */
+export function getRateLimitStoreStats(): { keys: number; maxKeys: number } {
+  return { keys: rateLimitStore.size, maxKeys: MAX_STORE_KEYS };
+}
+
+/**
  * Clear rate limit store (for test suite execution).
  */
 export function resetRateLimitsForTesting(): void {

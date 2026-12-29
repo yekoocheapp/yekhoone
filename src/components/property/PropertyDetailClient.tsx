@@ -54,11 +54,14 @@ import {
   Lock,
   Flag,
   Edit3,
-  Users
+  Users,
+  X,
+  TrendingUp
 } from "lucide-react";
 import VirtualTourViewer from "@/components/VirtualTourViewer";
 import VideoTourPlayer from "@/components/VideoTourPlayer";
 import NotificationBell from "@/components/NotificationBell";
+import UnifiedHeader from "@/components/layout/UnifiedHeader";
 import PropertyChatModal from "@/components/PropertyChatModal";
 import ReportViolationModal from "@/components/ReportViolationModal";
 import AvailabilityReportModal from "@/components/AvailabilityReportModal";
@@ -97,6 +100,7 @@ export default function PropertyDetailClient({
   const mortgageCalcEnabled = isModuleEnabled("mortgageCalculator");
 
   const [activeImageIndex, setActiveImageIndex] = useState<number>(0);
+  const [lightboxOpen, setLightboxOpen] = useState<boolean>(false);
   const [phoneRevealed, setPhoneRevealed] = useState<boolean>(false);
   const [bookingModalOpen, setBookingModalOpen] = useState<boolean>(false);
   const [bookingSuccess, setBookingSuccess] = useState<boolean>(false);
@@ -190,6 +194,15 @@ export default function PropertyDetailClient({
     loadProperty();
     return () => { isMounted = false; };
   }, [id]);
+
+  useEffect(() => {
+    if (!lightboxOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLightboxOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [lightboxOpen]);
 
   if (loading && !property) {
     return (
@@ -314,52 +327,8 @@ export default function PropertyDetailClient({
   // Similar properties are loaded dynamically from /api/properties above (no static mock fallback)
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
-      {/* Top Bar Navigation */}
-      <header className="sticky top-0 z-40 bg-slate-950/90 backdrop-blur-md border-b border-slate-800/80 px-4 lg:px-8 py-3">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <Link
-              href="/"
-              className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-amber-500/40 text-xs sm:text-sm font-bold text-slate-200 hover:text-amber-300 transition-all shrink-0 group"
-            >
-              <ArrowRight className="w-4 h-4 text-amber-400 group-hover:-translate-x-0.5 transition-transform" />
-              <span>بازگشت به جستجوی املاک</span>
-            </Link>
-
-            <Link
-              href="/"
-              className="hidden sm:inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl hover:bg-slate-900/80 transition-colors shrink-0"
-            >
-              <div className="relative w-7 h-7 rounded-lg overflow-hidden border border-amber-500/30">
-                <Image src="/logo.jpg" alt="یه خونه" fill className="object-cover" />
-              </div>
-              <span className="text-sm font-black text-amber-400">یه خونه</span>
-            </Link>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <NotificationBell align="left" />
-            {baseUser && currentRole !== "guest" ? (
-              <Link
-                href="/profile"
-                className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-amber-500/40 text-xs font-bold text-slate-200 hover:text-white transition-all"
-              >
-                <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                <span className="max-w-[110px] truncate">{baseUser.fullName || "پروفایل من"}</span>
-              </Link>
-            ) : (
-              <Link
-                href="/auth"
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-200 hover:text-amber-300 transition-all"
-              >
-                <User className="w-3.5 h-3.5 text-amber-400" />
-                <span>ورود / ثبت‌نام</span>
-              </Link>
-            )}
-          </div>
-        </div>
-      </header>
+    <div className="min-h-screen yk-atmosphere-bg flex flex-col font-sans">
+      <UnifiedHeader variant="detail" />
 
       {/* Main Content */}
       <main className="max-w-7xl mx-auto px-4 lg:px-8 py-6 flex-1 w-full">
@@ -487,162 +456,296 @@ export default function PropertyDetailClient({
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           {/* Column 1 & 2: Gallery & Details */}
           <div className="lg:col-span-2 space-y-6">
-            {/* Enterprise Media Mode Switcher (Zero clipping, full wrap & breathing room) */}
-            <div className="bg-slate-900/95 border border-slate-800 p-3 rounded-2xl shadow-xl space-y-2.5">
+            {/* Media Mode Switcher (Obsidian 2100 Glass Dock) */}
+            <div className="yk-glass-2 p-3 rounded-2xl space-y-2.5">
               <div className="flex flex-wrap items-center gap-2">
-                {/* Mode 1: Static Photos */}
                 <button
                   type="button"
                   onClick={() => setMediaMode("photos")}
                   className={`inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
-                    mediaMode === "photos"
-                      ? "bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20"
-                      : "bg-slate-950/80 text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800/80"
+                    mediaMode === "photos" ? "yk-btn-gold" : "yk-btn-glass"
                   }`}
                 >
                   <ImageIcon className="w-4 h-4 shrink-0" />
                   <span>تصاویر ({formatPersianNumber(propertyImages.length)})</span>
                 </button>
 
-                {/* Mode 2: Video Walkthrough */}
                 <button
                   type="button"
                   onClick={() => setMediaMode("video")}
                   className={`inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
-                    mediaMode === "video"
-                      ? "bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20"
-                      : "bg-slate-950/80 text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800/80"
+                    mediaMode === "video" ? "yk-btn-gold" : "yk-btn-glass"
                   }`}
                 >
-                  <Video className={`w-4 h-4 shrink-0 ${mediaMode === "video" ? "text-slate-950" : "text-red-400"}`} />
+                  <Video className="w-4 h-4 shrink-0" />
                   <span>ویدیو تور ملک</span>
-                  <span
-                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold border ${
-                      mediaMode === "video"
-                        ? "bg-slate-950/20 text-slate-950 border-slate-950/30"
-                        : "bg-red-500/15 text-red-400 border-red-500/30"
-                    }`}
-                  >
+                  <span className="px-1.5 py-0.5 rounded-md text-[10px] font-black border border-current/25">
                     4K
                   </span>
                 </button>
 
-                {/* Mode 3: 360 Virtual Tour */}
                 <button
                   type="button"
                   onClick={() => setMediaMode("tour360")}
                   className={`inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
                     mediaMode === "tour360"
-                      ? "bg-gradient-to-l from-indigo-500 via-purple-500 to-amber-500 text-white shadow-lg shadow-indigo-500/25"
-                      : "bg-slate-950/80 text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800/80"
+                      ? "bg-gradient-to-l from-sky-500 to-indigo-500 text-white shadow-lg shadow-sky-500/25"
+                      : "yk-btn-glass"
                   }`}
                 >
-                  <Eye className={`w-4 h-4 shrink-0 ${mediaMode === "tour360" ? "text-white" : "text-amber-400"}`} />
+                  <Eye className="w-4 h-4 shrink-0" />
                   <span>تور مجازی ۳۶۰°</span>
-                  <span
-                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold border ${
-                      mediaMode === "tour360"
-                        ? "bg-white/20 text-white border-white/30"
-                        : "bg-amber-500/15 text-amber-300 border-amber-500/30"
-                    }`}
-                  >
-                    فوق‌پیشرفته
-                  </span>
                 </button>
 
-                {/* Mode 4: Smart Map (Only when location is not hidden) */}
                 {property.locationVisibility !== "hidden" && (
                   <Link
                     href={`/map?propertyId=${property.id}`}
-                    className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap bg-slate-950/80 text-amber-400 hover:text-white hover:bg-slate-800 border border-amber-500/30 shadow-sm"
+                    className="yk-btn-glass inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap"
+                    style={{ color: "var(--yk-sapphire)" }}
                   >
-                    <Building2 className="w-4 h-4 text-amber-400 shrink-0" />
+                    <Building2 className="w-4 h-4 shrink-0" />
                     <span>نمایش روی نقشه</span>
                   </Link>
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/70 text-[11px] text-slate-400 px-1">
+              <div
+                className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t text-[11px] px-1"
+                style={{ borderColor: "var(--yk-border)", color: "var(--yk-ink-3)" }}
+              >
                 <span className="inline-flex items-center gap-1.5">
-                  <SparklesIcon className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>بازدید هوشمند بدون نیاز به حضور فیزیکی</span>
+                  <SparklesIcon className="w-3.5 h-3.5 shrink-0" style={{ color: "var(--yk-gold)" }} />
+                  <span>بازدید هوشمند بدون نیاز به حضور فیزیکی — روی هر تصویر کلیک کنید</span>
                 </span>
-                <span className="text-slate-500 hidden sm:inline">
-                  نمایش تمام‌صفحه و تعاملی
-                </span>
+                <span className="hidden sm:inline">نمایش تمام‌صفحه سینمایی</span>
               </div>
             </div>
 
-            {/* Media Mode 1: Static Photos Gallery */}
+            {/* Media Mode 1: Asymmetrical Bento Architectural Gallery */}
             {mediaMode === "photos" && (
-              <div className="bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden p-2 sm:p-3 shadow-xl animate-in fade-in duration-200">
-                {/* Main Image */}
-                <div className="relative h-72 sm:h-96 md:h-[420px] w-full rounded-2xl overflow-hidden bg-slate-950">
-                  <Image
-                    src={propertyImages[activeImageIndex] || propertyImages[0]}
-                    alt={property.title}
-                    fill
-                    className="object-cover"
-                    priority
-                  />
+              <div className="yk-glass-1 rounded-3xl overflow-hidden p-2.5 sm:p-3 animate-in fade-in duration-200">
+                {propertyImages.length >= 3 ? (
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+                    {/* Hero Main Photo (7 cols) */}
+                    <button
+                      type="button"
+                      onClick={() => setLightboxOpen(true)}
+                      className="md:col-span-7 relative h-[320px] sm:h-[420px] rounded-2xl overflow-hidden bg-slate-950 group cursor-zoom-in block w-full text-right"
+                    >
+                      <Image
+                        src={propertyImages[activeImageIndex] || propertyImages[0]}
+                        alt={property.title}
+                        fill
+                        sizes="(max-width: 768px) 100vw, 55vw"
+                        className="object-cover transition-transform duration-700 ease-out group-hover:scale-[1.03]"
+                        priority
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-slate-950/65 via-transparent to-transparent pointer-events-none" />
+                      <div className="yk-media-overlay absolute bottom-3 inset-x-3 flex items-center justify-between gap-2">
+                        <span className="px-3 py-1 rounded-full bg-slate-950/75 backdrop-blur-md text-[11px] font-bold border border-white/15 yk-tabular-nums">
+                          {formatPersianNumber(activeImageIndex + 1)} از {formatPersianNumber(propertyImages.length)} تصویر
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-950/75 backdrop-blur-md text-[11px] font-bold border border-[var(--yk-border-gold)] text-[var(--yk-gold)]">
+                          <Maximize2 className="w-3 h-3" />
+                          <span>تمام‌صفحه</span>
+                        </span>
+                      </div>
+                    </button>
 
-                  {/* Left/Right Navigation */}
-                  {propertyImages.length > 1 && (
-                    <>
-                      <button
-                        onClick={() =>
-                          setActiveImageIndex((prev) =>
-                            prev === 0 ? propertyImages.length - 1 : prev - 1
-                          )
-                        }
-                        className="absolute left-3 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-slate-950/70 hover:bg-slate-950 text-white backdrop-blur-md transition-all shadow-lg"
-                      >
-                        <ChevronLeft className="w-5 h-5" />
-                      </button>
-                      <button
-                        onClick={() =>
-                          setActiveImageIndex((prev) =>
-                            prev === propertyImages.length - 1 ? 0 : prev + 1
-                          )
-                        }
-                        className="absolute right-3 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-slate-950/70 hover:bg-slate-950 text-white backdrop-blur-md transition-all shadow-lg"
-                      >
-                        <ChevronRight className="w-5 h-5" />
-                      </button>
-                    </>
-                  )}
-
-                  {/* Counter Pill */}
-                  <div className="absolute bottom-4 left-4 px-3 py-1 rounded-full bg-slate-950/80 backdrop-blur-md text-white text-xs font-medium border border-white/10">
-                    {activeImageIndex + 1} از {propertyImages.length} تصویر
+                    {/* 2×2 Architectural Detail Bento Tiles (5 cols) */}
+                    <div className="md:col-span-5 grid grid-cols-2 grid-rows-2 gap-2.5 h-[220px] sm:h-[260px] md:h-[420px]">
+                      {propertyImages.slice(1, 5).map((img, offset) => {
+                        const targetIdx = offset + 1;
+                        const isLastOverflow = offset === 3 && propertyImages.length > 5;
+                        const extraCount = propertyImages.length - 5;
+                        return (
+                          <button
+                            key={targetIdx}
+                            type="button"
+                            onClick={() => {
+                              setActiveImageIndex(targetIdx);
+                              setLightboxOpen(true);
+                            }}
+                            className={`relative rounded-2xl overflow-hidden bg-slate-950 group cursor-zoom-in border transition-all ${
+                              activeImageIndex === targetIdx
+                                ? "border-[var(--yk-gold)]"
+                                : "border-white/5 hover:border-white/25"
+                            }`}
+                          >
+                            <Image
+                              src={img}
+                              alt={`نمای ${targetIdx + 1} — ${property.title}`}
+                              fill
+                              sizes="(max-width: 768px) 50vw, 22vw"
+                              className="object-cover transition-transform duration-500 group-hover:scale-105"
+                            />
+                            {isLastOverflow && (
+                              <div className="absolute inset-0 bg-slate-950/65 backdrop-blur-[2px] flex items-center justify-center">
+                                <span className="text-sm sm:text-base font-black text-white yk-tabular-nums">
+                                  +{formatPersianNumber(extraCount)} تصویر بیشتر
+                                </span>
+                              </div>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-
-                {/* Thumbnails Row */}
-                {propertyImages.length > 1 && (
-                  <div className="flex items-center gap-2 mt-3 overflow-x-auto pb-1">
-                    {propertyImages.map((img, idx) => (
-                      <button
-                        key={idx}
-                        onClick={() => setActiveImageIndex(idx)}
-                        className={`relative w-20 h-16 rounded-xl overflow-hidden shrink-0 border-2 transition-all ${
-                          activeImageIndex === idx
-                            ? "border-amber-500 scale-105 shadow-md"
-                            : "border-transparent opacity-60 hover:opacity-100"
-                        }`}
-                      >
-                        <Image
-                          src={img}
-                          alt="پیش‌نمایش تصویر"
-                          fill
-                          className="object-cover"
-                        />
-                      </button>
-                    ))}
+                ) : (
+                  <div className="relative h-72 sm:h-96 md:h-[420px] w-full rounded-2xl overflow-hidden bg-slate-950 group">
+                    <Image
+                      src={propertyImages[activeImageIndex] || propertyImages[0]}
+                      alt={property.title}
+                      fill
+                      sizes="(max-width: 1024px) 100vw, 66vw"
+                      className="object-cover cursor-zoom-in"
+                      onClick={() => setLightboxOpen(true)}
+                      priority
+                    />
+                    {propertyImages.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveImageIndex((prev) =>
+                              prev === 0 ? propertyImages.length - 1 : prev - 1
+                            )
+                          }
+                          className="absolute left-3 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-slate-950/70 hover:bg-slate-950 text-white backdrop-blur-md transition-all shadow-lg cursor-pointer"
+                        >
+                          <ChevronLeft className="w-5 h-5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveImageIndex((prev) =>
+                              prev === propertyImages.length - 1 ? 0 : prev + 1
+                            )
+                          }
+                          className="absolute right-3 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-slate-950/70 hover:bg-slate-950 text-white backdrop-blur-md transition-all shadow-lg cursor-pointer"
+                        >
+                          <ChevronRight className="w-5 h-5" />
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setLightboxOpen(true)}
+                      className="absolute bottom-4 left-4 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-950/80 backdrop-blur-md text-white text-xs font-bold border border-white/15 cursor-pointer"
+                    >
+                      <Maximize2 className="w-3.5 h-3.5 text-[var(--yk-gold)]" />
+                      <span>{formatPersianNumber(activeImageIndex + 1)} از {formatPersianNumber(propertyImages.length)}</span>
+                    </button>
                   </div>
                 )}
               </div>
             )}
+
+            {/* Market Value Intelligence Gauge (Real Comparison Against District Peers) */}
+            {!isBuyerDemand &&
+              property.type !== "rent" &&
+              property.type !== "partnership" &&
+              !property.isPartnership &&
+              displayPricePerMeter > 0 &&
+              (() => {
+                const comparablePpms = similarProperties
+                  .filter((item) => item.type !== "rent" && !item.isPartnership)
+                  .map((item) =>
+                    getEffectivePricePerMeter(item.totalPrice, item.meters, item.pricePerMeter)
+                  )
+                  .filter((v) => v > 0);
+                if (comparablePpms.length === 0) return null;
+                const avgPpm =
+                  comparablePpms.reduce((sum, val) => sum + val, 0) / comparablePpms.length;
+                const deltaPct = Math.round(((displayPricePerMeter - avgPpm) / avgPpm) * 100);
+                const positionPct = Math.min(Math.max(50 + deltaPct * 1.4, 8), 92);
+                const tone =
+                  deltaPct <= -3
+                    ? {
+                        label: `${formatPersianNumber(Math.abs(deltaPct))}٪ زیر میانگین محله — فرصت مناسب`,
+                        color: "var(--yk-emerald)",
+                        soft: "var(--yk-emerald-soft)",
+                      }
+                    : deltaPct >= 5
+                    ? {
+                        label: `${formatPersianNumber(deltaPct)}٪ بالاتر از میانگین محله`,
+                        color: "var(--yk-sapphire)",
+                        soft: "var(--yk-sapphire-soft)",
+                      }
+                    : {
+                        label: "هم‌سطح و منطبق با میانگین محله",
+                        color: "var(--yk-gold)",
+                        soft: "var(--yk-gold-soft)",
+                      };
+
+                return (
+                  <div className="yk-glass-1 rounded-2xl p-4 sm:p-5 space-y-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <div
+                          className="w-8 h-8 rounded-xl flex items-center justify-center border"
+                          style={{
+                            background: tone.soft,
+                            borderColor: "var(--yk-border)",
+                            color: tone.color,
+                          }}
+                        >
+                          <TrendingUp className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <h3 className="text-xs sm:text-sm font-black" style={{ color: "var(--yk-ink-1)" }}>
+                            قطب‌نمای ارزش بازار {property.district}
+                          </h3>
+                          <p className="text-[11px]" style={{ color: "var(--yk-ink-3)" }}>
+                            مقایسه واقعی با {formatPersianNumber(comparablePpms.length)} فایل مشابه فعال
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className="px-3 py-1 rounded-full text-[11px] font-black yk-tabular-nums"
+                        style={{ background: tone.soft, color: tone.color }}
+                      >
+                        {tone.label}
+                      </span>
+                    </div>
+
+                    <div className="relative pt-2 pb-1">
+                      <div
+                        className="h-2 rounded-full w-full"
+                        style={{
+                          background:
+                            "linear-gradient(to left, #38bdf8 0%, #e8b95b 50%, #10b981 100%)",
+                          opacity: 0.78,
+                        }}
+                      />
+                      <span
+                        className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rounded-full border-2 border-white shadow-lg transition-all duration-500"
+                        style={{
+                          left: `${positionPct}%`,
+                          background: tone.color,
+                          boxShadow: `0 0 14px ${tone.color}`,
+                        }}
+                      />
+                    </div>
+
+                    <div
+                      className="flex items-center justify-between text-[11px] yk-tabular-nums"
+                      style={{ color: "var(--yk-ink-2)" }}
+                    >
+                      <span>
+                        متری این ملک:{" "}
+                        <strong style={{ color: "var(--yk-gold)" }}>
+                          {formatPersianNumber(displayPricePerMeter)} تومان
+                        </strong>
+                      </span>
+                      <span>
+                        میانگین مشابه:{" "}
+                        <strong>{formatPersianNumber(Math.round(avgPpm))} تومان</strong>
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
 
             {/* Media Mode 2: Video Walkthrough */}
             {mediaMode === "video" && (
@@ -1042,10 +1145,10 @@ export default function PropertyDetailClient({
             )}
           </div>
 
-          {/* Column 3: Sticky Pricing & Agent Card */}
+          {/* Column 3: Sticky Glass Private Concierge Dock */}
           <div className="space-y-6">
             {/* Price Box */}
-            <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-xl sticky top-20">
+            <div className="yk-glass-2 rounded-3xl p-6 shadow-2xl sticky top-20 border-[var(--yk-border-gold)]/30">
               <div className="mb-6 pb-6 border-b border-slate-800">
                 <span className="text-xs text-slate-400 block mb-1">شرایط مالی و حقوقی قرارداد</span>
                 {property.type === "partnership" || property.isPartnership ? (
@@ -1624,6 +1727,100 @@ export default function PropertyDetailClient({
           </div>
         </div>
       )}
+      {/* Full-Screen Cinema Photo Lightbox */}
+      {lightboxOpen && (
+        <div
+          className="fixed inset-0 z-[95] bg-slate-950/95 backdrop-blur-2xl flex flex-col justify-between p-4 sm:p-6 animate-in fade-in duration-150"
+          onClick={() => setLightboxOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="گالری تمام‌صفحه ملک"
+        >
+          <div className="flex items-center justify-between gap-3" onClick={(e) => e.stopPropagation()}>
+            <div className="text-xs sm:text-sm font-bold text-slate-200 truncate">
+              {property.title} •{" "}
+              <span className="yk-tabular-nums" style={{ color: "var(--yk-gold)" }}>
+                {formatPersianNumber(activeImageIndex + 1)} از {formatPersianNumber(propertyImages.length)}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLightboxOpen(false)}
+              aria-label="بستن نمایش تمام‌صفحه"
+              className="w-10 h-10 rounded-full yk-btn-glass flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div
+            className="relative flex-1 my-4 flex items-center justify-center min-h-0"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="relative w-full h-full max-w-6xl max-h-[72vh] rounded-3xl overflow-hidden">
+              <Image
+                src={propertyImages[activeImageIndex] || propertyImages[0]}
+                alt={property.title}
+                fill
+                sizes="100vw"
+                className="object-contain"
+              />
+            </div>
+
+            {propertyImages.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveImageIndex((prev) =>
+                      prev === 0 ? propertyImages.length - 1 : prev - 1
+                    )
+                  }
+                  aria-label="تصویر قبلی"
+                  className="absolute left-2 sm:left-6 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full yk-glass-3 flex items-center justify-center text-white cursor-pointer hover:border-[var(--yk-gold)]"
+                >
+                  <ChevronLeft className="w-6 h-6" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveImageIndex((prev) =>
+                      prev === propertyImages.length - 1 ? 0 : prev + 1
+                    )
+                  }
+                  aria-label="تصویر بعدی"
+                  className="absolute right-2 sm:right-6 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full yk-glass-3 flex items-center justify-center text-white cursor-pointer hover:border-[var(--yk-gold)]"
+                >
+                  <ChevronRight className="w-6 h-6" />
+                </button>
+              </>
+            )}
+          </div>
+
+          {propertyImages.length > 1 && (
+            <div
+              className="flex items-center justify-center gap-2 overflow-x-auto pb-1"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {propertyImages.map((img, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => setActiveImageIndex(idx)}
+                  className={`relative w-16 h-12 rounded-xl overflow-hidden shrink-0 border-2 transition-all cursor-pointer ${
+                    activeImageIndex === idx
+                      ? "border-[var(--yk-gold)] scale-105"
+                      : "border-transparent opacity-55 hover:opacity-100"
+                  }`}
+                >
+                  <Image src={img} alt="پیش‌نمایش" fill sizes="64px" className="object-cover" />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       <PropertyShareModal
         property={
           shareModalOpen && property

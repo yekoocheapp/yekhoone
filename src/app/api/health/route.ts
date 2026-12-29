@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { maybePersistScheduledSnapshot } from "@/lib/telemetry/telemetryService";
 
 export async function GET() {
   const startTime = Date.now();
@@ -33,6 +34,9 @@ export async function GET() {
       }
     );
   }
+
+  // Fire-and-forget throttled snapshot persistence so external uptime monitors keep telemetry history alive
+  void maybePersistScheduledSnapshot();
 
   return NextResponse.json(
     {

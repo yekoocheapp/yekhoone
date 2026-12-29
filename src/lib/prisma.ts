@@ -45,8 +45,37 @@ const hasLatestModels = Boolean(
   "adminUserNote" in existingPrisma &&
   "userBlock" in existingPrisma &&
   "systemModule" in existingPrisma &&
-  "guideArticle" in existingPrisma
+  "guideArticle" in existingPrisma &&
+  "systemMetricSnapshot" in existingPrisma &&
+  "scaleAlertEvent" in existingPrisma &&
+  "scaleMonitorConfig" in existingPrisma
 );
+
+let activePgPool: Pool | undefined = globalForPrisma.pgPool;
+
+export function getPgPoolStats(): {
+  max: number;
+  totalCount: number;
+  idleCount: number;
+  waitingCount: number;
+  activeCount: number;
+} {
+  const pool = activePgPool || globalForPrisma.pgPool;
+  const max = Number(process.env.PG_POOL_MAX || 15);
+  if (!pool) {
+    return { max, totalCount: 0, idleCount: 0, waitingCount: 0, activeCount: 0 };
+  }
+  const totalCount = pool.totalCount ?? 0;
+  const idleCount = pool.idleCount ?? 0;
+  const waitingCount = pool.waitingCount ?? 0;
+  return {
+    max: pool.options?.max ?? max,
+    totalCount,
+    idleCount,
+    waitingCount,
+    activeCount: Math.max(0, totalCount - idleCount),
+  };
+}
 
 function createPrismaClient(): PrismaClient {
   const connectionString = resolvePostgresConnectionString();
@@ -61,9 +90,8 @@ function createPrismaClient(): PrismaClient {
     pool.on("error", (err) => {
       console.error("[PostgreSQL Pool] Unexpected error on idle client:", err);
     });
-    if (process.env.NODE_ENV !== "production") {
-      globalForPrisma.pgPool = pool;
-    }
+    activePgPool = pool;
+    globalForPrisma.pgPool = pool;
   }
   const adapter = new PrismaPg(pool);
   return new PrismaClient({

@@ -1,15 +1,21 @@
 @import "tailwindcss";
+@import "../styles/design-tokens.css";
 @source "../**/*.{ts,tsx}";
 
 :root {
   --font-sans: var(--font-vazirmatn), system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
+html {
+  direction: ltr;
+  overflow-x: clip;
+}
+
 body {
   font-family: var(--font-sans);
   direction: rtl;
   text-align: right;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 .font-nastaliq {
@@ -137,16 +143,16 @@ body {
 }
 
 ::-webkit-scrollbar-track {
-  background: #0f172a;
+  background: var(--yk-bg);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #334155;
+  background: var(--yk-border-strong);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #f59e0b;
+  background: var(--yk-gold);
 }
 
 /* Hide spin buttons / stepper arrows on number inputs globally */

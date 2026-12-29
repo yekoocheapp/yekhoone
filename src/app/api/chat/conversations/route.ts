@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { requireModule } from "@/lib/modules/moduleGuard";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { recordApiTelemetry } from "@/lib/telemetry/telemetryStore";
 import {
   AGENT_GUEST_RESTRICTION_MESSAGE,
   isAgentRestrictedAsGuest
@@ -65,9 +66,12 @@ async function resolvePropertyOwner(prop: {
 }
 
 export async function GET() {
+  const reqStart = performance.now();
+  let statusCode = 200;
   try {
     const user = await getCurrentUser();
     if (!user) {
+      statusCode = 401;
       return NextResponse.json(
         { error: "برای مشاهده گفتگوها، لطفاً ابتدا وارد حساب کاربری خود شوید." },
         { status: 401 }
@@ -224,11 +228,19 @@ export async function GET() {
       totalUnread
     });
   } catch (error) {
+    statusCode = 500;
     console.error("GET /api/chat/conversations error:", error);
     return NextResponse.json(
       { error: "خطا در دریافت لیست گفتگوها" },
       { status: 500 }
     );
+  } finally {
+    recordApiTelemetry({
+      domain: "chat_notifications",
+      route: "/api/chat/conversations",
+      durationMs: performance.now() - reqStart,
+      statusCode,
+    });
   }
 }
 

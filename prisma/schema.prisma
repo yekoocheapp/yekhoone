@@ -1060,3 +1060,67 @@ model GuideArticle {
   @@index([status, publishedAt])
   @@index([category, status])
 }
+
+model SystemMetricSnapshot {
+  id                String   @id @default(cuid())
+  onlineUsers       Int      @default(0)
+  liveNeshasstRooms Int      @default(0)
+  chatMessages15m   Int      @default(0)
+  rpmTotal          Float    @default(0)
+  p95LatencyMs      Float    @default(0)
+  errorRatePct      Float    @default(0)
+  dbLatencyMs       Int      @default(0)
+  dbSizeBytes       BigInt   @default(0)
+  pgPoolActive      Int      @default(0)
+  pgPoolIdle        Int      @default(0)
+  pgPoolWaiting     Int      @default(0)
+  pgPoolMax         Int      @default(15)
+  heapUsedMb        Float    @default(0)
+  rssMb             Float    @default(0)
+  eventLoopLagMs    Float    @default(0)
+  rateLimitKeys     Int      @default(0)
+  typingStoreKeys   Int      @default(0)
+  aiAvgLatencyMs    Float    @default(0)
+  aiScansLastHour   Int      @default(0)
+  overallStatus     String   @default("healthy") // healthy | warning | critical
+  domainScoresJson  String   @default("{}")
+  createdAt         DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model ScaleAlertEvent {
+  id                  String    @id @default(cuid())
+  domain              String // chat_notifications | neshasst_webrtc | ai_moderation | database_core | core_runtime
+  code                String
+  severity            String // warning | critical
+  titleFa             String
+  detailFa            String
+  recommendedActionFa String
+  metricValue         Float
+  thresholdValue      Float
+  unit                String    @default("")
+  status              String    @default("open") // open | acknowledged | resolved
+  isTest              Boolean   @default(false)
+  acknowledgedById    String?
+  acknowledgedByName  String?
+  acknowledgedAt      DateTime?
+  resolvedAt          DateTime?
+  createdAt           DateTime  @default(now())
+
+  @@index([status, createdAt])
+  @@index([code, createdAt])
+  @@index([domain, status])
+}
+
+model ScaleMonitorConfig {
+  id                      String   @id @default("global")
+  thresholdsJson          String
+  snapshotIntervalMinutes Int      @default(5)
+  retentionDays           Int      @default(30)
+  alertCooldownMinutes    Int      @default(30)
+  notifySuperAdminsInApp  Boolean  @default(true)
+  updatedById             String?
+  updatedByName           String?
+  updatedAt               DateTime @updatedAt
+}

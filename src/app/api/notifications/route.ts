@@ -1,11 +1,15 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { recordApiTelemetry } from "@/lib/telemetry/telemetryStore";
 
 export async function GET() {
+  const reqStart = performance.now();
+  let statusCode = 200;
   try {
     const user = await getCurrentUser();
     if (!user) {
+      statusCode = 401;
       return NextResponse.json(
         { error: "لطفاً ابتدا وارد حساب کاربری خود شوید." },
         { status: 401 }
@@ -53,11 +57,19 @@ export async function GET() {
       unreadCount
     });
   } catch (error) {
+    statusCode = 500;
     console.error("GET /api/notifications error:", error);
     return NextResponse.json(
       { error: "خطا در دریافت اعلان‌ها" },
       { status: 500 }
     );
+  } finally {
+    recordApiTelemetry({
+      domain: "chat_notifications",
+      route: "/api/notifications",
+      durationMs: performance.now() - reqStart,
+      statusCode,
+    });
   }
 }
 
