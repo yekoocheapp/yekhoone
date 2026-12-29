@@ -57,6 +57,8 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ["*.trycloudflare.com", "192.168.1.*", "192.168.0.*"],
   serverExternalPackages: ["pg", "@prisma/adapter-pg", "@huggingface/transformers", "onnxruntime-node", "sharp"],
   images: {
+    formats: ["image/avif", "image/webp"],
+    minimumCacheTTL: 3600,
     // Kept strictly for static local fallback SVG with forced attachment + sandbox CSP
     dangerouslyAllowSVG: true,
     contentDispositionType: "attachment",

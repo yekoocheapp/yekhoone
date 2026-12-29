@@ -37,7 +37,7 @@ export default function SubmitPropertyPage() {
 
           <Link href="/" className="flex items-center gap-2.5">
             <div className="relative w-9 h-9 rounded-xl overflow-hidden border border-amber-500/30">
-              <Image src="/logo.jpg" alt="یه خونه" fill className="object-cover" />
+              <Image src="/logo.jpg" alt="یه خونه" fill sizes="36px" className="object-cover" />
             </div>
             <span className="text-lg font-black text-amber-400">یه خونه</span>
           </Link>

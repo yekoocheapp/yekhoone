@@ -2136,6 +2136,32 @@ export default function CmsSiteControlPanel({
               />
             </div>
 
+            <div>
+              <label className="block text-slate-400 font-bold mb-1">
+                کد تأیید Google Search Console (meta google-site-verification):
+              </label>
+              <input
+                type="text"
+                dir="ltr"
+                disabled={!canEditSeo}
+                placeholder="مثال: abc123XYZ_verification_token"
+                value={workingConfig.seo.googleSiteVerification || ""}
+                onChange={(e) =>
+                  setWorkingConfig((prev) => ({
+                    ...prev,
+                    seo: {
+                      ...prev.seo,
+                      googleSiteVerification: e.target.value.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 120),
+                    },
+                  }))
+                }
+                className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white font-mono text-xs"
+              />
+              <p className="text-[11px] text-slate-500 mt-1">
+                فقط مقدار <code className="text-slate-300">content</code> تگ تأیید سرچ کنسول گوگل را وارد کنید (بدون کل تگ HTML).
+              </p>
+            </div>
+
             <label className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-950 border border-slate-800 cursor-pointer">
               <div>
                 <p className="font-bold text-white">مجوز ایندکس توسط موتورهای جستجو (Robots Index)</p>

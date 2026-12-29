@@ -119,6 +119,7 @@ export interface SiteConfigData {
     ogDescription: string;
     ogImageUrl: string;
     allowIndexing: boolean;
+    googleSiteVerification: string;
   };
 }
 
@@ -367,6 +368,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfigData = {
       "سامانه هوشمند معاملات مسکن در سراسر ایران با نقشه ۲ بعدی، تور مجازی ۳۶۰ درجه و عدالت شایسته‌محور.",
     ogImageUrl: "/tehran-night-hero.jpg",
     allowIndexing: true,
+    googleSiteVerification: "",
   },
 };
 
@@ -804,6 +806,12 @@ export function validateAndSanitizeSiteConfig(
     }
     if (typeof s.allowIndexing === "boolean") {
       base.seo.allowIndexing = s.allowIndexing;
+    }
+    if (s.googleSiteVerification !== undefined) {
+      const rawCode = String(s.googleSiteVerification ?? "").trim();
+      base.seo.googleSiteVerification = rawCode
+        .replace(/[^a-zA-Z0-9_-]/g, "")
+        .slice(0, 120);
     }
   }
 

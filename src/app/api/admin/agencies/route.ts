@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireAdminPermission, recordAuditLog } from "@/lib/admin";
+import { revalidateSeoRoutes } from "@/lib/seo/indexNow";
 
 export async function GET(request: Request) {
   try {
@@ -130,6 +131,8 @@ export async function PUT(request: Request) {
       where: { id: agencyId },
       data: updateData
     });
+
+    revalidateSeoRoutes([`/agencies/${agencyId}`, "/agencies"]);
 
     auditChanges.after = {
       isVerified: updatedAgency.isVerified,

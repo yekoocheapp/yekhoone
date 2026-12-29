@@ -14,6 +14,7 @@ import AdminOverviewPanel, {
   type AdminOverviewMetrics
 } from "@/components/profile/AdminOverviewPanel";
 import AdminModulesPanel from "@/components/profile/AdminModulesPanel";
+import AdminSeoGuidesPanel from "@/components/profile/AdminSeoGuidesPanel";
 import { useUser } from "@/context/UserContext";
 import {
   ADMIN_ROLE_META,
@@ -47,7 +48,8 @@ import {
   ShieldCheck,
   Ban,
   Trash2,
-  Wallet
+  Wallet,
+  Globe
 } from "lucide-react";
 import { formatPersianNumber } from "@/data/properties";
 
@@ -182,7 +184,7 @@ interface PropertyItem {
   totalPrice?: string | null;
   rent?: string | null;
   deposit?: string | null;
-  moderationStatus: "approved" | "pending" | "rejected" | "suspended";
+  moderationStatus: "approved" | "pending" | "rejected" | "suspended" | "sold";
   moderationComment?: string | null;
   moderationAnalysis?: ModerationAnalysisItem | null;
   user?: { id: string; fullName: string; contact: string; role: string } | null;
@@ -232,7 +234,8 @@ const MODERATION_LABELS: Record<string, { label: string; color: string }> = {
   approved: { label: "تأیید و منتشر شده", color: "bg-emerald-500/10 text-emerald-400 border-emerald-500/30" },
   pending: { label: "در انتظار ممیزی", color: "bg-amber-500/10 text-amber-400 border-amber-500/30" },
   rejected: { label: "رد انتشار", color: "bg-rose-500/10 text-rose-400 border-rose-500/30" },
-  suspended: { label: "تعلیق موقت", color: "bg-slate-500/10 text-slate-400 border-slate-500/30" }
+  suspended: { label: "تعلیق موقت", color: "bg-slate-500/10 text-slate-400 border-slate-500/30" },
+  sold: { label: "واگذار شده (آرشیو سئو)", color: "bg-sky-500/10 text-sky-300 border-sky-500/30" }
 };
 
 const REPORT_REASONS: Record<string, string> = {
@@ -271,6 +274,7 @@ export type AdminDashboardTab =
   | "finance"
   | "cms"
   | "modules"
+  | "seo_guides"
   | "users"
   | "role_requests"
   | "agencies"
@@ -1141,6 +1145,7 @@ export default function AdminDashboardView({
           { id: "finance", label: "حسابداری و مالی", icon: Wallet, allowed: hasAdminPermission(effectiveAdminRole, "finance:read") },
           { id: "cms", label: "مدیریت سایت (CMS)", icon: Sliders, allowed: hasAdminPermission(effectiveAdminRole, "cms:read") },
           { id: "modules", label: "مدیریت ماژول‌ها", icon: Cpu, allowed: hasAdminPermission(effectiveAdminRole, "modules:manage") },
+          { id: "seo_guides", label: "سئو و مجله", icon: Globe, allowed: hasAdminPermission(effectiveAdminRole, "cms:read") || hasAdminPermission(effectiveAdminRole, "cms:edit_seo") },
           { id: "users", label: "مدیریت کاربران و تیم", icon: Users, allowed: hasAdminPermission(effectiveAdminRole, "users:read") },
           { id: "role_requests", label: "درخواست‌های ارتقای رسته", icon: CheckCircle2, allowed: hasAdminPermission(effectiveAdminRole, "moderation:role_requests") },
           { id: "agencies", label: "احراز دپارتمان‌ها", icon: Building2, allowed: hasAdminPermission(effectiveAdminRole, "moderation:agencies") },
@@ -1190,6 +1195,20 @@ export default function AdminDashboardView({
       {activeTab === "modules" && hasAdminPermission(effectiveAdminRole, "modules:manage") && (
         <AdminModulesPanel showToast={(msg) => showToast(msg)} />
       )}
+
+      {/* TAB: SEO HEALTH & HOUSING GUIDE MAGAZINE */}
+      {activeTab === "seo_guides" &&
+        (hasAdminPermission(effectiveAdminRole, "cms:read") ||
+          hasAdminPermission(effectiveAdminRole, "cms:edit_seo")) && (
+          <AdminSeoGuidesPanel
+            canEditSeo={hasAdminPermission(effectiveAdminRole, "cms:edit_seo")}
+            canPublishSeo={
+              hasAdminPermission(effectiveAdminRole, "cms:publish_seo") ||
+              hasAdminPermission(effectiveAdminRole, "cms:publish")
+            }
+            showToast={(msg) => showToast(msg)}
+          />
+        )}
 
       {/* TAB: EVIDENCE ARCHIVE & BLACKLIST */}
       {activeTab === "evidence" && hasAdminPermission(effectiveAdminRole, "moderation:properties") && (
@@ -1329,6 +1348,7 @@ export default function AdminDashboardView({
                 <option value="pending">در انتظار ممیزی</option>
                 <option value="suspended">تعلیق موقت</option>
                 <option value="rejected">رد انتشار</option>
+                <option value="sold">واگذار شده (آرشیو سئو)</option>
               </select>
             </div>
           </div>

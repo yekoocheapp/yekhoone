@@ -1034,3 +1034,29 @@ model UserBlock {
   @@index([blockerId])
   @@index([blockedId])
 }
+
+model GuideArticle {
+  id              String    @id @default(cuid())
+  slug            String    @unique
+  title           String
+  excerpt         String
+  content         String
+  category        String    @default("buying_guide") // buying_guide | barter | partnership | rent | neighborhood | legal
+  coverImageUrl   String?
+  tags            String    @default("[]") // JSON array
+  relatedCity     String?
+  relatedDistrict String?
+  seoTitle        String?
+  seoDescription  String?
+  readingMinutes  Int       @default(4)
+  status          String    @default("draft") // draft | published
+  viewsCount      Int       @default(0)
+  authorId        String?
+  authorName      String    @default("تحریریه یه خونه")
+  publishedAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([status, publishedAt])
+  @@index([category, status])
+}

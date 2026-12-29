@@ -19,6 +19,10 @@ import {
 } from "@/lib/partnershipSpecs";
 import { ContactPreference, HOUR_OPTIONS } from "@/lib/contactSchedule";
 import {
+  evaluateTitleSeoQuality,
+  suggestPropertySeoTitles,
+} from "@/lib/seo/titleSuggester";
+import {
   PlusCircle,
   Building2,
   CheckCircle2,
@@ -32,7 +36,8 @@ import {
   Phone,
   MessageSquare,
   Clock,
-  ShieldCheck
+  ShieldCheck,
+  Sparkles
 } from "lucide-react";
 
 const PROPERTY_TYPE_OPTIONS = [
@@ -694,9 +699,34 @@ export default function PropertySubmissionForm({
         </label>
 
         <div>
-          <label className="block text-xs font-bold text-slate-300 mb-1.5">
-            {isDemandMode ? "عنوان آگهی درخواست شما" : "عنوان جذاب آگهی"} <span className="text-red-400">*</span>
-          </label>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+            <label className="block text-xs font-bold text-slate-300">
+              {isDemandMode ? "عنوان آگهی درخواست شما" : "عنوان جذاب آگهی"} <span className="text-red-400">*</span>
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                const suggestions = suggestPropertySeoTitles({
+                  dealType,
+                  propertyType,
+                  meters,
+                  bedrooms,
+                  age,
+                  district,
+                  city,
+                  hasParking,
+                  hasElevator,
+                  hasStorage,
+                  isDemandMode,
+                });
+                if (suggestions[0]) setTitle(suggestions[0]);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-[11px] font-bold transition-colors cursor-pointer"
+            >
+              <Sparkles className="w-3 h-3" />
+              <span>ساخت خودکار عنوان سئو‌شده</span>
+            </button>
+          </div>
           <input
             type="text"
             required
@@ -718,6 +748,52 @@ export default function PropertySubmissionForm({
             onInput={(e) => e.currentTarget.setCustomValidity("")}
             className="w-full px-4 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-white text-xs sm:text-sm focus:outline-none focus:border-amber-500 font-semibold placeholder-slate-500"
           />
+          {(() => {
+            const quality = evaluateTitleSeoQuality(title, district, meters);
+            const suggestions = suggestPropertySeoTitles({
+              dealType,
+              propertyType,
+              meters,
+              bedrooms,
+              age,
+              district,
+              city,
+              hasParking,
+              hasElevator,
+              hasStorage,
+              isDemandMode,
+            });
+            return (
+              <div className="mt-2 space-y-2">
+                <p
+                  className={`text-[11px] font-medium ${
+                    quality.level === "great"
+                      ? "text-emerald-400"
+                      : quality.level === "good"
+                      ? "text-amber-300"
+                      : "text-slate-400"
+                  }`}
+                >
+                  {quality.hint}
+                </p>
+                {suggestions.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] text-slate-500 font-bold">پیشنهاد سریع:</span>
+                    {suggestions.map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => setTitle(s)}
+                        className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 hover:border-amber-500/40 text-[11px] text-slate-300 hover:text-amber-200 transition-colors cursor-pointer"
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
 
         <div className="space-y-4">

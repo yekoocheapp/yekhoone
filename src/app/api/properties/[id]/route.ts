@@ -19,6 +19,7 @@ import { sanitizePartnershipTermsForDb } from "@/lib/partnershipSpecs";
 import { analyzeListingPure, runShadowModerationForProperty } from "@/lib/aiModerationLite";
 import { NSFW_FLAG_THRESHOLD, scanPropertyImagesForNsfw } from "@/lib/aiVisionNsfw";
 import { archivePublicUploadToEvidence, archiveTextEvidence } from "@/lib/evidenceBlacklist";
+import { revalidateSeoRoutes } from "@/lib/seo/indexNow";
 
 const ALLOWED_DEAL_TYPES = ["sale", "rent", "barter", "partnership"];
 
@@ -766,6 +767,7 @@ export async function PUT(
     });
 
     void runShadowModerationForProperty(property.id).catch(() => {});
+    revalidateSeoRoutes([`/property/${propId}`]);
 
     const resubmittedForReview = !frozenForReview && property.moderationStatus === "rejected";
     return NextResponse.json({
@@ -893,6 +895,8 @@ export async function DELETE(
       await tx.property.delete({ where: { id: propId } });
     });
 
+    revalidateSeoRoutes([`/property/${propId}`]);
+
     return NextResponse.json({
       success: true,
       message: "فایل ملکی مورد نظر با موفقیت از سامانه حذف شد."
@@ -903,5 +907,80 @@ export async function DELETE(
       { error: "خطایی هنگام حذف فایل ملکی رخ داد." },
       { status: 500 }
     );
+  }
+}
+
+export async function PATCH(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json({ error: "لطفاً ابتدا وارد حساب کاربری شوید." }, { status: 401 });
+    }
+
+    const { id } = await params;
+    const propId = Number(id);
+    if (!Number.isInteger(propId) || propId <= 0) {
+      return NextResponse.json({ error: "شناسه فایل نامعتبر است." }, { status: 400 });
+    }
+
+    const body = (await request.json().catch(() => ({}))) as { status?: string };
+    if (body.status !== "sold" && body.status !== "approved") {
+      return NextResponse.json(
+        { error: "وضعیت درخواستی نامعتبر است (فقط sold یا approved مجاز است)." },
+        { status: 400 }
+      );
+    }
+
+    const property = await prisma.property.findUnique({
+      where: { id: propId },
+      select: { id: true, userId: true, agencyId: true, moderationStatus: true },
+    });
+    if (!property) {
+      return NextResponse.json({ error: "فایل ملکی مورد نظر یافت نشد." }, { status: 404 });
+    }
+
+    const isOwner = Boolean(property.userId && property.userId === user.id);
+    const isAgencyManager = Boolean(
+      user.role === "agency" && user.agencyId && property.agencyId === user.agencyId
+    );
+    const isAdmin = user.role === "admin";
+    if (!isOwner && !isAgencyManager && !isAdmin) {
+      return NextResponse.json({ error: "شما مجاز به تغییر وضعیت این آگهی نیستید." }, { status: 403 });
+    }
+
+    // Security invariant: non-admins may only toggle between approved <-> sold
+    if (
+      !isAdmin &&
+      property.moderationStatus !== "approved" &&
+      property.moderationStatus !== "sold"
+    ) {
+      return NextResponse.json(
+        { error: "تغییر وضعیت این آگهی تا پیش از پایان بررسی مدیریت مجاز نیست." },
+        { status: 409 }
+      );
+    }
+
+    const updated = await prisma.property.update({
+      where: { id: propId },
+      data: { moderationStatus: body.status },
+      select: { id: true, moderationStatus: true },
+    });
+
+    revalidateSeoRoutes([`/property/${propId}`]);
+
+    return NextResponse.json({
+      success: true,
+      property: updated,
+      message:
+        body.status === "sold"
+          ? "آگهی با موفقیت در وضعیت «واگذار شده» قرار گرفت."
+          : "آگهی مجدداً فعال شد.",
+    });
+  } catch (error) {
+    console.error("PATCH Property Error:", error);
+    return NextResponse.json({ error: "خطا در تغییر وضعیت آگهی" }, { status: 500 });
   }
 }

@@ -16,6 +16,8 @@ import IosPwaInstallBanner from "@/components/IosPwaInstallBanner";
 import DraftPreviewBanner from "@/components/cms/DraftPreviewBanner";
 import MaintenanceGate from "@/components/cms/MaintenanceGate";
 import GlobalAnnouncementBar from "@/components/cms/GlobalAnnouncementBar";
+import { buildOrganizationAndWebSiteJsonLd } from "@/lib/seo/jsonLd";
+import { serializeJsonLd } from "@/lib/seo/seoConfig";
 import "./globals.css";
 
 const vazirmatn = Vazirmatn({
@@ -67,6 +69,22 @@ export async function generateMetadata(): Promise<Metadata> {
     metadataBase: new URL(SITE_URL),
     title: seo.siteTitle,
     description: seo.metaDescription,
+    keywords: [
+      "یه خونه",
+      "خرید آپارتمان",
+      "رهن و اجاره",
+      "تهاتر ملک",
+      "مشارکت در ساخت",
+      "نقشه هوشمند املاک",
+      "اتاق نشست آنلاین قرارداد",
+      "املاک ایران",
+    ],
+    alternates: {
+      canonical: "/",
+    },
+    ...(seo.googleSiteVerification
+      ? { verification: { google: seo.googleSiteVerification } }
+      : {}),
     robots: seo.allowIndexing
       ? { index: true, follow: true }
       : { index: false, follow: false },
@@ -140,6 +158,16 @@ export default async function RootLayout({
         suppressHydrationWarning
         className="min-h-full flex flex-col font-sans bg-slate-950 text-slate-100 selection:bg-amber-500 selection:text-slate-950"
       >
+        {!isStealthAdminRoute && (
+          <script
+            type="application/ld+json"
+            dangerouslySetInnerHTML={{
+              __html: serializeJsonLd(
+                buildOrganizationAndWebSiteJsonLd(effective.config)
+              ),
+            }}
+          />
+        )}
         <PersianFormValidation />
         <CmsConfigProvider
           initialConfig={effective.config}

@@ -16,6 +16,7 @@ import MessengerAlertsPanel from "@/components/MessengerAlertsPanel";
 import { useModules } from "@/context/ModulesContext";
 import { UndoDeleteToast, type PendingUndoItem } from "@/components/UndoDeleteToast";
 import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
+import PropertySoldToggleButton from "@/components/profile/PropertySoldToggleButton";
 import { formatRelativePostedTime } from "@/lib/relativeTime";
 import {
   Building2,
@@ -76,6 +77,7 @@ interface SellerProperty {
   createdAt?: string;
   type?: string;
   propertyType?: string;
+  moderationStatus?: string;
   meters: number;
   bedrooms: number;
   floor?: number;
@@ -1271,6 +1273,21 @@ export default function SellerDashboardView({
                             <Edit3 className="w-3.5 h-3.5 text-amber-400" />
                             <span>ویرایش کامل آگهی</span>
                           </Link>
+
+                          <PropertySoldToggleButton
+                            propertyId={prop.id}
+                            currentStatus={prop.moderationStatus}
+                            onStatusChanged={(nextStatus, msg) => {
+                              setOwnedProperties((prev) =>
+                                prev.map((item) =>
+                                  item.id === prop.id
+                                    ? { ...item, moderationStatus: nextStatus }
+                                    : item
+                                )
+                              );
+                              setActionToast(msg);
+                            }}
+                          />
 
                           <button
                             type="button"

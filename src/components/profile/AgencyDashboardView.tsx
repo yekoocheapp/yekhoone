@@ -11,6 +11,7 @@ import MessengerAlertsPanel from "@/components/MessengerAlertsPanel";
 import { useModules } from "@/context/ModulesContext";
 import { UndoDeleteToast, type PendingUndoItem } from "@/components/UndoDeleteToast";
 import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
+import PropertySoldToggleButton from "@/components/profile/PropertySoldToggleButton";
 import { formatRelativePostedTime } from "@/lib/relativeTime";
 import BrandLogoUploader from "@/components/BrandLogoUploader";
 import VerifiedBadge from "@/components/VerifiedBadge";
@@ -66,6 +67,7 @@ interface AgencyProperty {
   meters: number;
   bedrooms: number;
   createdAt?: string;
+  moderationStatus?: string;
   totalPrice?: string | null;
   deposit?: string | null;
   rent?: string | null;
@@ -1281,6 +1283,22 @@ export default function AgencyDashboardView({
                           <Edit3 className="w-3.5 h-3.5" />
                           <span>ویرایش</span>
                         </Link>
+
+                        <PropertySoldToggleButton
+                          propertyId={prop.id}
+                          currentStatus={prop.moderationStatus}
+                          compact
+                          onStatusChanged={(nextStatus, msg) => {
+                            setAgencyProperties((prev) =>
+                              prev.map((item) =>
+                                item.id === prop.id
+                                  ? { ...item, moderationStatus: nextStatus }
+                                  : item
+                              )
+                            );
+                            setSuccessToast(msg);
+                          }}
+                        />
 
                         <button
                           type="button"

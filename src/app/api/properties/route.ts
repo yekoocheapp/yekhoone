@@ -27,6 +27,8 @@ import {
   isAgentRestrictedAsGuest
 } from "@/lib/agentStatus";
 import { sanitizePartnershipTermsForDb } from "@/lib/partnershipSpecs";
+import { pingIndexNow, revalidateSeoRoutes } from "@/lib/seo/indexNow";
+import { buildPropertyUrl } from "@/lib/seo/seoConfig";
 
 const ALLOWED_CREATOR_ROLES = ["buyer", "seller", "developer", "agent", "agency", "admin"];
 const ALLOWED_DEAL_TYPES = ["sale", "rent", "barter", "partnership"];
@@ -846,6 +848,15 @@ export async function POST(request: Request) {
         }).catch(() => {});
       }
     } else {
+      const propPath = buildPropertyUrl(
+        property.id,
+        property.title,
+        property.district,
+        property.city
+      );
+      revalidateSeoRoutes([propPath]);
+      void pingIndexNow([propPath]);
+
       // Fire-and-forget omni-channel real-time alert dispatch (in-app, Telegram, Bale, Rubika, Eitaa)
       void dispatchPropertyAlerts({
         ...property,

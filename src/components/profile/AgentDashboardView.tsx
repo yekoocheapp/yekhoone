@@ -23,6 +23,7 @@ import PropertyMediaUpload from "@/components/PropertyMediaUpload";
 import PersianPriceInput from "@/components/PersianPriceInput";
 import PropertySubmissionForm from "@/components/PropertySubmissionForm";
 import BookmarkedPropertiesPanel from "@/components/profile/BookmarkedPropertiesPanel";
+import PropertySoldToggleButton from "@/components/profile/PropertySoldToggleButton";
 import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
 import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
 import MessengerAlertsPanel from "@/components/MessengerAlertsPanel";
@@ -88,6 +89,7 @@ interface AgentProperty {
   district: string;
   type?: string;
   propertyType?: string;
+  moderationStatus?: string;
   meters: number;
   bedrooms: number;
   floor?: number;
@@ -1188,6 +1190,22 @@ export default function AgentDashboardView({
                         <Edit3 className="w-3.5 h-3.5" />
                         <span>ویرایش</span>
                       </Link>
+
+                      <PropertySoldToggleButton
+                        propertyId={prop.id}
+                        currentStatus={prop.moderationStatus}
+                        compact
+                        onStatusChanged={(nextStatus, msg) => {
+                          setManagedProperties((prev) =>
+                            prev.map((item) =>
+                              item.id === prop.id
+                                ? { ...item, moderationStatus: nextStatus }
+                                : item
+                            )
+                          );
+                          setActionToast(msg);
+                        }}
+                      />
 
                       {/* Delete Button - Only shown if authenticated agent is creator/owner */}
                       {(!prop.userId || prop.userId === currentUser?.id) && (

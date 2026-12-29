@@ -4,6 +4,8 @@ import { requireAdminPermission, recordAuditLog } from "@/lib/admin";
 import { MODERATION_ENGINE_VERSION } from "@/lib/aiModerationLite";
 import { deletePropertyAndMedia } from "@/lib/evidenceBlacklist";
 import { getClientIp } from "@/lib/rate-limit";
+import { pingIndexNow, revalidateSeoRoutes } from "@/lib/seo/indexNow";
+import { buildPropertyUrl } from "@/lib/seo/seoConfig";
 
 export async function GET(request: Request) {
   try {
@@ -29,7 +31,7 @@ export async function GET(request: Request) {
       ];
     }
 
-    if (moderationStatus && ["approved", "pending", "rejected", "suspended"].includes(moderationStatus)) {
+    if (moderationStatus && ["approved", "pending", "rejected", "suspended", "sold"].includes(moderationStatus)) {
       whereClause.moderationStatus = moderationStatus;
     }
 
@@ -98,10 +100,10 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: "شناسه فایل ملکی نامعتبر است." }, { status: 400 });
     }
 
-    const validStatuses = ["approved", "pending", "rejected", "suspended"];
+    const validStatuses = ["approved", "pending", "rejected", "suspended", "sold"];
     if (!moderationStatus || !validStatuses.includes(moderationStatus)) {
       return NextResponse.json(
-        { error: "وضعیت ممیزی نامعتبر است. مقادیر مجاز: approved, pending, rejected, suspended" },
+        { error: "وضعیت ممیزی نامعتبر است. مقادیر مجاز: approved, pending, rejected, suspended, sold" },
         { status: 400 }
       );
     }
@@ -122,6 +124,19 @@ export async function PUT(request: Request) {
         moderationComment: moderationComment !== undefined ? String(moderationComment).trim() : property.moderationComment
       }
     });
+
+    const canonicalPropPath = buildPropertyUrl(
+      numPropId,
+      property.title,
+      property.district,
+      property.city
+    );
+    if (moderationStatus === "approved" && property.moderationStatus !== "approved") {
+      revalidateSeoRoutes([canonicalPropPath, `/property/${numPropId}`]);
+      void pingIndexNow([canonicalPropPath]);
+    } else if (property.moderationStatus !== moderationStatus) {
+      revalidateSeoRoutes([canonicalPropPath, `/property/${numPropId}`]);
+    }
 
     // Save human feedback sample for future local model training on 4060 Ti
     await prisma.moderationFeedback.create({
@@ -189,6 +204,8 @@ export async function PUT(request: Request) {
       message: `وضعیت ممیزی فایل با موفقیت به «${
         moderationStatus === "approved"
           ? "تأیید و انتشار عمومی"
+          : moderationStatus === "sold"
+          ? "واگذار شده (آرشیو سئو)"
           : moderationStatus === "rejected"
           ? "رد انتشار"
           : moderationStatus === "suspended"
