@@ -7,6 +7,7 @@ import { UndoDeleteToast, type PendingUndoItem } from "@/components/UndoDeleteTo
 import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
 import BrandLogoUploader from "@/components/BrandLogoUploader";
 import VerifiedBadge from "@/components/VerifiedBadge";
+import DashboardSidebarShell, { type DashboardNavGroup } from "@/components/profile/DashboardSidebarShell";
 import { useModules } from "@/context/ModulesContext";
 import { formatRelativePostedTime } from "@/lib/relativeTime";
 import {
@@ -39,10 +40,6 @@ import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
 import MessengerAlertsPanel from "@/components/MessengerAlertsPanel";
 import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
 import BookmarkedPropertiesPanel from "@/components/profile/BookmarkedPropertiesPanel";
-import WorkspaceShell, { type WorkspaceIdentity, type WorkspaceNavGroup } from "@/components/ui/WorkspaceShell";
-import YkStatCard from "@/components/ui/YkStatCard";
-import YkWorkspaceToolbar from "@/components/ui/YkWorkspaceToolbar";
-import YkManagedPropertyCard from "@/components/ui/YkManagedPropertyCard";
 
 export type DeveloperTab =
   | "projects"
@@ -84,13 +81,11 @@ interface DeveloperListing {
 interface DeveloperDashboardViewProps {
   initialTab?: DeveloperTab;
   onOpenSettings?: () => void;
-  identity?: WorkspaceIdentity;
 }
 
 export default function DeveloperDashboardView({
   initialTab = "projects",
-  onOpenSettings,
-  identity
+  onOpenSettings
 }: DeveloperDashboardViewProps = {}) {
   const { isModuleEnabled } = useModules();
   const liveChatEnabled = isModuleEnabled("liveChat");
@@ -104,8 +99,6 @@ export default function DeveloperDashboardView({
       ? "projects"
       : activeTab;
   const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [dealFilter, setDealFilter] = useState("all");
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -318,93 +311,72 @@ export default function DeveloperDashboardView({
     );
   }
 
-  const navGroups: WorkspaceNavGroup[] = [
-    {
-      id: "projects",
-      title: "مدیریت پروژه‌ها",
-      items: [
-        { id: "projects", label: "پروژه‌ها و فایل‌ها", icon: <Building2 className="w-4 h-4" />, badge: listings.length, badgeTone: "gold" },
-        { id: "portfolio", label: "رزومه و پورتفولیو", icon: <Layers className="w-4 h-4" />, badge: portfolioProjects.length, badgeTone: "emerald" },
-        ...(favoritesEnabled
-          ? [{ id: "favorites", label: "نشان‌شده‌ها", icon: <Bookmark className="w-4 h-4" /> }]
-          : []),
-      ],
-    },
-    {
-      id: "comms",
-      title: "ارتباطات",
-      items: [
-        ...(liveChatEnabled
-          ? [{ id: "chat", label: "گفتگوها و چت", icon: <MessageSquare className="w-4 h-4" /> }]
-          : []),
-        ...(botsEnabled
-          ? [{ id: "alerts", label: "ربات‌ها و گوش‌به‌زنگ", icon: <Radio className="w-4 h-4" /> }]
-          : []),
-      ],
-    },
-    {
-      id: "insights",
-      title: "تحلیل و هویت",
-      items: [
-        { id: "analytics", label: "آمار بازدید", icon: <BarChart3 className="w-4 h-4" /> },
-        { id: "legal", label: "هویت حقوقی و پروانه", icon: <Award className="w-4 h-4" /> },
-      ],
-    },
-  ];
-
-  const filteredListings = listings.filter((prop) => {
-    if (dealFilter !== "all" && prop.type !== dealFilter) return false;
-    if (searchQuery.trim()) {
-      const q = searchQuery.trim().toLowerCase();
-      return (
-        prop.title.toLowerCase().includes(q) ||
-        prop.district.toLowerCase().includes(q)
-      );
-    }
-    return true;
-  });
-
   return (
-    <WorkspaceShell
-      identity={identity}
-      groups={navGroups}
-      activeId={effectiveTab}
-      onSelect={(id) => setActiveTab(id as DeveloperTab)}
-      mobileQuickIds={["projects", "portfolio", "chat", "analytics"]}
-    >
-      {/* Unified 4-Card KPI Summary Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
-        <YkStatCard
-          label="پروژه و فایل فعال"
-          value={formatPersianNumber(listings.length)}
-          hint={companyName || "منتشرشده با برند حقوقی"}
-          icon={<Building2 className="w-4 h-4" />}
-          accent="gold"
-          sparkline={[2, 4, 3, 5, Math.max(listings.length, 1)]}
-        />
-        <YkStatCard
-          label="پروژه‌های رزومه ساخت"
-          value={formatPersianNumber(portfolioProjects.length)}
-          hint={grade}
-          icon={<Layers className="w-4 h-4" />}
-          accent="emerald"
-        />
-        <YkStatCard
-          label="واحدهای تحویل‌شده"
-          value={formatPersianNumber(completedUnitsCount)}
-          hint={yearsExperience > 0 ? `${formatPersianNumber(yearsExperience)} سال سابقه` : "ثبت در پرونده شرکت"}
-          icon={<HardHat className="w-4 h-4" />}
-          accent="sapphire"
-        />
-        <YkStatCard
-          label="وضعیت تأیید حقوقی"
-          value={isVerifiedDeveloper ? "تأیید رسمی" : "در بررسی"}
-          hint={registrationNumber ? `ثبت: ${registrationNumber}` : "پروانه انبوه‌سازی"}
-          icon={<ShieldCheck className="w-4 h-4" />}
-          accent={isVerifiedDeveloper ? "emerald" : "gold"}
-          trendLabel={isVerifiedDeveloper ? "فعال" : "تکمیل مدارک"}
-          onClick={() => setActiveTab("legal")}
-        />
+    <div className="space-y-6">
+      {/* Corporate Brand Summary Card */}
+      <div className="p-5 sm:p-6 rounded-3xl bg-gradient-to-l from-teal-950/40 via-slate-900 to-slate-950 border border-teal-500/30 shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+        <div className="flex items-start gap-4 min-w-0">
+          <div className="w-14 h-14 rounded-2xl bg-teal-500/15 border border-teal-500/40 text-teal-300 flex items-center justify-center shrink-0 overflow-hidden">
+            {logo ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={logo}
+                alt={companyName || "لوگوی شرکت سازنده"}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <HardHat className="w-7 h-7" />
+            )}
+          </div>
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-lg sm:text-xl font-black text-white truncate">
+                {companyName || "شرکت سازنده و انبوه‌ساز"}
+              </h2>
+              {isVerifiedDeveloper && (
+                <VerifiedBadge
+                  size="md"
+                  title="شرکت سازنده تأییدشده رسمی توسط سوپر ادمین"
+                />
+              )}
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-teal-500/15 text-teal-300 border border-teal-500/35">
+                {grade}
+              </span>
+              {isVerifiedDeveloper && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#1D9BF0]/15 text-sky-300 border border-[#1D9BF0]/35">
+                  <VerifiedBadge size="xs" />
+                  <span>سازنده تاییدشده</span>
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-400">
+              {legalEntityType}
+              {ceoName ? ` • مدیرعامل: ${ceoName}` : ""}
+              {registrationNumber ? ` • شماره ثبت: ${registrationNumber}` : ""}
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2.5 shrink-0">
+          <div className="px-3.5 py-2.5 rounded-2xl bg-slate-950/80 border border-slate-800 text-center">
+            <div className="text-base sm:text-lg font-black text-white">
+              {formatPersianNumber(listings.length)}
+            </div>
+            <div className="text-[10px] text-slate-400">آگهی / پروژه فعال</div>
+          </div>
+          <div className="px-3.5 py-2.5 rounded-2xl bg-slate-950/80 border border-slate-800 text-center">
+            <div className="text-base sm:text-lg font-black text-teal-400">
+              {formatPersianNumber(portfolioProjects.length)}
+            </div>
+            <div className="text-[10px] text-slate-400">پروژه رزومه</div>
+          </div>
+          <div className="px-3.5 py-2.5 rounded-2xl bg-slate-950/80 border border-slate-800 text-center">
+            <div className="text-base sm:text-lg font-black text-amber-400">
+              {formatPersianNumber(completedUnitsCount)}
+            </div>
+            <div className="text-[10px] text-slate-400">واحد تحویل‌شده</div>
+          </div>
+        </div>
       </div>
 
       {/* Feedback Alerts */}
@@ -421,95 +393,174 @@ export default function DeveloperDashboardView({
         </div>
       )}
 
-      {/* TAB 1: Active Projects & Listings */}
-      {effectiveTab === "projects" && (
-        <div className="space-y-4 animate-fadeIn">
-          <YkWorkspaceToolbar
-            searchValue={searchQuery}
-            onSearchChange={setSearchQuery}
-            searchPlaceholder="جستجو در پروژه‌ها یا محله..."
-            filters={[
-              { id: "all", label: "همه", count: listings.length },
-              { id: "sale", label: "فروش / پیش‌فروش" },
-              { id: "partnership", label: "مشارکت" },
-              { id: "barter", label: "تهاتر" },
-            ]}
-            activeFilterId={dealFilter}
-            onFilterChange={setDealFilter}
-            primaryAction={{
-              label: "ثبت پروژه یا واحد جدید",
-              href: "/submit-property",
-              icon: <PlusCircle className="w-4 h-4" />,
-            }}
-          />
+      {/* Left-Side Sidebar Navigation + Main Canvas */}
+      <DashboardSidebarShell
+        groups={(
+          [
+            {
+              id: "projects",
+              title: "پروژه‌ها و رزومه",
+              items: [
+                { id: "projects", label: "پروژه‌ها و فایل‌های فروش", icon: Building2 },
+                { id: "portfolio", label: "پورتفولیو و رزومه ساخت", icon: Layers },
+                { id: "analytics", label: "آمار بازدید", icon: BarChart3 },
+                ...(favoritesEnabled ? [{ id: "favorites", label: "نشان‌شده‌ها", icon: Bookmark }] : []),
+              ],
+            },
+            {
+              id: "comms",
+              title: "ارتباطات",
+              items: [
+                ...(liveChatEnabled ? [{ id: "chat", label: "گفتگوها و چت", icon: MessageSquare }] : []),
+                ...(botsEnabled ? [{ id: "alerts", label: "ربات‌ها و گوش‌به‌زنگ", icon: Radio }] : []),
+              ],
+            },
+            {
+              id: "legal",
+              title: "هویت حقوقی",
+              items: [
+                { id: "legal", label: "هویت حقوقی و پروانه انبوه‌سازی", icon: Award },
+              ],
+            },
+          ] as DashboardNavGroup[]
+        )}
+        activeId={effectiveTab}
+        onSelect={(id) => setActiveTab(id as DeveloperTab)}
+        accent="teal"
+        onOpenSettings={onOpenSettings}
+      >
 
-          {filteredListings.length === 0 ? (
-            <div className="yk-glass-1 text-center py-14 px-6 rounded-3xl border border-dashed space-y-3" style={{ borderColor: "var(--yk-border-strong)" }}>
-              <Building2 className="w-10 h-10 mx-auto" style={{ color: "var(--yk-gold)" }} />
-              <h4 className="text-sm font-black" style={{ color: "var(--yk-ink-1)" }}>
-                {listings.length === 0
-                  ? "هنوز پروژه یا واحدی ثبت نکرده‌اید"
-                  : "پروژه‌ای مطابق فیلتر انتخابی یافت نشد"}
-              </h4>
-              <p className="text-xs max-w-md mx-auto leading-relaxed" style={{ color: "var(--yk-ink-3)" }}>
-                اولین پروژه پیش‌فروش، واحد آماده تحویل یا پیشنهاد مشارکت در ساخت خود را ثبت کنید تا با نشان رسمی «سازنده و انبوه‌ساز» نمایش داده شود.
+      {/* TAB 1: Active Projects & Listings */}
+      {activeTab === "projects" && (
+        <div className="space-y-5 animate-fadeIn">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-black text-white">پروژه‌های پیش‌فروش، فروش و مشارکت فعال</h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                فایل‌هایی که با برند حقوقی «{companyName || "شرکت شما"}» در سامانه یه خونه منتشر شده‌اند.
+              </p>
+            </div>
+            <Link
+              href="/submit-property"
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-l from-teal-500 to-emerald-500 hover:from-teal-400 text-slate-950 font-black text-xs shadow-lg shadow-teal-500/20 self-start sm:self-auto"
+            >
+              <PlusCircle className="w-4 h-4" />
+              <span>ثبت پروژه یا واحد جدید</span>
+            </Link>
+          </div>
+
+          {listings.length === 0 ? (
+            <div className="text-center py-14 px-6 rounded-3xl bg-slate-900/40 border border-dashed border-slate-800 space-y-3">
+              <Building2 className="w-10 h-10 text-teal-400/70 mx-auto" />
+              <h4 className="text-sm font-black text-white">هنوز پروژه یا واحدی ثبت نکرده‌اید</h4>
+              <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
+                اولین پروژه پیش‌فروش، واحد آماده تحویل یا پیشنهاد مشارکت در ساخت خود را ثبت کنید تا با بج اختصاصی «سازنده و انبوه‌ساز» نمایش داده شود.
               </p>
               <Link
                 href="/submit-property"
-                className="yk-btn-gold inline-flex items-center gap-2 px-5 h-10 rounded-xl text-xs font-black"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-black text-xs"
               >
                 <PlusCircle className="w-4 h-4" />
                 <span>ثبت اولین پروژه</span>
               </Link>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-              {filteredListings.map((prop) => {
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {listings.map((prop) => {
                 const cover = prop.images?.[0] || "/property-default-cover.svg";
-                const dealTone =
-                  prop.type === "partnership"
-                    ? "emerald"
-                    : prop.type === "barter"
-                    ? "sapphire"
-                    : "gold";
-                const dealBadge =
-                  prop.type === "partnership"
-                    ? "مشارکت"
-                    : prop.type === "barter"
-                    ? "تهاتر"
-                    : prop.type === "rent"
-                    ? "رهن و اجاره"
-                    : "فروش / پیش‌فروش";
                 return (
-                  <YkManagedPropertyCard
+                  <div
                     key={prop.id}
-                    id={prop.id}
-                    href={`/property/${prop.id}`}
-                    editHref={`/property/${prop.id}/edit`}
-                    title={prop.title}
-                    imageSrc={cover}
-                    dealBadge={dealBadge}
-                    dealTone={dealTone}
-                    district={prop.district}
-                    metaLine={`${formatPersianNumber(prop.meters)} متر • ${formatPersianNumber(prop.bedrooms || 0)} خواب`}
-                    priceLabel={
-                      prop.totalPrice
-                        ? formatPersianNumber(prop.totalPrice)
-                        : "توافقی"
-                    }
-                    priceUnit={prop.totalPrice ? "تومان" : undefined}
-                    postedTime={formatRelativePostedTime(prop.createdAt)}
-                    onShare={() =>
-                      setShareProperty({
-                        id: prop.id,
-                        title: prop.title,
-                        district: prop.district,
-                        priceLabel: prop.totalPrice
-                          ? `${formatPersianNumber(prop.totalPrice)} تومان`
-                          : "توافقی"
-                      })
-                    }
-                  />
+                    className="rounded-3xl bg-slate-900/70 border border-slate-800 hover:border-teal-500/40 overflow-hidden flex flex-col justify-between transition-all group"
+                  >
+                    <div className="relative h-44 w-full bg-slate-950 overflow-hidden">
+                      <Image
+                        src={cover}
+                        alt={prop.title}
+                        fill
+                        className="object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                      <div className="absolute top-2.5 inset-x-2.5 flex items-start justify-between gap-2 pointer-events-none">
+                        <span className="px-2.5 py-1 rounded-xl bg-slate-950/85 text-[11px] font-bold text-teal-300 border border-teal-500/30 truncate">
+                          {prop.district}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-lg bg-teal-500 text-slate-950 text-[10px] font-black shrink-0">
+                          {prop.type === "partnership"
+                            ? "مشارکت"
+                            : prop.type === "barter"
+                            ? "تهاتر"
+                            : prop.type === "rent"
+                            ? "رهن و اجاره"
+                            : "فروش / پیش‌فروش"}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
+                      <div>
+                        <h4 className="text-sm font-bold text-white line-clamp-1 group-hover:text-teal-300 transition-colors">
+                          {prop.title}
+                        </h4>
+                        <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400 mt-1.5">
+                          <span className="flex items-center gap-1">
+                            <Maximize2 className="w-3.5 h-3.5 text-teal-400" />
+                            <span>{formatPersianNumber(prop.meters)} متر</span>
+                          </span>
+                          <span className="flex items-center gap-1">
+                            <MapPin className="w-3.5 h-3.5 text-slate-500" />
+                            <span>{prop.district}</span>
+                          </span>
+                          <span className="flex items-center gap-1 text-slate-500">
+                            <Clock className="w-3 h-3" />
+                            <span>{formatRelativePostedTime(prop.createdAt)}</span>
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="pt-3 border-t border-slate-800/80 flex items-center justify-between gap-2">
+                        <span className="text-xs font-black text-amber-400 truncate">
+                          {prop.totalPrice
+                            ? `${formatPersianNumber(prop.totalPrice)} تومان`
+                            : "توافقی"}
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setShareProperty({
+                                id: prop.id,
+                                title: prop.title,
+                                district: prop.district,
+                                priceLabel: prop.totalPrice
+                                  ? `${formatPersianNumber(prop.totalPrice)} تومان`
+                                  : "توافقی"
+                              })
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 text-sky-300 text-[11px] font-bold transition-colors cursor-pointer"
+                            title="اشتراک‌گذاری آگهی"
+                          >
+                            <Share2 className="w-3 h-3" />
+                            <span>اشتراک</span>
+                          </button>
+                          <Link
+                            href={`/property/${prop.id}/edit`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 text-[11px] font-bold transition-colors"
+                            title="ویرایش کامل آگهی"
+                          >
+                            <Edit3 className="w-3 h-3" />
+                            <span>ویرایش</span>
+                          </Link>
+                          <Link
+                            href={`/property/${prop.id}`}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-teal-500 hover:text-slate-950 text-slate-200 text-[11px] font-bold transition-colors"
+                          >
+                            <span>مشاهده</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </Link>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 );
               })}
             </div>
@@ -836,7 +887,7 @@ export default function DeveloperDashboardView({
             <button
               type="submit"
               disabled={saving}
-              className="yk-btn-gold inline-flex items-center gap-2 px-6 py-3 rounded-2xl font-black text-xs sm:text-sm cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-l from-teal-500 to-emerald-500 hover:from-teal-400 text-slate-950 font-black text-xs sm:text-sm shadow-lg shadow-teal-500/20 cursor-pointer disabled:opacity-50"
             >
               <Save className="w-4 h-4" />
               <span>{saving ? "در حال ذخیره..." : "ذخیره اطلاعات حقوقی سازنده"}</span>
@@ -844,6 +895,7 @@ export default function DeveloperDashboardView({
           </div>
         </form>
       )}
+      </DashboardSidebarShell>
 
       <UndoDeleteToast
         item={pendingUndoDelete}
@@ -854,6 +906,6 @@ export default function DeveloperDashboardView({
         property={shareProperty}
         onClose={() => setShareProperty(null)}
       />
-    </WorkspaceShell>
+    </div>
   );
 }

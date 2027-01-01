@@ -1,10 +1,17 @@
 "use client";
 
 import React, { useState, useEffect, useSyncExternalStore } from "react";
+import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
+  ArrowRight,
+  User,
   ShieldCheck,
   AlertCircle,
+  Phone,
+  Mail,
+  Clock,
   Sparkles,
   LogOut,
   Briefcase,
@@ -16,11 +23,17 @@ import {
   Trash2,
   CheckCircle2,
   RefreshCw,
-  HardHat
+  Bookmark,
+  HardHat,
+  MapPin,
+  Radio,
+  LifeBuoy,
+  Video
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
 import CityLocationModal from "@/components/CityLocationModal";
 import BrandLogoUploader from "@/components/BrandLogoUploader";
+import VerifiedBadge from "@/components/VerifiedBadge";
 import BuyerDashboardView from "@/components/profile/BuyerDashboardView";
 import AgentDashboardView from "@/components/profile/AgentDashboardView";
 import AgentAffiliationSettingsCard from "@/components/profile/AgentAffiliationSettingsCard";
@@ -30,8 +43,7 @@ import SellerDashboardView from "@/components/profile/SellerDashboardView";
 import DeveloperDashboardView from "@/components/profile/DeveloperDashboardView";
 import AgencyDashboardView from "@/components/profile/AgencyDashboardView";
 import AdminDashboardView from "@/components/profile/AdminDashboardView";
-import UnifiedHeader from "@/components/layout/UnifiedHeader";
-import type { WorkspaceIdentity } from "@/components/ui/WorkspaceShell";
+import NotificationBell from "@/components/NotificationBell";
 
 type SwitchableRole = "buyer" | "seller" | "developer" | "agent" | "agency";
 
@@ -50,7 +62,7 @@ function getClientRequestedTab(): string | null {
 
 export default function ProfilePage() {
   const router = useRouter();
-  const { currentRole, setCurrentRole, baseUser, activeProvince, activeCity, locationReady, logout } = useUser();
+  const { currentRole, setCurrentRole, baseUser, activeProvince, activeCity, locationReady, buyerProfile, logout } = useUser();
   const [cityModalOpen, setCityModalOpen] = useState(false);
   const requestedTab = useSyncExternalStore<string | null>(noopSubscribe, getClientRequestedTab, () => null);
   const [notifTabOverride, setNotifTabOverride] = useState<string | null>(null);
@@ -274,6 +286,7 @@ export default function ProfilePage() {
   };
 
   const currentRoleInfo = ROLE_PRESENTATION[currentRole] || ROLE_PRESENTATION.buyer;
+  const RoleIcon = currentRoleInfo.icon;
 
   // Redirect unauthenticated guests straight to homepage without rendering a guest screen
   if (!baseUser || currentRole === "guest") {
@@ -284,63 +297,241 @@ export default function ProfilePage() {
     );
   }
 
-  const workspaceIdentity: WorkspaceIdentity = {
-    fullName: baseUser?.fullName || "کاربر گرامی",
-    roleTitle: currentRoleInfo.title,
-    roleBadgeClass: currentRoleInfo.badgeColor,
-    contactLabel: baseUser?.phone || baseUser?.email || baseUser?.contact || null,
-    avatarUrl: hasCustomHeaderLogo ? settingsBrandLogo : null,
-    isVerified: isOfficiallyVerified,
-    verifiedTooltip:
-      currentRole === "admin"
-        ? "حساب رسمی مدیریت سامانه یه خونه"
-        : currentRole === "agency"
-        ? "این دپارتمان املاک توسط سوپر ادمین سامانه یه خونه تأیید رسمی شده است"
-        : currentRole === "developer"
-        ? "این شرکت سازنده توسط سوپر ادمین سامانه یه خونه تأیید رسمی شده است"
-        : "حساب کاربری تأییدشده توسط سامانه یه خونه",
-    activeCity,
-    activeProvince,
-    onChangeCity: () => setCityModalOpen(true),
-    showSupportLink: currentRole !== "admin",
-    onOpenSettings: () => {
-      setSelectedNewRole(toSwitchableRole(currentRole));
-      setRoleErrorMsg(null);
-      setRoleSuccessMsg(null);
-      setConfirmDelete(false);
-      setSettingsModalOpen(true);
-    },
-  };
-
   return (
-    <div className="min-h-screen yk-atmosphere-bg flex flex-col font-sans selection:bg-amber-500/30">
-      <UnifiedHeader
-        variant="workspace"
-        workspaceTitle={currentRoleInfo.dashboardTitle}
-        onOpenCityModal={() => setCityModalOpen(true)}
-        onOpenAdminSettings={
-          currentRole === "admin" ? () => setSettingsModalOpen(true) : undefined
-        }
-      />
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-amber-500/30">
+      {/* Top Header */}
+      <header className="sticky top-0 z-40 bg-slate-950/90 backdrop-blur-md border-b border-slate-800 px-4 sm:px-8 py-3.5">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Link
+              href="/"
+              className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-300 hover:text-white transition-all group"
+            >
+              <ArrowRight className="w-4 h-4 text-amber-400 group-hover:-translate-x-0.5 transition-transform" />
+              <span>بازگشت به سایت</span>
+            </Link>
 
-      {/* Main Container (User Identity Banner is now integrated inside WorkspaceShell Sidebar Rail) */}
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-5 lg:px-6 py-4 sm:py-6 space-y-5">
-        {/* Pending Agency Alert (kept prominent when relevant) */}
-        {isPendingAgencyAgent && (
-          <div className="rounded-2xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs font-bold text-rose-300 flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>
-              {baseUser?.agencyApprovalState === "rejected"
-                ? "درخواست املاک تأیید نشد (حالت مهمان)"
-                : "در انتظار تأیید املاک (حالت مهمان)"}
-            </span>
+            <Link href="/" className="flex items-center gap-2.5">
+              <div className="relative w-8 h-8 rounded-xl overflow-hidden border border-amber-500/30">
+                <Image src="/logo.jpg" alt="یه خونه" fill className="object-cover" />
+              </div>
+              <span className="text-base font-extrabold bg-gradient-to-l from-amber-400 to-white bg-clip-text text-transparent">
+                {currentRoleInfo.dashboardTitle}
+              </span>
+            </Link>
           </div>
-        )}
+
+          <div className="flex items-center gap-2">
+            <NotificationBell align="left" />
+            <Link
+              href="/neshasst"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-xs font-bold text-amber-200 hover:text-white transition-all shadow-sm whitespace-nowrap"
+              title="ورود به اتاق نشست آنلاین قرارداد"
+            >
+              <Video className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span className="hidden sm:inline">اتاق نشست</span>
+            </Link>
+            <a
+              href="#messenger-bots-panel"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-sky-500/40 text-xs font-semibold text-slate-300 hover:text-sky-300 transition-all shadow-sm"
+              title="اتصال ربات تلگرام، بله، روبیکا و ایتا"
+            >
+              <Radio className="w-3.5 h-3.5 text-sky-400" />
+              <span className="hidden md:inline">ربات‌های پیام‌رسان</span>
+            </a>
+            {currentRole !== "admin" && (
+              <>
+                <Link
+                  href="/support"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-sky-500/40 text-xs font-semibold text-slate-300 hover:text-sky-300 transition-all shadow-sm"
+                  title="پشتیبانی، اعتراض به تعلیق و گزارش‌های من"
+                >
+                  <LifeBuoy className="w-3.5 h-3.5 text-sky-400" />
+                  <span className="hidden lg:inline">پشتیبانی و اعتراض</span>
+                </Link>
+                <Link
+                  href="/profile/favorites"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-amber-500/40 text-xs font-semibold text-slate-300 hover:text-amber-300 transition-all shadow-sm"
+                  title="مشاهده آگهی‌های نشان‌شده"
+                >
+                  <Bookmark className="w-3.5 h-3.5 text-amber-400" />
+                  <span className="hidden sm:inline">نشان‌شده‌ها</span>
+                  {buyerProfile.favoritePropertyIds.length > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 text-[10px] font-black">
+                      {buyerProfile.favoritePropertyIds.length.toLocaleString("fa-IR")}
+                    </span>
+                  )}
+                </Link>
+              </>
+            )}
+            {/* Admin password, role changes, and deletion are strictly CLI-only (`npm run admin:manage`) */}
+            {currentRole === "admin" && (
+              <button
+                type="button"
+                onClick={() => setSettingsModalOpen(true)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-amber-500/40 text-xs font-semibold text-slate-300 hover:text-amber-300 transition-all shadow-sm cursor-pointer"
+                title="تنظیمات نشست مدیریت"
+              >
+                <Settings className="w-3.5 h-3.5 text-amber-400" />
+                <span className="hidden sm:inline">تنظیمات</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={async () => {
+                if (!window.confirm("آیا مایل به خروج از حساب کاربری خود هستید؟")) return;
+                await logout();
+              }}
+              title="خروج از حساب کاربری"
+              aria-label="خروج از حساب کاربری"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 hover:border-rose-400/50 text-xs font-bold text-rose-300 hover:text-rose-200 transition-all shadow-sm cursor-pointer whitespace-nowrap"
+            >
+              <LogOut className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">خروج</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Container */}
+      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
+        {/* User Identity Banner */}
+        <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-slate-900/90 to-slate-950 border border-slate-800 p-5 sm:p-7 shadow-xl">
+          <div className="absolute top-0 left-0 w-80 h-80 bg-amber-500/5 rounded-full blur-3xl pointer-events-none" />
+
+          <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+            {/* User / Brand Info */}
+            <div className="flex items-start sm:items-center gap-4">
+              <div
+                className={`relative w-16 h-16 sm:w-18 sm:h-18 rounded-2xl overflow-hidden flex items-center justify-center shrink-0 shadow-lg border-2 ${
+                  hasCustomHeaderLogo
+                    ? "bg-slate-950 border-sky-400/35 shadow-sky-500/10"
+                    : "bg-gradient-to-br from-amber-500 to-amber-600 text-slate-950 font-black text-2xl shadow-amber-500/20 border-amber-400/30"
+                }`}
+              >
+                {hasCustomHeaderLogo ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={settingsBrandLogo!}
+                    alt={settingsBrandName || baseUser?.fullName || "لوگو"}
+                    className="w-full h-full object-cover"
+                  />
+                ) : baseUser?.fullName ? (
+                  baseUser.fullName.charAt(0)
+                ) : (
+                  "م"
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="inline-flex items-center gap-1.5">
+                    <h1 className="text-lg sm:text-2xl font-black text-white">
+                      {baseUser?.fullName || "کاربر گرامی"}
+                    </h1>
+                    {isOfficiallyVerified && (
+                      <VerifiedBadge
+                        size="lg"
+                        title={
+                          currentRole === "admin"
+                            ? "حساب رسمی مدیریت سامانه یه خونه"
+                            : currentRole === "agency"
+                            ? "این دپارتمان املاک توسط سوپر ادمین سامانه یه خونه تأیید رسمی شده است"
+                            : currentRole === "developer"
+                            ? "این شرکت سازنده توسط سوپر ادمین سامانه یه خونه تأیید رسمی شده است"
+                            : "حساب کاربری تأییدشده توسط سامانه یه خونه"
+                        }
+                      />
+                    )}
+                  </div>
+                  <span className={`inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-xs font-black border ${currentRoleInfo.badgeColor}`}>
+                    <RoleIcon className="w-3.5 h-3.5" />
+                    {currentRoleInfo.title}
+                  </span>
+
+                  {/* True Database Verification Status */}
+                  {isPendingAgencyAgent ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/35">
+                      <AlertCircle className="w-3 h-3" />
+                      {baseUser?.agencyApprovalState === "rejected"
+                        ? "درخواست املاک تأیید نشد (حالت مهمان)"
+                        : "در انتظار تأیید املاک (حالت مهمان)"}
+                    </span>
+                  ) : isOfficiallyVerified ? (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#1D9BF0]/15 text-sky-300 border border-[#1D9BF0]/35">
+                      <VerifiedBadge size="xs" />
+                      <span>
+                        {currentRole === "admin"
+                          ? "حساب رسمی مدیریت"
+                          : currentRole === "agency"
+                          ? "دپارتمان تأییدشده"
+                          : currentRole === "developer"
+                          ? "سازنده تأییدشده"
+                          : "تأییدشده رسمی"}
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                      <AlertCircle className="w-3 h-3" />
+                      در انتظار تأیید هویت
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-4 text-xs text-slate-400">
+                  {baseUser?.phone && (
+                    <span className="flex items-center gap-1.5">
+                      <Phone className="w-3.5 h-3.5 text-slate-500" />
+                      <span dir="ltr">{baseUser.phone}</span>
+                    </span>
+                  )}
+                  {baseUser?.email && (
+                    <span className="flex items-center gap-1.5">
+                      <Mail className="w-3.5 h-3.5 text-slate-500" />
+                      <span dir="ltr">{baseUser.email}</span>
+                    </span>
+                  )}
+                  {!baseUser?.phone && !baseUser?.email && baseUser?.contact && (
+                    <span className="flex items-center gap-1.5">
+                      {baseUser.contact.includes("@") ? (
+                        <Mail className="w-3.5 h-3.5 text-slate-500" />
+                      ) : (
+                        <Phone className="w-3.5 h-3.5 text-slate-500" />
+                      )}
+                      <span dir="ltr">{baseUser.contact}</span>
+                    </span>
+                  )}
+                  <span className="flex items-center gap-1.5 text-slate-500">
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>عضویت در سامانه یه خونه</span>
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Active Province & City Switcher (Triggers Mandatory Warning Before Changing) */}
+            <div className="flex items-center gap-2.5 shrink-0">
+              <div className="px-3.5 py-2 rounded-2xl bg-slate-950/80 border border-slate-800 flex items-center gap-2 text-xs">
+                <MapPin className="w-4 h-4 text-amber-400 shrink-0" />
+                <span className="text-slate-400">شهر فعال:</span>
+                <strong className="text-white font-black">
+                  {activeProvince}، {activeCity}
+                </strong>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCityModalOpen(true)}
+                className="px-3.5 py-2 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-bold transition-all cursor-pointer whitespace-nowrap"
+              >
+                تغییر استان / شهر
+              </button>
+            </div>
+          </div>
+        </section>
 
         {/* Role Dashboard Views */}
         {currentRole === "admin" ? (
           <AdminDashboardView
-            identity={workspaceIdentity}
             initialTab={
               effectiveTab === "chat"
                 ? "chat"
@@ -358,7 +549,6 @@ export default function ProfilePage() {
             <PendingAgencyGateCard />
           ) : (
             <AgentDashboardView
-              identity={workspaceIdentity}
               initialTab={
                 effectiveTab === "chat"
                   ? "chat"
@@ -366,12 +556,17 @@ export default function ProfilePage() {
                   ? "alerts"
                   : undefined
               }
-              onOpenSettings={workspaceIdentity.onOpenSettings}
+              onOpenSettings={() => {
+                setSelectedNewRole(toSwitchableRole(currentRole));
+                setRoleErrorMsg(null);
+                setRoleSuccessMsg(null);
+                setConfirmDelete(false);
+                setSettingsModalOpen(true);
+              }}
             />
           )
         ) : currentRole === "seller" ? (
           <SellerDashboardView
-            identity={workspaceIdentity}
             initialTab={
               effectiveTab === "chat"
                 ? "chat"
@@ -379,11 +574,16 @@ export default function ProfilePage() {
                 ? "alerts"
                 : undefined
             }
-            onOpenSettings={workspaceIdentity.onOpenSettings}
+            onOpenSettings={() => {
+              setSelectedNewRole(toSwitchableRole(currentRole));
+              setRoleErrorMsg(null);
+              setRoleSuccessMsg(null);
+              setConfirmDelete(false);
+              setSettingsModalOpen(true);
+            }}
           />
         ) : currentRole === "developer" ? (
           <DeveloperDashboardView
-            identity={workspaceIdentity}
             initialTab={
               effectiveTab === "chat"
                 ? "chat"
@@ -391,11 +591,16 @@ export default function ProfilePage() {
                 ? "alerts"
                 : undefined
             }
-            onOpenSettings={workspaceIdentity.onOpenSettings}
+            onOpenSettings={() => {
+              setSelectedNewRole(toSwitchableRole(currentRole));
+              setRoleErrorMsg(null);
+              setRoleSuccessMsg(null);
+              setConfirmDelete(false);
+              setSettingsModalOpen(true);
+            }}
           />
         ) : currentRole === "agency" ? (
           <AgencyDashboardView
-            identity={workspaceIdentity}
             initialTab={
               effectiveTab === "agents"
                 ? "agents"
@@ -405,11 +610,16 @@ export default function ProfilePage() {
                 ? "alerts"
                 : undefined
             }
-            onOpenSettings={workspaceIdentity.onOpenSettings}
+            onOpenSettings={() => {
+              setSelectedNewRole(toSwitchableRole(currentRole));
+              setRoleErrorMsg(null);
+              setRoleSuccessMsg(null);
+              setConfirmDelete(false);
+              setSettingsModalOpen(true);
+            }}
           />
         ) : (
           <BuyerDashboardView
-            identity={workspaceIdentity}
             initialTab={
               effectiveTab === "chat"
                 ? "chat"

@@ -6,9 +6,7 @@ import Image from "next/image";
 import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
 import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
 import MessengerAlertsPanel from "@/components/MessengerAlertsPanel";
-import WorkspaceShell, { type WorkspaceIdentity, type WorkspaceNavGroup } from "@/components/ui/WorkspaceShell";
-import YkStatCard from "@/components/ui/YkStatCard";
-import YkButton from "@/components/ui/YkButton";
+import DashboardSidebarShell, { type DashboardNavGroup } from "@/components/profile/DashboardSidebarShell";
 import { useModules } from "@/context/ModulesContext";
 import { UndoDeleteToast, type PendingUndoItem } from "@/components/UndoDeleteToast";
 import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
@@ -219,13 +217,11 @@ interface BarterAssetData {
 interface BuyerDashboardViewProps {
   initialTab?: BuyerTab;
   standaloneMode?: boolean;
-  identity?: WorkspaceIdentity;
 }
 
 export default function BuyerDashboardView({
   initialTab = "overview",
-  standaloneMode = false,
-  identity
+  standaloneMode = false
 }: BuyerDashboardViewProps = {}) {
   const { baseUser, logout, updateBaseUser, toggleFavorite, currentRole, setCurrentRole } = useUser();
   const { isModuleEnabled } = useModules();
@@ -1084,164 +1080,175 @@ export default function BuyerDashboardView({
     );
   }
 
-  const buyerNavGroups: WorkspaceNavGroup[] = [
-    {
-      id: "workspace",
-      title: "میز کار من",
-      items: [
-        { id: "overview", label: "پیشخوان و درخواست‌ها", icon: <Sparkles className="w-4 h-4" />, badge: buyerRequests.length, badgeTone: "gold" },
-        ...(favoritesEnabled
-          ? [{ id: "favorites", label: "نشان‌شده‌ها", icon: <Bookmark className="w-4 h-4" />, badge: favorites.length, badgeTone: "emerald" as const }]
-          : []),
-        ...(savedSearchesEnabled
-          ? [{ id: "saved_searches", label: "جستجوهای ذخیره‌شده", icon: <Search className="w-4 h-4" />, badge: savedSearches.length, badgeTone: "sapphire" as const }]
-          : []),
-        ...(barterEnabled
-          ? [{ id: "barter", label: "کیف تهاتر", icon: <ArrowRightLeft className="w-4 h-4" />, badge: barterAssets.length, badgeTone: "emerald" as const }]
-          : []),
-      ],
-    },
-    {
-      id: "comms",
-      title: "ارتباطات",
-      items: [
-        ...(liveChatEnabled
-          ? [{ id: "chat", label: "گفتگوها و چت", icon: <MessageSquare className="w-4 h-4" /> }]
-          : []),
-        ...(neshasstEnabled
-          ? [{ id: "neshasst", label: "نشست‌های من", icon: <Calendar className="w-4 h-4" />, badge: neshasstSessions.length, badgeTone: "sapphire" as const }]
-          : []),
-        ...(botsEnabled
-          ? [{ id: "alerts", label: "ربات‌ها و گوش‌به‌زنگ", icon: <Radio className="w-4 h-4" /> }]
-          : []),
-      ],
-    },
-    {
-      id: "account",
-      title: "تحلیل و حساب",
-      items: [
-        { id: "analytics", label: "آمار بازدید", icon: <BarChart3 className="w-4 h-4" /> },
-        { id: "settings", label: "تنظیمات و هویت", icon: <Settings className="w-4 h-4" /> },
-      ],
-    },
-  ];
+  return (
+    <div className="space-y-6">
+      {/* Left-Side Sidebar Navigation + Main Canvas */}
+      <DashboardSidebarShell
+        groups={(
+          [
+            {
+              id: "overview",
+              title: "پیشخوان متقاضی",
+              items: [
+                { id: "overview", label: "پیشخوان و خلاصه", icon: Sparkles },
+                { id: "analytics", label: "آمار بازدید", icon: BarChart3 },
+              ],
+            },
+            {
+              id: "comms",
+              title: "ارتباطات",
+              items: [
+                ...(liveChatEnabled ? [{ id: "chat", label: "گفتگوها و چت", icon: MessageSquare }] : []),
+                ...(botsEnabled ? [{ id: "alerts", label: "ربات‌ها و گوش‌به‌زنگ", icon: Radio }] : []),
+              ],
+            },
+            {
+              id: "account",
+              title: "حساب کاربری",
+              items: [
+                { id: "settings", label: "تنظیمات و هویت", icon: Settings },
+              ],
+            },
+          ] as DashboardNavGroup[]
+        )}
+        activeId={effectiveTab}
+        onSelect={(id) => setActiveTab(id as BuyerTab)}
+        accent="amber"
+        hideSidebar={standaloneMode}
+      >
 
-  const buyerMainContent = (
-    <div className="space-y-5">
       {/* TAB: CHAT INBOX */}
       {effectiveTab === "chat" && liveChatEnabled && <ChatInboxPanel />}
 
       {/* TAB: MESSENGER BOTS & ALERTS */}
-      {effectiveTab === "alerts" && <MessengerAlertsPanel />}
+      {activeTab === "alerts" && <MessengerAlertsPanel />}
 
       {/* TAB: VIEWS ANALYTICS */}
-      {effectiveTab === "analytics" && <ViewsAnalyticsPanel />}
+      {activeTab === "analytics" && <ViewsAnalyticsPanel />}
 
       {/* TAB 1: OVERVIEW */}
-      {effectiveTab === "overview" && (
-        <div className="space-y-5 animate-fadeIn">
-          {/* Unified 4-Card KPI Summary Row */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
-            <Link href="/profile/favorites" className="block h-full">
-              <YkStatCard
-                label="نشان‌شده‌ها"
-                value={formatPersianNumber(favorites.length)}
-                hint="املاک ذخیره‌شده برای بازبینی"
-                icon={<Bookmark className="w-4 h-4" />}
-                accent="gold"
-                sparkline={[1, 3, 2, 4, Math.max(favorites.length, 1)]}
-              />
+      {activeTab === "overview" && (
+        <div className="space-y-6 animate-fadeIn">
+          {/* KPI Counters Grid */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+            {/* KPI 1: Favorites */}
+            <Link
+              href="/profile/favorites"
+              className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-amber-500/40 cursor-pointer transition-all group block"
+            >
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-xs font-semibold text-slate-400">نشان‌شده‌ها</span>
+                <div className="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center group-hover:scale-105 transition-transform">
+                  <Bookmark className="w-4 h-4" />
+                </div>
+              </div>
+              <div className="text-2xl sm:text-3xl font-black text-white">
+                {formatPersianNumber(favorites.length)}
+              </div>
+              <span className="text-[11px] text-slate-500 mt-1 block">املاک ذخیره شده برای بازبینی</span>
             </Link>
 
-            <Link href="/profile/saved-searches" className="block h-full">
-              <YkStatCard
-                label="جستجوهای ذخیره‌شده"
-                value={formatPersianNumber(savedSearches.length)}
-                hint="فیلترهای آماده با اجرای ۱ کلیکه"
-                icon={<Search className="w-4 h-4" />}
-                accent="sapphire"
-              />
+            {/* KPI 2: Saved Searches */}
+            <Link
+              href="/profile/saved-searches"
+              className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-amber-500/40 cursor-pointer transition-all group block"
+            >
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-xs font-semibold text-slate-400">جستجوهای ذخیره‌شده</span>
+                <div className="w-8 h-8 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center group-hover:scale-105 transition-transform">
+                  <Search className="w-4 h-4" />
+                </div>
+              </div>
+              <div className="text-2xl sm:text-3xl font-black text-white">
+                {formatPersianNumber(savedSearches.length)}
+              </div>
+              <span className="text-[11px] text-slate-500 mt-1 block">فیلترهای آماده با اجرای ۱ کلیکه</span>
             </Link>
 
-            <Link href="/profile/barter" className="block h-full">
-              <YkStatCard
-                label="کیف دارایی‌های تهاتر"
-                value={formatPersianNumber(barterAssets.length)}
-                hint="دارایی‌های قابل معاوضه و تهاتر"
-                icon={<ArrowRightLeft className="w-4 h-4" />}
-                accent="emerald"
-              />
+            {/* KPI 3: Barter Assets */}
+            <Link
+              href="/profile/barter"
+              className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-emerald-500/40 cursor-pointer transition-all group block"
+            >
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-xs font-semibold text-slate-400">کیف دارایی‌های تهاتر</span>
+                <div className="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center group-hover:scale-105 transition-transform">
+                  <ArrowRightLeft className="w-4 h-4" />
+                </div>
+              </div>
+              <div className="text-2xl sm:text-3xl font-black text-emerald-400">
+                {formatPersianNumber(barterAssets.length)}
+              </div>
+              <span className="text-[11px] text-slate-500 mt-1 block">دارایی‌های قابل معاوضه و تهاتر</span>
             </Link>
 
+            {/* KPI 4: Neshasst Sessions */}
             {neshasstEnabled && (
-              <Link href="/profile/neshasst" className="block h-full">
-                <YkStatCard
-                  label="جلسات نشست و قرارداد"
-                  value={formatPersianNumber(neshasstSessions.length)}
-                  hint="نشست‌های هماهنگ‌شده با دفاتر"
-                  icon={<Calendar className="w-4 h-4" />}
-                  accent="sapphire"
-                />
+              <Link
+                href="/profile/neshasst"
+                className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-amber-500/40 cursor-pointer transition-all group block"
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-semibold text-slate-400">جلسات نشست و قرارداد</span>
+                  <div className="w-8 h-8 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-400 flex items-center justify-center group-hover:scale-105 transition-transform">
+                    <Calendar className="w-4 h-4" />
+                  </div>
+                </div>
+                <div className="text-2xl sm:text-3xl font-black text-white">
+                  {formatPersianNumber(neshasstSessions.length)}
+                </div>
+                <span className="text-[11px] text-slate-500 mt-1 block">نشست‌های هماهنگ‌شده با دفاتر</span>
               </Link>
             )}
           </div>
 
           {/* Buyer Request Posts Section */}
-          <div className="yk-glass-1 p-5 sm:p-6 rounded-3xl space-y-5">
+          <div className="p-5 sm:p-6 rounded-3xl bg-slate-900/70 border border-slate-800 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
-                  <h3 className="text-base font-black" style={{ color: "var(--yk-ink-1)" }}>آگهی‌های درخواست ملک من</h3>
-                  <span
-                    className="px-2.5 py-0.5 rounded-full text-xs font-bold yk-tabular-nums"
-                    style={{ background: "var(--yk-gold-soft)", color: "var(--yk-gold)" }}
-                  >
+                  <h3 className="text-base font-black text-white">آگهی‌های درخواست ملک من</h3>
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-violet-500/15 text-violet-300 border border-violet-500/30">
                     {formatPersianNumber(buyerRequests.length)} پست فعال
                   </span>
                 </div>
-                <p className="text-xs" style={{ color: "var(--yk-ink-3)" }}>
+                <p className="text-xs text-slate-400">
                   درخواست‌های ثبت‌شده شما همزمان در صفحه اصلی سایت و در این پیشخوان به صورت پست نمایش داده می‌شوند.
                 </p>
               </div>
 
-              <YkButton
-                variant="primary"
-                size="md"
+              <button
+                type="button"
                 onClick={() => setIsRequestModalOpen(true)}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-l from-violet-500 to-purple-600 hover:from-violet-400 hover:to-purple-500 text-white text-xs font-black transition-all shadow-lg shadow-violet-500/20 shrink-0"
               >
                 <PlusCircle className="w-4 h-4" />
                 <span>ثبت آگهی متقاضی</span>
-              </YkButton>
+              </button>
             </div>
 
             {buyerRequests.length === 0 ? (
-              <div
-                className="text-center py-12 px-4 rounded-2xl border border-dashed space-y-3 max-w-lg mx-auto"
-                style={{ background: "var(--yk-surface-input)", borderColor: "var(--yk-border-strong)" }}
-              >
-                <div
-                  className="w-12 h-12 rounded-2xl flex items-center justify-center mx-auto border"
-                  style={{ background: "var(--yk-gold-soft)", borderColor: "var(--yk-border-gold)", color: "var(--yk-gold)" }}
-                >
+              <div className="text-center py-12 px-4 rounded-2xl bg-slate-950/50 border border-dashed border-slate-800 space-y-3 max-w-lg mx-auto">
+                <div className="w-12 h-12 rounded-2xl bg-violet-500/10 border border-violet-500/20 text-violet-400 flex items-center justify-center mx-auto">
                   <PlusCircle className="w-6 h-6" />
                 </div>
                 <div className="space-y-1">
-                  <h4 className="text-sm font-black" style={{ color: "var(--yk-ink-1)" }}>هنوز آگهی درخواستی ثبت نکرده‌اید</h4>
-                  <p className="text-xs leading-relaxed" style={{ color: "var(--yk-ink-3)" }}>
+                  <h4 className="text-sm font-black text-white">هنوز آگهی درخواستی ثبت نکرده‌اید</h4>
+                  <p className="text-xs text-slate-400 leading-relaxed">
                     با ثبت آگهی متقاضی، نیاز ملکی خود را مشخص کنید تا به شکل پست در پروفایل شما و صفحه اصلی منتشر شود.
                   </p>
                 </div>
-                <YkButton
-                  variant="primary"
-                  size="md"
+                <button
+                  type="button"
                   onClick={() => setIsRequestModalOpen(true)}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-l from-violet-500 to-purple-600 hover:from-violet-400 hover:to-purple-500 text-white text-xs font-black shadow-lg shadow-violet-500/20 transition-all"
                 >
                   <PlusCircle className="w-4 h-4" />
                   <span>ثبت اولین آگهی متقاضی</span>
-                </YkButton>
+                </button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                 {buyerRequests.map((req) => {
                   const dealLabel =
                     req.type === "rent"
@@ -1266,51 +1273,36 @@ export default function BuyerDashboardView({
                   return (
                     <div
                       key={req.id}
-                      className="yk-glass-2 p-5 rounded-2xl transition-all flex flex-col justify-between gap-4 hover:border-[var(--yk-border-gold)]"
+                      className="p-5 sm:p-6 rounded-3xl bg-slate-950/70 border border-violet-500/30 hover:border-violet-400/60 transition-all flex flex-col justify-between gap-4 shadow-lg"
                     >
-                      <div className="space-y-3">
+                      <div className="space-y-3.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span
-                              className="text-[11px] font-black px-2.5 py-0.5 rounded-full"
-                              style={{ background: "var(--yk-gold-soft)", color: "var(--yk-gold)" }}
-                            >
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[11px] font-black px-2.5 py-0.5 rounded-lg bg-violet-500/20 text-violet-300 border border-violet-500/30">
                               درخواست متقاضی
                             </span>
-                            <span
-                              className="text-[11px] font-bold px-2.5 py-0.5 rounded-full border"
-                              style={{ background: "var(--yk-hover-surface)", borderColor: "var(--yk-border)", color: "var(--yk-ink-2)" }}
-                            >
+                            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-lg bg-slate-800 text-slate-200 border border-slate-700">
                               {dealLabel}
                             </span>
                           </div>
-                          <span className="text-[11px] font-semibold" style={{ color: "var(--yk-ink-3)" }}>{req.propertyType}</span>
+                          <span className="text-[11px] text-slate-400 font-semibold">{req.propertyType}</span>
                         </div>
 
-                        <h4 className="text-base font-black leading-snug" style={{ color: "var(--yk-ink-1)" }}>{req.title}</h4>
+                        <h4 className="text-base font-black text-white leading-snug">{req.title}</h4>
 
-                        <div
-                          className="p-3 rounded-xl border flex items-center justify-between gap-2"
-                          style={{ background: "var(--yk-surface-input)", borderColor: "var(--yk-border)" }}
-                        >
-                          <span className="text-xs" style={{ color: "var(--yk-ink-3)" }}>بودجه:</span>
-                          <span className="text-xs sm:text-sm font-black yk-tabular-nums" style={{ color: "var(--yk-gold)" }}>{budgetDisplay}</span>
+                        <div className="p-3 rounded-2xl bg-slate-900/80 border border-slate-800 flex items-center justify-between gap-2">
+                          <span className="text-xs text-slate-400">بودجه:</span>
+                          <span className="text-xs sm:text-sm font-black text-violet-300">{budgetDisplay}</span>
                         </div>
 
-                        <div className="grid grid-cols-2 gap-2 text-xs">
-                          <div
-                            className="p-2.5 rounded-xl border flex items-center gap-1.5"
-                            style={{ background: "var(--yk-hover-surface)", borderColor: "var(--yk-border)", color: "var(--yk-ink-2)" }}
-                          >
-                            <MapPin className="w-3.5 h-3.5 shrink-0" style={{ color: "var(--yk-gold)" }} />
+                        <div className="grid grid-cols-2 gap-2.5 text-xs">
+                          <div className="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800/80 flex items-center gap-1.5 text-slate-300">
+                            <MapPin className="w-3.5 h-3.5 text-violet-400 shrink-0" />
                             <span className="truncate font-bold">{req.district}</span>
                           </div>
-                          <div
-                            className="p-2.5 rounded-xl border flex items-center gap-1.5"
-                            style={{ background: "var(--yk-hover-surface)", borderColor: "var(--yk-border)", color: "var(--yk-ink-2)" }}
-                          >
-                            <Maximize2 className="w-3.5 h-3.5 shrink-0" style={{ color: "var(--yk-sapphire)" }} />
-                            <span className="font-bold yk-tabular-nums">
+                          <div className="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800/80 flex items-center gap-1.5 text-slate-300">
+                            <Maximize2 className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                            <span className="font-bold">
                               {formatPersianNumber(req.meters)} متر •{" "}
                               {req.bedrooms > 0 ? `${formatPersianNumber(req.bedrooms)} خواب` : "بدون خواب"}
                             </span>
@@ -1318,36 +1310,36 @@ export default function BuyerDashboardView({
                         </div>
 
                         {req.description && (
-                          <p className="text-xs leading-relaxed line-clamp-2" style={{ color: "var(--yk-ink-3)" }}>{req.description}</p>
+                          <p className="text-xs text-slate-400 leading-relaxed line-clamp-2">{req.description}</p>
                         )}
                       </div>
 
-                      <div className="flex items-center justify-between text-[11px] yk-tabular-nums" style={{ color: "var(--yk-ink-3)" }}>
+                      <div className="flex items-center justify-between text-[11px] text-slate-500">
                         <span className="inline-flex items-center gap-1">
-                          <Clock className="w-3 h-3" />
+                          <Clock className="w-3 h-3 text-slate-400" />
                           <span>{formatRelativePostedTime(req.createdAt)}</span>
                         </span>
                         <span>شناسه: #{req.id}</span>
                       </div>
 
-                      {/* IMMUTABLE UNIFIED ACTION BAR: [مشاهده] [ویرایش] [اشتراک] [حذف] */}
-                      <div
-                        className="flex items-center gap-1.5 pt-3 border-t"
-                        style={{ borderColor: "var(--yk-border)" }}
-                      >
-                        <YkButton variant="secondary" size="sm" href={`/property/${req.id}`} className="flex-1">
-                          <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                          <span>مشاهده</span>
-                        </YkButton>
-                        <YkButton variant="secondary" size="sm" href={`/property/${req.id}/edit`} className="flex-1">
-                          <Edit3 className="w-3.5 h-3.5 shrink-0" />
+                      <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-800/80">
+                        <Link
+                          href={`/property/${req.id}`}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 text-violet-300 border border-violet-500/30 text-xs font-bold transition-all"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>مشاهده آگهی</span>
+                        </Link>
+                        <Link
+                          href={`/property/${req.id}/edit`}
+                          className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs font-bold transition-all"
+                          title="ویرایش درخواست ملک"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
                           <span>ویرایش</span>
-                        </YkButton>
-                        <YkButton
-                          variant="ghost"
-                          size="sm"
-                          iconOnly
-                          className="border border-[var(--yk-border)]"
+                        </Link>
+                        <button
+                          type="button"
                           onClick={() =>
                             setShareProperty({
                               id: req.id,
@@ -1356,21 +1348,20 @@ export default function BuyerDashboardView({
                               priceLabel: budgetDisplay
                             })
                           }
-                          title="اشتراک‌گذاری"
-                          aria-label="اشتراک‌گذاری"
+                          className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/30 text-xs font-bold transition-all cursor-pointer"
+                          title="اشتراک‌گذاری آگهی"
                         >
                           <Share2 className="w-3.5 h-3.5" />
-                        </YkButton>
-                        <YkButton
-                          variant="danger"
-                          size="sm"
-                          iconOnly
+                          <span>اشتراک</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => handleDeleteBuyerRequest(req.id)}
-                          title="حذف درخواست"
-                          aria-label="حذف درخواست"
+                          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 text-xs font-bold transition-all"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
-                        </YkButton>
+                          <span>حذف</span>
+                        </button>
                       </div>
                     </div>
                   );
@@ -2514,6 +2505,7 @@ export default function BuyerDashboardView({
           </div>
         </div>
       )}
+      </DashboardSidebarShell>
       {/* Modal: ثبت آگهی متقاضی */}
       {isRequestModalOpen && (
         <div
@@ -2569,21 +2561,5 @@ export default function BuyerDashboardView({
         onClose={() => setShareProperty(null)}
       />
     </div>
-  );
-
-  if (standaloneMode) {
-    return buyerMainContent;
-  }
-
-  return (
-    <WorkspaceShell
-      identity={identity}
-      groups={buyerNavGroups}
-      activeId={effectiveTab}
-      onSelect={(id) => setActiveTab(id as BuyerTab)}
-      mobileQuickIds={["overview", "favorites", "chat", "settings"]}
-    >
-      {buyerMainContent}
-    </WorkspaceShell>
   );
 }

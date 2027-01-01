@@ -151,12 +151,12 @@ export default async function RootLayout({
     >
       <head>
         <link rel="icon" href={effective.config.header.logoUrl || "/logo.jpg"} />
-        <meta name="theme-color" content="#070b14" />
+        <meta name="theme-color" content="#1e1b4b" />
       </head>
       <body
         dir="rtl"
         suppressHydrationWarning
-        className="min-h-full flex flex-col font-sans yk-atmosphere-bg selection:bg-amber-500 selection:text-slate-950"
+        className="min-h-full flex flex-col font-sans bg-slate-950 text-slate-100 selection:bg-amber-500 selection:text-slate-950"
       >
         {!isStealthAdminRoute && (
           <script

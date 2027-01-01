@@ -16,7 +16,7 @@ import AdminOverviewPanel, {
 import AdminModulesPanel from "@/components/profile/AdminModulesPanel";
 import AdminSeoGuidesPanel from "@/components/profile/AdminSeoGuidesPanel";
 import AdminScaleMonitorPanel from "@/components/profile/AdminScaleMonitorPanel";
-import WorkspaceShell, { type WorkspaceIdentity, type WorkspaceNavGroup } from "@/components/ui/WorkspaceShell";
+import DashboardSidebarShell, { type DashboardNavGroup } from "@/components/profile/DashboardSidebarShell";
 import { useUser } from "@/context/UserContext";
 import {
   ADMIN_ROLE_META,
@@ -291,12 +291,10 @@ export type AdminDashboardTab =
 
 export default function AdminDashboardView({
   initialTab = "overview",
-  adminRole: propAdminRole,
-  identity
+  adminRole: propAdminRole
 }: {
   initialTab?: AdminDashboardTab;
   adminRole?: AdminRole;
-  identity?: WorkspaceIdentity;
 } = {}) {
   const { baseUser } = useUser();
   const effectiveAdminRole: AdminRole = propAdminRole || baseUser?.adminRole || "super_admin";
@@ -756,84 +754,8 @@ export default function AdminDashboardView({
     }
   };
 
-  const adminNavGroups: WorkspaceNavGroup[] = [
-    {
-      id: "command",
-      title: "پایش و راهبری",
-      items: [
-        ...(hasAdminPermission(effectiveAdminRole, "admin:overview")
-          ? [{ id: "overview", label: "آمار کلان سامانه", icon: <ShieldAlert className="w-4 h-4" /> }]
-          : []),
-        ...(hasAdminPermission(effectiveAdminRole, "modules:manage") ||
-        hasAdminPermission(effectiveAdminRole, "admin:overview")
-          ? [{ id: "scale_radar", label: "رادار مقیاس و سلامت", icon: <Activity className="w-4 h-4" /> }]
-          : []),
-        ...(hasAdminPermission(effectiveAdminRole, "finance:read")
-          ? [{ id: "finance", label: "حسابداری و مالی", icon: <Wallet className="w-4 h-4" /> }]
-          : []),
-      ],
-    },
-    {
-      id: "moderation",
-      title: "عملیات و ممیزی",
-      items: [
-        ...(hasAdminPermission(effectiveAdminRole, "moderation:properties")
-          ? [{ id: "properties", label: "میز ممیزی املاک", icon: <FileText className="w-4 h-4" /> }]
-          : []),
-        ...(hasAdminPermission(effectiveAdminRole, "moderation:agencies")
-          ? [{ id: "agencies", label: "احراز دپارتمان‌ها", icon: <Building2 className="w-4 h-4" /> }]
-          : []),
-        ...(hasAdminPermission(effectiveAdminRole, "moderation:role_requests")
-          ? [{ id: "role_requests", label: "ارتقای رسته", icon: <CheckCircle2 className="w-4 h-4" /> }]
-          : []),
-        ...(hasAdminPermission(effectiveAdminRole, "moderation:reports")
-          ? [{ id: "reports", label: "گزارش‌های تخلف", icon: <AlertTriangle className="w-4 h-4" /> }]
-          : []),
-        ...(hasAdminPermission(effectiveAdminRole, "moderation:properties")
-          ? [{ id: "evidence", label: "بایگانی و لیست سیاه", icon: <ShieldAlert className="w-4 h-4" /> }]
-          : []),
-      ],
-    },
-    {
-      id: "platform",
-      title: "محتوا و پلتفرم",
-      items: [
-        ...(hasAdminPermission(effectiveAdminRole, "cms:read")
-          ? [{ id: "cms", label: "مدیریت سایت (CMS)", icon: <Sliders className="w-4 h-4" /> }]
-          : []),
-        ...(hasAdminPermission(effectiveAdminRole, "cms:read") ||
-        hasAdminPermission(effectiveAdminRole, "cms:edit_seo")
-          ? [{ id: "seo_guides", label: "سئو و مجله", icon: <Globe className="w-4 h-4" /> }]
-          : []),
-        ...(hasAdminPermission(effectiveAdminRole, "modules:manage")
-          ? [{ id: "modules", label: "مدیریت ماژول‌ها", icon: <Cpu className="w-4 h-4" /> }]
-          : []),
-        ...(hasAdminPermission(effectiveAdminRole, "users:read")
-          ? [{ id: "users", label: "کاربران و تیم", icon: <Users className="w-4 h-4" /> }]
-          : []),
-      ],
-    },
-    {
-      id: "comms",
-      title: "نظارت و ارتباطات",
-      items: [
-        ...(hasAdminPermission(effectiveAdminRole, "audit:read")
-          ? [{ id: "audit_logs", label: "دفترچه ثبت وقایع", icon: <History className="w-4 h-4" /> }]
-          : []),
-        { id: "chat", label: "گفتگوها و چت", icon: <MessageSquare className="w-4 h-4" /> },
-        { id: "alerts", label: "ربات‌ها و گوش‌به‌زنگ", icon: <Radio className="w-4 h-4" /> },
-      ],
-    },
-  ];
-
   return (
-    <WorkspaceShell
-      identity={identity}
-      groups={adminNavGroups}
-      activeId={activeTab}
-      onSelect={(id) => setActiveTab(id as AdminDashboardTab)}
-      mobileQuickIds={["overview", "scale_radar", "properties", "cms"]}
-    >
+    <div className="space-y-6 text-slate-100">
       {/* Toast Feedbacks */}
       {toastMessage && (
         <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/40 text-emerald-300 flex items-center justify-between gap-3 text-xs sm:text-sm animate-in fade-in">
@@ -1219,6 +1141,84 @@ export default function AdminDashboardView({
           </div>
         </div>
       )}
+
+      {/* Admin Left-Side Sidebar Navigation (RBAC-filtered, sapphire #38bdf8 headings) */}
+      <DashboardSidebarShell
+        groups={(
+          [
+            {
+              id: "reports",
+              title: "گزارش و مالی",
+              items: [
+                ...(hasAdminPermission(effectiveAdminRole, "admin:overview")
+                  ? [{ id: "overview", label: "آمار کلان سامانه", icon: ShieldAlert }]
+                  : []),
+                ...(hasAdminPermission(effectiveAdminRole, "finance:read")
+                  ? [{ id: "finance", label: "حسابداری و مالی", icon: Wallet }]
+                  : []),
+              ],
+            },
+            {
+              id: "infra",
+              title: "زیرساخت و محتوا",
+              items: [
+                ...(hasAdminPermission(effectiveAdminRole, "cms:read")
+                  ? [{ id: "cms", label: "مدیریت سایت (CMS)", icon: Sliders, highlight: true }]
+                  : []),
+                ...(hasAdminPermission(effectiveAdminRole, "modules:manage")
+                  ? [{ id: "modules", label: "مدیریت ماژول‌ها", icon: Cpu }]
+                  : []),
+                ...(hasAdminPermission(effectiveAdminRole, "modules:manage") ||
+                hasAdminPermission(effectiveAdminRole, "admin:overview")
+                  ? [{ id: "scale_radar", label: "رادار مقیاس و سلامت", icon: Activity }]
+                  : []),
+                ...(hasAdminPermission(effectiveAdminRole, "cms:read") ||
+                hasAdminPermission(effectiveAdminRole, "cms:edit_seo")
+                  ? [{ id: "seo_guides", label: "سئو و مجله", icon: Globe }]
+                  : []),
+              ],
+            },
+            {
+              id: "moderation",
+              title: "نظارت و احراز",
+              items: [
+                ...(hasAdminPermission(effectiveAdminRole, "users:read")
+                  ? [{ id: "users", label: "مدیریت کاربران و تیم", icon: Users }]
+                  : []),
+                ...(hasAdminPermission(effectiveAdminRole, "moderation:role_requests")
+                  ? [{ id: "role_requests", label: "درخواست‌های ارتقای رسته", icon: CheckCircle2 }]
+                  : []),
+                ...(hasAdminPermission(effectiveAdminRole, "moderation:agencies")
+                  ? [{ id: "agencies", label: "احراز دپارتمان‌ها", icon: Building2 }]
+                  : []),
+                ...(hasAdminPermission(effectiveAdminRole, "moderation:properties")
+                  ? [{ id: "properties", label: "میز ممیزی املاک", icon: FileText }]
+                  : []),
+                ...(hasAdminPermission(effectiveAdminRole, "moderation:reports")
+                  ? [{ id: "reports", label: "گزارش‌های تخلف", icon: AlertTriangle }]
+                  : []),
+                ...(hasAdminPermission(effectiveAdminRole, "moderation:properties")
+                  ? [{ id: "evidence", label: "بایگانی مدارک و لیست سیاه", icon: ShieldAlert }]
+                  : []),
+                ...(hasAdminPermission(effectiveAdminRole, "audit:read")
+                  ? [{ id: "audit_logs", label: "دفترچه ثبت وقایع", icon: History }]
+                  : []),
+              ],
+            },
+            {
+              id: "comms",
+              title: "ارتباطات",
+              items: [
+                { id: "chat", label: "گفتگوها و چت", icon: MessageSquare },
+                { id: "alerts", label: "ربات‌ها و گوش‌به‌زنگ", icon: Radio },
+              ],
+            },
+          ] as DashboardNavGroup[]
+        )}
+        activeId={activeTab}
+        onSelect={(id) => setActiveTab(id as AdminDashboardTab)}
+        accent="amber"
+      >
 
       {/* TAB: FINANCE, ACCOUNTING & PAYMENT GATEWAY */}
       {activeTab === "finance" && hasAdminPermission(effectiveAdminRole, "finance:read") && (
@@ -1630,6 +1630,7 @@ export default function AdminDashboardView({
           )}
         </div>
       )}
-    </WorkspaceShell>
+      </DashboardSidebarShell>
+    </div>
   );
 }

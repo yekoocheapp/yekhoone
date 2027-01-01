@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import "../styles/design-tokens.css";
 @source "../**/*.{ts,tsx}";
 
 :root {
@@ -16,6 +15,15 @@ body {
   direction: rtl;
   text-align: right;
   overflow-x: clip;
+}
+
+/* Keep vertical scrollbars on the RIGHT edge inside RTL containers */
+.yk-scroll-right {
+  direction: ltr;
+}
+
+.yk-scroll-right > * {
+  direction: rtl;
 }
 
 .font-nastaliq {
@@ -143,16 +151,16 @@ body {
 }
 
 ::-webkit-scrollbar-track {
-  background: var(--yk-bg);
+  background: #0f172a;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--yk-border-strong);
+  background: #334155;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--yk-gold);
+  background: #f59e0b;
 }
 
 /* Hide spin buttons / stepper arrows on number inputs globally */

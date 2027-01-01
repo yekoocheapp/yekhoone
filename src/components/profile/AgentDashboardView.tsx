@@ -23,14 +23,11 @@ import PropertyMediaUpload from "@/components/PropertyMediaUpload";
 import PersianPriceInput from "@/components/PersianPriceInput";
 import PropertySubmissionForm from "@/components/PropertySubmissionForm";
 import BookmarkedPropertiesPanel from "@/components/profile/BookmarkedPropertiesPanel";
-import WorkspaceShell, { type WorkspaceIdentity, type WorkspaceNavGroup } from "@/components/ui/WorkspaceShell";
-import YkStatCard from "@/components/ui/YkStatCard";
-import YkWorkspaceToolbar from "@/components/ui/YkWorkspaceToolbar";
-import YkManagedPropertyCard from "@/components/ui/YkManagedPropertyCard";
 import PropertySoldToggleButton from "@/components/profile/PropertySoldToggleButton";
 import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
 import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
 import MessengerAlertsPanel from "@/components/MessengerAlertsPanel";
+import DashboardSidebarShell, { type DashboardNavGroup } from "@/components/profile/DashboardSidebarShell";
 import { UndoDeleteToast, type PendingUndoItem } from "@/components/UndoDeleteToast";
 import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
 import { formatRelativePostedTime } from "@/lib/relativeTime";
@@ -224,14 +221,12 @@ interface AgentDashboardViewProps {
   initialTab?: AgentTab;
   standaloneMode?: boolean;
   onOpenSettings?: () => void;
-  identity?: WorkspaceIdentity;
 }
 
 export default function AgentDashboardView({
   initialTab = "listings",
   standaloneMode = false,
-  onOpenSettings,
-  identity
+  onOpenSettings
 }: AgentDashboardViewProps = {}) {
   const { activeProvince, activeCity } = useUser();
   const { isModuleEnabled } = useModules();
@@ -826,49 +821,12 @@ export default function AgentDashboardView({
     return true;
   });
 
-  const agentNavGroups: WorkspaceNavGroup[] = [
-    {
-      id: "listings",
-      title: "مدیریت فایل‌ها",
-      items: [
-        { id: "listings", label: "پیشخوان و فایل‌ها", icon: <Sparkles className="w-4 h-4" />, badge: managedProperties.length, badgeTone: "gold" },
-        ...(favoritesEnabled
-          ? [{ id: "favorites", label: "نشان‌شده‌ها", icon: <Bookmark className="w-4 h-4" /> }]
-          : []),
-      ],
-    },
-    {
-      id: "comms",
-      title: "ارتباطات",
-      items: [
-        ...(liveChatEnabled
-          ? [{ id: "chat", label: "گفتگوها و چت", icon: <MessageSquare className="w-4 h-4" /> }]
-          : []),
-        ...(botsEnabled
-          ? [{ id: "alerts", label: "ربات‌ها و گوش‌به‌زنگ", icon: <Radio className="w-4 h-4" /> }]
-          : []),
-      ],
-    },
-    {
-      id: "account",
-      title: "تحلیل و هویت",
-      items: [
-        { id: "analytics", label: "آمار بازدید", icon: <BarChart3 className="w-4 h-4" /> },
-        { id: "license", label: "مشخصات تخصصی مشاور", icon: <Award className="w-4 h-4" /> },
-      ],
-    },
-  ];
-
-  const barterAndPartCount = managedProperties.filter(
-    (p) => p.isBarter || p.isPartnership || p.type === "barter" || p.type === "partnership"
-  ).length;
-
-  const agentMainContent = (
-    <div className="space-y-5">
+  return (
+    <div className="space-y-6">
       {/* Toast Feedback */}
       {actionToast && (
-        <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/40 text-emerald-300 flex items-center gap-3 text-xs sm:text-sm animate-in fade-in">
-          <Rocket className="w-5 h-5 text-emerald-400 shrink-0" />
+        <div className="p-4 rounded-2xl bg-cyan-500/10 border border-cyan-500/40 text-cyan-300 flex items-center gap-3 text-xs sm:text-sm animate-in fade-in">
+          <Rocket className="w-5 h-5 text-cyan-400 shrink-0" />
           <span>{actionToast}</span>
         </div>
       )}
@@ -896,98 +854,145 @@ export default function AgentDashboardView({
         </div>
       )}
 
+      {/* Left-Side Sidebar Navigation + Main Canvas */}
+      <DashboardSidebarShell
+        groups={(
+          [
+            {
+              id: "filing",
+              title: "فایلینگ و پیشخوان",
+              items: [
+                { id: "listings", label: "پیشخوان و خلاصه", icon: Sparkles },
+                { id: "analytics", label: "آمار بازدید", icon: BarChart3 },
+                ...(favoritesEnabled ? [{ id: "favorites", label: "نشان‌شده‌ها", icon: Bookmark }] : []),
+              ],
+            },
+            {
+              id: "comms",
+              title: "ارتباطات",
+              items: [
+                ...(liveChatEnabled ? [{ id: "chat", label: "گفتگوها و چت", icon: MessageSquare }] : []),
+                ...(botsEnabled ? [{ id: "alerts", label: "ربات‌ها و گوش‌به‌زنگ", icon: Radio }] : []),
+              ],
+            },
+            {
+              id: "identity",
+              title: "هویت حرفه‌ای",
+              items: [
+                { id: "license", label: "مشخصات تخصصی مشاور", icon: Award },
+              ],
+            },
+          ] as DashboardNavGroup[]
+        )}
+        activeId={effectiveTab}
+        onSelect={(id) => setActiveTab(id as AgentTab)}
+        accent="amber"
+        onOpenSettings={onOpenSettings}
+        hideSidebar={standaloneMode}
+      >
+
       {/* TAB: Chat Inbox */}
       {effectiveTab === "chat" && liveChatEnabled && <ChatInboxPanel />}
 
       {/* TAB: Messenger Bots & Alerts */}
-      {effectiveTab === "alerts" && <MessengerAlertsPanel />}
+      {activeTab === "alerts" && <MessengerAlertsPanel />}
 
       {/* TAB: Views Analytics */}
-      {effectiveTab === "analytics" && <ViewsAnalyticsPanel />}
+      {activeTab === "analytics" && <ViewsAnalyticsPanel />}
 
       {/* TAB: Bookmarked Properties */}
-      {effectiveTab === "favorites" && <BookmarkedPropertiesPanel />}
+      {activeTab === "favorites" && <BookmarkedPropertiesPanel />}
 
       {/* TAB 1: Overview & Managed Listings */}
-      {effectiveTab === "listings" && (
-        <div className="space-y-5 animate-fadeIn">
-          {/* Unified 4-Card KPI Summary Row (NEW for Agent — full parity across all 6 roles!) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
-            <YkStatCard
-              label="کل فایل‌های فعال"
-              value={formatPersianNumber(managedProperties.length)}
-              hint="ملک‌های تحت مدیریت شما"
-              icon={<Building2 className="w-4 h-4" />}
-              accent="gold"
-              sparkline={[1, 2, 3, 2, Math.max(managedProperties.length, 1)]}
-            />
-            <YkStatCard
-              label="پست‌های تقاضای ملک"
-              value={formatPersianNumber(agentRequests.length)}
-              hint="درخواست‌های مشتریان شما"
-              icon={<PlusCircle className="w-4 h-4" />}
-              accent="sapphire"
-            />
-            <YkStatCard
-              label="تهاتر و مشارکت"
-              value={formatPersianNumber(barterAndPartCount)}
-              hint="فرصت‌های تخصصی معاملاتی"
-              icon={<Sparkles className="w-4 h-4" />}
-              accent="emerald"
-            />
-            <YkStatCard
-              label="وضعیت تأیید دپارتمان"
-              value={agency?.isVerified ? "تأیید رسمی" : agency ? "دپارتمان متصل" : "مشاور مستقل"}
-              hint={agency?.name || "آماده اتصال به دپارتمان"}
-              icon={<Award className="w-4 h-4" />}
-              accent={agency?.isVerified ? "emerald" : "gold"}
-              trendLabel={agency?.isVerified ? "رسمی" : "پروفایل"}
-              onClick={() => setActiveTab("license")}
-            />
+      {activeTab === "listings" && (
+        <div className="space-y-6 animate-fadeIn">
+          {/* Controls: Search, Filters, and New Listing Trigger */}
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            {/* Search and Deal Type Filters */}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 flex-1">
+              {/* Search Box */}
+              <div className="relative min-w-[220px] max-w-sm">
+                <Search className="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  placeholder="جستجو در عنوان، محله یا آدرس..."
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                  className="w-full pl-3 pr-9 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white text-xs"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {/* Deal Type Pills */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { id: "all", label: "همه فایل‌ها" },
+                  { id: "sale", label: "فروش قطعی" },
+                  { id: "rent", label: "رهن و اجاره" },
+                  { id: "barter", label: "تهاتر" },
+                  { id: "partnership", label: "مشارکت در ساخت" }
+                ].map(f => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setPropertyFilter(f.id)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+                      propertyFilter === f.id
+                        ? "bg-blue-500 text-white shadow-sm shadow-blue-500/20"
+                        : "bg-slate-900 border border-slate-800 text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Create New Listing & Demand Request Buttons */}
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsRequestModalOpen(true)}
+                className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-l from-violet-500 to-purple-600 hover:from-violet-400 hover:to-purple-500 text-white font-black text-xs shadow-md shadow-violet-500/20 border border-violet-400/30 transition-all hover:scale-[1.02]"
+              >
+                <PlusCircle className="w-4 h-4" />
+                <span>ثبت درخواست ملک</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenCreateModal}
+                className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-l from-blue-500 to-indigo-600 hover:from-blue-400 text-white font-bold text-xs shadow-md shadow-blue-500/20 transition-all hover:scale-[1.02]"
+              >
+                <Plus className="w-4 h-4" />
+                <span>ثبت فایل ملکی جدید</span>
+              </button>
+            </div>
           </div>
 
-          {/* Single-Row Unified Toolbar */}
-          <YkWorkspaceToolbar
-            searchValue={searchQuery}
-            onSearchChange={setSearchQuery}
-            searchPlaceholder="جستجو در عنوان، محله یا آدرس..."
-            filters={[
-              { id: "all", label: "همه", count: managedProperties.length },
-              { id: "sale", label: "فروش قطعی" },
-              { id: "rent", label: "رهن و اجاره" },
-              { id: "barter", label: "تهاتر" },
-              { id: "partnership", label: "مشارکت" },
-            ]}
-            activeFilterId={propertyFilter}
-            onFilterChange={setPropertyFilter}
-            secondaryAction={{
-              label: "درخواست ملک",
-              onClick: () => setIsRequestModalOpen(true),
-              icon: <PlusCircle className="w-4 h-4" />,
-            }}
-            primaryAction={{
-              label: "ثبت فایل ملکی جدید",
-              onClick: handleOpenCreateModal,
-              icon: <Plus className="w-4 h-4" />,
-            }}
-          />
-
           {filteredProperties.length === 0 ? (
-            <div className="yk-glass-1 text-center p-12 rounded-3xl border border-dashed max-w-md mx-auto space-y-3" style={{ borderColor: "var(--yk-border-strong)" }}>
-              <Building2 className="w-12 h-12 mx-auto" style={{ color: "var(--yk-gold)" }} />
-              <h3 className="text-sm font-black" style={{ color: "var(--yk-ink-1)" }}>
+            <div className="text-center p-12 rounded-3xl bg-slate-900/40 border border-slate-800 max-w-md mx-auto space-y-3">
+              <Building2 className="w-12 h-12 text-slate-600 mx-auto" />
+              <h3 className="text-sm font-bold text-white">
                 {searchQuery ? "فایلی مطابق عبارت جستجو یافت نشد" : "فایلی در این دسته‌بندی یافت نشد"}
               </h3>
-              <p className="text-xs leading-relaxed" style={{ color: "var(--yk-ink-3)" }}>
+              <p className="text-xs text-slate-400 leading-relaxed">
                 {searchQuery
                   ? "لطفاً عبارت جستجو را ویرایش کنید یا فیلتر دسته‌بندی را تغییر دهید."
                   : "برای افزودن فایل جدید به میز کار، دکمه «ثبت فایل ملکی جدید» را انتخاب فرمایید."}
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               {filteredProperties.map(prop => {
-                let cardImg = "/property-default-cover.svg";
+                let cardImg: string | null = null;
                 if (prop.images) {
                   try {
                     const parsed = typeof prop.images === "string" ? JSON.parse(prop.images) : prop.images;
@@ -1006,55 +1011,124 @@ export default function AgentDashboardView({
                   }
                 }
 
-                const isSold = prop.moderationStatus === "sold";
-                const dealTone = isSold
-                  ? "neutral"
-                  : prop.isPartnership || prop.type === "partnership"
-                  ? "emerald"
-                  : prop.isBarter || prop.type === "barter"
-                  ? "sapphire"
-                  : "gold";
-                const dealBadge = isSold
-                  ? "واگذار شد"
-                  : prop.isPartnership || prop.type === "partnership"
-                  ? "مشارکت"
-                  : prop.isBarter || prop.type === "barter"
-                  ? "تهاتر"
-                  : prop.type === "rent"
-                  ? "رهن و اجاره"
-                  : "فروش";
-
-                const priceLabel =
-                  prop.type === "rent"
-                    ? prop.deposit || "توافقی"
-                    : prop.totalPrice
-                    ? formatPersianNumber(prop.totalPrice)
-                    : "توافقی";
-
                 return (
-                  <YkManagedPropertyCard
+                  <div
                     key={prop.id}
-                    id={prop.id}
-                    href={`/property/${prop.id}`}
-                    editHref={`/property/${prop.id}/edit`}
-                    title={prop.title}
-                    imageSrc={cardImg}
-                    dealBadge={dealBadge}
-                    dealTone={dealTone}
-                    district={prop.district}
-                    address={prop.address}
-                    subline={
-                      prop.agencyName ? (
-                        <span className="text-[11px] font-semibold" style={{ color: "var(--yk-sapphire)" }}>
-                          {prop.agencyName}
+                    className="rounded-3xl bg-slate-900/60 border border-slate-800 overflow-hidden flex flex-col justify-between hover:border-blue-500/40 transition-all group"
+                  >
+                    <div className="relative h-48 w-full bg-slate-950 overflow-hidden">
+                      {cardImg ? (
+                        <Image
+                          src={cardImg}
+                          alt={prop.title || "ملک"}
+                          fill
+                          className="object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-slate-600">
+                          <Building2 className="w-12 h-12" />
+                        </div>
+                      )}
+
+                    <div className="absolute top-2.5 inset-x-2.5 flex items-start justify-between gap-2 pointer-events-none">
+                      <span
+                        title={prop.district}
+                        className="px-2.5 py-1 rounded-xl bg-slate-950/85 backdrop-blur-md text-[11px] font-bold text-amber-400 border border-slate-800 max-w-full truncate"
+                      >
+                        {prop.district}
+                      </span>
+                    </div>
+
+                    {(prop.isBarter || prop.isPartnership) && (
+                      <div className="absolute bottom-2.5 inset-x-2.5 flex flex-wrap items-center gap-1.5 pointer-events-none">
+                        {prop.isBarter && (
+                          <span className="px-2 py-0.5 rounded-lg bg-amber-500 text-slate-950 text-[10px] font-black whitespace-nowrap">
+                            تهاتر
+                          </span>
+                        )}
+                        {prop.isPartnership && (
+                          <span className="px-2 py-0.5 rounded-lg bg-emerald-500 text-slate-950 text-[10px] font-black whitespace-nowrap">
+                            مشارکت در ساخت
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1 min-w-0">
+                        <span className="text-[10px] px-2 py-0.5 rounded-md bg-slate-950 text-slate-400 border border-slate-800 shrink-0 whitespace-nowrap">
+                          {prop.propertyType || "آپارتمان"}
                         </span>
-                      ) : undefined
-                    }
-                    metaLine={`${formatPersianNumber(prop.meters)} متر • ${formatPersianNumber(prop.bedrooms)} خواب`}
-                    priceLabel={priceLabel}
-                    priceUnit={prop.type !== "rent" && prop.totalPrice ? "تومان" : undefined}
-                    postedTime={formatRelativePostedTime((prop as unknown as { createdAt?: string }).createdAt)}
-                    statusSlot={
+                        {prop.agencyName && (
+                          <span
+                            title={prop.agencyName}
+                            className="text-[10px] text-blue-400 font-medium truncate min-w-0"
+                          >
+                            {prop.agencyName}
+                          </span>
+                        )}
+                      </div>
+                      <h4 className="text-sm font-bold text-white line-clamp-1 group-hover:text-blue-400 transition-colors">
+                        {prop.title}
+                      </h4>
+                      <p className="text-xs text-slate-400 line-clamp-1 mt-1">
+                        {prop.address}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-800/60">
+                      <span className="text-slate-400">
+                        {formatPersianNumber(prop.meters)} متر • {formatPersianNumber(prop.bedrooms)} خواب
+                      </span>
+                      <span className="font-extrabold text-amber-400">
+                        {prop.type === "rent"
+                          ? `ودیعه: ${prop.deposit || "توافقی"} / اجاره: ${prop.rent || "توافقی"}`
+                          : prop.totalPrice || "توافقی"}
+                      </span>
+                    </div>
+
+                    {/* Property Card Actions */}
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1">
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="w-3 h-3 text-slate-400" />
+                        <span>{formatRelativePostedTime((prop as unknown as { createdAt?: string }).createdAt)}</span>
+                      </span>
+                      <span>شناسه: #{prop.id}</span>
+                    </div>
+                    <div className="pt-2 flex items-center gap-1.5">
+                      {/* Share Button */}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setShareProperty({
+                            id: prop.id,
+                            title: prop.title,
+                            district: prop.district,
+                            priceLabel:
+                              prop.type === "rent"
+                                ? `ودیعه: ${prop.deposit || "توافقی"} / اجاره: ${prop.rent || "توافقی"}`
+                                : prop.totalPrice || "توافقی"
+                          })
+                        }
+                        className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 text-sky-300 text-xs font-bold transition-all cursor-pointer"
+                        title="اشتراک‌گذاری آگهی"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>اشتراک</span>
+                      </button>
+
+                      {/* Edit Button */}
+                      <Link
+                        href={`/property/${prop.id}/edit`}
+                        className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700/60 hover:border-amber-500/40 text-slate-200 hover:text-amber-300 text-xs font-bold transition-all"
+                        title="ویرایش کامل فایل ملکی"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        <span>ویرایش</span>
+                      </Link>
+
                       <PropertySoldToggleButton
                         propertyId={prop.id}
                         currentStatus={prop.moderationStatus}
@@ -1070,27 +1144,33 @@ export default function AgentDashboardView({
                           setActionToast(msg);
                         }}
                       />
-                    }
-                    onShare={() =>
-                      setShareProperty({
-                        id: prop.id,
-                        title: prop.title,
-                        district: prop.district,
-                        priceLabel:
-                          prop.type === "rent"
-                            ? `ودیعه: ${prop.deposit || "توافقی"} / اجاره: ${prop.rent || "توافقی"}`
-                            : prop.totalPrice || "توافقی"
-                      })
-                    }
-                    onDelete={
-                      !prop.userId || prop.userId === currentUser?.id
-                        ? () => setConfirmDeleteProperty(prop)
-                        : undefined
-                    }
-                    deleteTitle="حذف فایل ملکی"
-                  />
-                );
-              })}
+
+                      {/* Delete Button - Only shown if authenticated agent is creator/owner */}
+                      {(!prop.userId || prop.userId === currentUser?.id) && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteProperty(prop)}
+                          className="p-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 text-rose-400 hover:text-rose-300 transition-all"
+                          title="حذف فایل ملکی"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+
+                      {/* View Property Public Page */}
+                      <Link
+                        href={`/property/${prop.id}`}
+                        target="_blank"
+                        className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-all"
+                        title="مشاهده صفحه فایل"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </Link>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
             </div>
           )}
 
@@ -2178,6 +2258,7 @@ export default function AgentDashboardView({
           </div>
         </div>
       )}
+      </DashboardSidebarShell>
       {/* Modal: ثبت درخواست ملک برای مشاور */}
       {isRequestModalOpen && (
         <div
@@ -2238,21 +2319,5 @@ export default function AgentDashboardView({
         onClose={() => setShareProperty(null)}
       />
     </div>
-  );
-
-  if (standaloneMode) {
-    return agentMainContent;
-  }
-
-  return (
-    <WorkspaceShell
-      identity={identity}
-      groups={agentNavGroups}
-      activeId={effectiveTab}
-      onSelect={(id) => setActiveTab(id as AgentTab)}
-      mobileQuickIds={["listings", "chat", "analytics", "license"]}
-    >
-      {agentMainContent}
-    </WorkspaceShell>
   );
 }

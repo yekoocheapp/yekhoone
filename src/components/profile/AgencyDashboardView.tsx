@@ -8,10 +8,7 @@ import BookmarkedPropertiesPanel from "@/components/profile/BookmarkedProperties
 import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
 import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
 import MessengerAlertsPanel from "@/components/MessengerAlertsPanel";
-import WorkspaceShell, { type WorkspaceIdentity, type WorkspaceNavGroup } from "@/components/ui/WorkspaceShell";
-import YkStatCard from "@/components/ui/YkStatCard";
-import YkWorkspaceToolbar from "@/components/ui/YkWorkspaceToolbar";
-import YkManagedPropertyCard from "@/components/ui/YkManagedPropertyCard";
+import DashboardSidebarShell, { type DashboardNavGroup } from "@/components/profile/DashboardSidebarShell";
 import { useModules } from "@/context/ModulesContext";
 import { UndoDeleteToast, type PendingUndoItem } from "@/components/UndoDeleteToast";
 import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
@@ -145,12 +142,10 @@ interface AgencyMetrics {
 
 export default function AgencyDashboardView({
   initialTab = "listings",
-  onOpenSettings,
-  identity
+  onOpenSettings
 }: {
   initialTab?: "listings" | "agents" | "neshasst" | "barter_jv" | "chat" | "alerts" | "analytics" | "favorites" | "legal_settings";
   onOpenSettings?: () => void;
-  identity?: WorkspaceIdentity;
 } = {}) {
   const { isModuleEnabled } = useModules();
   const neshasstEnabled = isModuleEnabled("neshasst");
@@ -646,69 +641,8 @@ export default function AgencyDashboardView({
   const activeSessionsCount = metrics?.activeSessions ?? neshasstSessions.filter(s => s.status === "live" || s.status === "scheduled").length;
   const pendingInvitationsCount = metrics?.pendingInvitationsCount ?? invitationsList.filter(i => i.status === "pending").length;
 
-  const agencyNavGroups: WorkspaceNavGroup[] = [
-    {
-      id: "ops",
-      title: "عملیات دپارتمان",
-      items: [
-        { id: "listings", label: "فایلینگ دپارتمان", icon: <Building2 className="w-4 h-4" />, badge: totalListingsCount, badgeTone: "gold" },
-        ...(agenciesEnabled
-          ? [{ id: "agents", label: "مشاوران و رنج‌ها", icon: <Users className="w-4 h-4" />, badge: totalAgentsCount, badgeTone: "sapphire" as const }]
-          : []),
-        ...(neshasstEnabled
-          ? [{ id: "neshasst", label: "اتاق‌های نشست", icon: <Calendar className="w-4 h-4" />, badge: neshasstSessions.length, badgeTone: "emerald" as const }]
-          : []),
-        ...(barterOrPartEnabled
-          ? [{ id: "barter_jv", label: "تهاتر و مشارکت", icon: <ArrowRightLeft className="w-4 h-4" />, badge: barterAndJvProperties.length, badgeTone: "sapphire" as const }]
-          : []),
-      ],
-    },
-    {
-      id: "comms",
-      title: "ارتباطات",
-      items: [
-        ...(liveChatEnabled
-          ? [{ id: "chat", label: "گفتگوها و چت", icon: <MessageSquare className="w-4 h-4" /> }]
-          : []),
-        ...(botsEnabled
-          ? [{ id: "alerts", label: "ربات‌ها و گوش‌به‌زنگ", icon: <Radio className="w-4 h-4" /> }]
-          : []),
-        ...(favoritesEnabled
-          ? [{ id: "favorites", label: "نشان‌شده‌ها", icon: <Bookmark className="w-4 h-4" /> }]
-          : []),
-      ],
-    },
-    {
-      id: "insights",
-      title: "تحلیل و حقوقی",
-      items: [
-        { id: "analytics", label: "آمار بازدید", icon: <BarChart3 className="w-4 h-4" /> },
-        { id: "legal_settings", label: "اطلاعات حقوقی و پروانه", icon: <ShieldCheck className="w-4 h-4" /> },
-      ],
-    },
-  ];
-
   return (
-    <WorkspaceShell
-      identity={identity}
-      groups={agencyNavGroups}
-      activeId={effectiveTab}
-      onSelect={(id) =>
-        setActiveTab(
-          id as
-            | "listings"
-            | "agents"
-            | "neshasst"
-            | "barter_jv"
-            | "chat"
-            | "alerts"
-            | "analytics"
-            | "favorites"
-            | "legal_settings"
-        )
-      }
-      mobileQuickIds={["listings", "agents", "neshasst", "chat"]}
-    >
+    <div className="space-y-6">
       {/* Toast Feedbacks */}
       {successToast && (
         <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/40 text-emerald-300 flex items-center justify-between gap-3 text-xs sm:text-sm animate-in fade-in">
@@ -984,89 +918,168 @@ export default function AgencyDashboardView({
         </div>
       )}
 
-      {/* Unified 4-Card KPI Summary Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
-        <YkStatCard
-          label="کل فایل‌های دپارتمان"
-          value={formatPersianNumber(totalListingsCount)}
-          hint="فایل‌های فعال سازمان"
-          icon={<Building2 className="w-4 h-4" />}
-          accent="gold"
-          sparkline={[1, 3, 2, 4, Math.max(totalListingsCount, 1)]}
-          onClick={() => setActiveTab("listings")}
-        />
-        <YkStatCard
-          label="مشاوران رسمی دپارتمان"
-          value={formatPersianNumber(totalAgentsCount)}
-          hint="کادر فعال و تأییدشده"
-          icon={<Users className="w-4 h-4" />}
-          accent="sapphire"
-          onClick={() => agenciesEnabled && setActiveTab("agents")}
-        />
-        <YkStatCard
-          label="اتاق قرارداد و نشست فعال"
-          value={formatPersianNumber(activeSessionsCount)}
-          hint="جلسات هماهنگ‌شده"
-          icon={<Calendar className="w-4 h-4" />}
-          accent="emerald"
-          onClick={() => neshasstEnabled && setActiveTab("neshasst")}
-        />
-        <YkStatCard
-          label="دعوت‌نامه‌های معلق"
-          value={formatPersianNumber(pendingInvitationsCount)}
-          hint="در انتظار پذیرش مشاور"
-          icon={<UserPlus className="w-4 h-4" />}
-          accent="gold"
-          trendLabel={pendingInvitationsCount > 0 ? "نیازمند پیگیری" : "به‌روز"}
-          onClick={() => agenciesEnabled && setActiveTab("agents")}
-        />
+      {/* Left-Side Sidebar Navigation + Main Canvas */}
+      <DashboardSidebarShell
+        groups={(
+          [
+            {
+              id: "management",
+              title: "مدیریت دپارتمان",
+              items: [
+                { id: "listings", label: "فایلینگ دپارتمان", icon: Building2, badge: totalListingsCount },
+                ...(agenciesEnabled
+                  ? [{ id: "agents", label: "مشاوران و رنج‌ها", icon: Users, badge: totalAgentsCount }]
+                  : []),
+                ...(neshasstEnabled
+                  ? [{ id: "neshasst", label: "اتاق‌های نشست", icon: Calendar, badge: neshasstSessions.length }]
+                  : []),
+                ...(barterOrPartEnabled
+                  ? [{ id: "barter_jv", label: "تهاتر و مشارکت", icon: ArrowRightLeft, badge: barterAndJvProperties.length }]
+                  : []),
+              ],
+            },
+            {
+              id: "comms",
+              title: "ارتباطات و رصد",
+              items: [
+                ...(liveChatEnabled ? [{ id: "chat", label: "گفتگوها و چت", icon: MessageSquare }] : []),
+                ...(botsEnabled ? [{ id: "alerts", label: "ربات‌ها و گوش‌به‌زنگ", icon: Radio }] : []),
+                { id: "analytics", label: "آمار بازدید", icon: BarChart3 },
+                ...(favoritesEnabled ? [{ id: "favorites", label: "نشان‌شده‌ها", icon: Bookmark }] : []),
+              ],
+            },
+            {
+              id: "identity",
+              title: "هویت و پروانه",
+              items: [
+                { id: "legal_settings", label: "اطلاعات حقوقی و پروانه", icon: ShieldCheck },
+              ],
+            },
+          ] as DashboardNavGroup[]
+        )}
+        activeId={effectiveTab}
+        onSelect={(id) =>
+          setActiveTab(
+            id as "listings" | "agents" | "neshasst" | "barter_jv" | "chat" | "alerts" | "analytics" | "favorites" | "legal_settings"
+          )
+        }
+        accent="purple"
+        onOpenSettings={onOpenSettings}
+      >
+
+      {/* Database-Backed KPI Overview */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+        <div className="p-4 rounded-2xl bg-slate-900/60 border border-slate-800 text-center">
+          <span className="block text-2xl font-black text-purple-400">
+            {formatPersianNumber(totalListingsCount)}
+          </span>
+          <span className="text-xs text-slate-400 font-medium mt-1">کل فایل‌های دپارتمان</span>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-slate-900/60 border border-slate-800 text-center">
+          <span className="block text-2xl font-black text-blue-400">
+            {formatPersianNumber(totalAgentsCount)}
+          </span>
+          <span className="text-xs text-slate-400 font-medium mt-1">مشاوران رسمی دپارتمان</span>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-slate-900/60 border border-slate-800 text-center">
+          <span className="block text-2xl font-black text-emerald-400">
+            {formatPersianNumber(activeSessionsCount)}
+          </span>
+          <span className="text-xs text-slate-400 font-medium mt-1">اتاق قرارداد و نشست فعال</span>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-slate-900/60 border border-slate-800 text-center">
+          <span className="block text-2xl font-black text-amber-400">
+            {formatPersianNumber(pendingInvitationsCount)}
+          </span>
+          <span className="text-xs text-slate-400 font-medium mt-1">دعوت‌نامه‌های معلق مشاوران</span>
+        </div>
       </div>
 
       {/* TAB: Chat Inbox */}
       {effectiveTab === "chat" && liveChatEnabled && <ChatInboxPanel />}
 
       {/* TAB: Messenger Bots & Alerts */}
-      {effectiveTab === "alerts" && <MessengerAlertsPanel />}
+      {activeTab === "alerts" && <MessengerAlertsPanel />}
 
       {/* TAB: Views Analytics */}
-      {effectiveTab === "analytics" && <ViewsAnalyticsPanel />}
+      {activeTab === "analytics" && <ViewsAnalyticsPanel />}
 
       {/* TAB: Bookmarked Properties */}
-      {effectiveTab === "favorites" && <BookmarkedPropertiesPanel />}
+      {activeTab === "favorites" && <BookmarkedPropertiesPanel />}
 
       {/* TAB 1: Master Agency Listings */}
-      {effectiveTab === "listings" && (
-        <div className="space-y-4">
-          <YkWorkspaceToolbar
-            searchValue={propertySearchQuery}
-            onSearchChange={setPropertySearchQuery}
-            searchPlaceholder="جستجو در فایل‌ها (عنوان، محله، مشاور)..."
-            filters={[
-              { id: "all", label: "همه", count: totalListingsCount },
+      {activeTab === "listings" && (
+        <div className="space-y-6">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            {/* Search Input */}
+            <div className="relative flex-1 max-w-md">
+              <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="جستجو در فایل‌ها (عنوان، نشانی، محله، مشاور)..."
+                value={propertySearchQuery}
+                onChange={e => setPropertySearchQuery(e.target.value)}
+                className="w-full pl-3 pr-10 py-2.5 rounded-xl bg-slate-900/80 border border-slate-800 text-white text-xs focus:outline-none focus:border-purple-500 transition-colors"
+              />
+              {propertySearchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setPropertySearchQuery("")}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-3">
+              <Link
+                href="/submit-property"
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-l from-amber-500 to-amber-600 hover:from-amber-400 text-slate-950 font-bold text-xs shadow-md shadow-amber-500/20 transition-all shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+                <span>ثبت مستقیم فایل سازمانی</span>
+              </Link>
+            </div>
+          </div>
+
+          {/* Category Filter Pills */}
+          <div className="flex flex-wrap gap-2">
+            {[
+              { id: "all", label: "همه فایل‌های دپارتمان" },
               { id: "sale", label: "فروش قطعی" },
               { id: "rent", label: "رهن و اجاره" },
-              { id: "barter", label: "تهاتر" },
-              { id: "partnership", label: "مشارکت" },
-            ]}
-            activeFilterId={propertyFilter}
-            onFilterChange={setPropertyFilter}
-            primaryAction={{
-              label: "ثبت فایل سازمانی",
-              href: "/submit-property",
-              icon: <Plus className="w-4 h-4" />,
-            }}
-          />
+              { id: "barter", label: "معاوضه تهاتر" },
+              { id: "partnership", label: "پروژه‌های مشارکت" }
+            ].map(f => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setPropertyFilter(f.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                  propertyFilter === f.id
+                    ? "bg-purple-600 text-white shadow-sm shadow-purple-500/20"
+                    : "bg-slate-900 border border-slate-800 text-slate-400 hover:text-white"
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
 
           {filteredProperties.length === 0 ? (
-            <div className="yk-glass-1 p-12 rounded-3xl border border-dashed text-center space-y-3" style={{ borderColor: "var(--yk-border-strong)" }}>
-              <Building2 className="w-10 h-10 mx-auto" style={{ color: "var(--yk-gold)" }} />
-              <p className="text-sm font-black" style={{ color: "var(--yk-ink-1)" }}>هیچ فایلی با معیارهای انتخابی یافت نشد.</p>
-              <p className="text-xs" style={{ color: "var(--yk-ink-3)" }}>می‌توانید فیلترها را تغییر داده یا فایل جدیدی ثبت نمایید.</p>
+            <div className="p-12 rounded-3xl bg-slate-900/40 border border-slate-800 text-center space-y-3">
+              <Building2 className="w-10 h-10 text-slate-600 mx-auto" />
+              <p className="text-sm font-bold text-slate-300">هیچ فایلی با معیارهای انتخابی یافت نشد.</p>
+              <p className="text-xs text-slate-500">می‌توانید فیلترها را تغییر داده یا فایل جدیدی ثبت نمایید.</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               {filteredProperties.map(prop => {
-                let firstImage = "/property-default-cover.svg";
+                let firstImage: string | null = null;
                 if (prop.images) {
                   try {
                     const parsed = typeof prop.images === "string" ? JSON.parse(prop.images) : prop.images;
@@ -1085,81 +1098,145 @@ export default function AgencyDashboardView({
                   }
                 }
 
-                const isSold = prop.moderationStatus === "sold";
-                const dealTone = isSold
-                  ? "neutral"
-                  : prop.isPartnership || prop.type === "partnership"
-                  ? "emerald"
-                  : prop.isBarter || prop.type === "barter"
-                  ? "sapphire"
-                  : "gold";
-                const dealBadge = isSold
-                  ? "واگذار شد"
-                  : prop.isPartnership || prop.type === "partnership"
-                  ? "مشارکت"
-                  : prop.isBarter || prop.type === "barter"
-                  ? "تهاتر"
-                  : "فایل دپارتمان";
-
-                const priceLabel = prop.totalPrice
-                  ? formatPersianNumber(prop.totalPrice)
-                  : prop.rent
-                  ? `اجاره: ${prop.rent}`
-                  : "توافقی";
-
                 return (
-                  <YkManagedPropertyCard
+                  <div
                     key={prop.id}
-                    id={prop.id}
-                    href={`/property/${prop.id}`}
-                    editHref={`/property/${prop.id}/edit`}
-                    title={prop.title}
-                    imageSrc={firstImage}
-                    dealBadge={dealBadge}
-                    dealTone={dealTone}
-                    district={prop.district}
-                    address={prop.address}
-                    subline={
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold" style={{ color: "var(--yk-sapphire)" }}>
-                        <UserCheck className="w-3.5 h-3.5 shrink-0" />
-                        <span>مشاور: {prop.agentName || "دپارتمان مرکزی"}</span>
-                      </span>
-                    }
-                    metaLine={`${formatPersianNumber(prop.meters)} متر • ${formatPersianNumber(prop.bedrooms)} خواب`}
-                    priceLabel={priceLabel}
-                    priceUnit={prop.totalPrice ? "تومان" : undefined}
-                    postedTime={formatRelativePostedTime(prop.createdAt)}
-                    statusSlot={
-                      <PropertySoldToggleButton
-                        propertyId={prop.id}
-                        currentStatus={prop.moderationStatus}
-                        compact
-                        onStatusChanged={(nextStatus, msg) => {
-                          setAgencyProperties((prev) =>
-                            prev.map((item) =>
-                              item.id === prop.id
-                                ? { ...item, moderationStatus: nextStatus }
-                                : item
-                            )
-                          );
-                          setSuccessToast(msg);
-                        }}
-                      />
-                    }
-                    onShare={() =>
-                      setShareProperty({
-                        id: prop.id,
-                        title: prop.title,
-                        district: prop.district,
-                        priceLabel:
-                          prop.type === "rent"
-                            ? `رهن: ${prop.deposit || "توافقی"} / اجاره: ${prop.rent || "توافقی"}`
-                            : prop.totalPrice || "توافقی"
-                      })
-                    }
-                    onDelete={() => setDeletingProperty(prop)}
-                    deleteTitle="حذف فایل ملکی"
-                  />
+                    className="rounded-3xl bg-slate-900/60 border border-slate-800 overflow-hidden flex flex-col justify-between hover:border-purple-500/40 transition-all group"
+                  >
+                    <div className="relative h-48 w-full bg-slate-950 overflow-hidden">
+                      {firstImage ? (
+                        <Image
+                          src={firstImage}
+                          alt={prop.title}
+                          fill
+                          className="object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-slate-600">
+                          <Building2 className="w-12 h-12" />
+                        </div>
+                      )}
+
+                      <div className="absolute top-2.5 inset-x-2.5 flex items-start justify-between gap-2 pointer-events-none">
+                        <span
+                          title={prop.district}
+                          className="px-2.5 py-1 rounded-xl bg-slate-950/85 backdrop-blur-md text-[11px] font-bold text-amber-400 border border-slate-800 max-w-full truncate"
+                        >
+                          {prop.district}
+                        </span>
+                      </div>
+
+                      <div className="absolute bottom-2.5 inset-x-2.5 flex flex-wrap items-center gap-1.5 pointer-events-none">
+                        <span className="px-2 py-0.5 rounded-lg bg-purple-500 text-white text-[10px] font-bold">
+                          فایل دپارتمان
+                        </span>
+                        {prop.isBarter && (
+                          <span className="px-2 py-0.5 rounded-lg bg-amber-500 text-slate-950 text-[10px] font-black">
+                            تهاتر
+                          </span>
+                        )}
+                        {prop.isPartnership && (
+                          <span className="px-2 py-0.5 rounded-lg bg-emerald-500 text-slate-950 text-[10px] font-black">
+                            مشارکت
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
+                      <div>
+                        <h4 className="text-sm font-bold text-white line-clamp-1 group-hover:text-purple-400 transition-colors">
+                          {prop.title}
+                        </h4>
+                        <p className="text-xs text-slate-400 line-clamp-1 mt-1">
+                          {prop.address}
+                        </p>
+                        <div className="flex items-center gap-1.5 text-[11px] text-purple-300 font-medium mt-1">
+                          <UserCheck className="w-3.5 h-3.5 text-purple-400" />
+                          <span>مشاور پرونده: {prop.agentName || "دپارتمان مرکزی"}</span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-800/60">
+                        <span className="text-slate-400">
+                          {prop.meters} متر • {prop.bedrooms} خواب
+                        </span>
+                        <span className="font-extrabold text-amber-400">
+                          {prop.totalPrice || (prop.rent ? `اجاره: ${prop.rent}` : "توافقی")}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between text-[11px] text-slate-500">
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="w-3 h-3 text-slate-400" />
+                          <span>{formatRelativePostedTime(prop.createdAt)}</span>
+                        </span>
+                        <span>شناسه: #{prop.id}</span>
+                      </div>
+
+                      <div className="pt-2 flex items-center gap-2">
+                        <Link
+                          href={`/property/${prop.id}`}
+                          className="flex-1 text-center py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold transition-all"
+                        >
+                          مشاهده
+                        </Link>
+
+                        <Link
+                          href={`/property/${prop.id}/edit`}
+                          className="px-3 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 text-xs font-bold flex items-center gap-1.5 transition-all"
+                          title="ویرایش کامل آگهی"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          <span>ویرایش</span>
+                        </Link>
+
+                        <PropertySoldToggleButton
+                          propertyId={prop.id}
+                          currentStatus={prop.moderationStatus}
+                          compact
+                          onStatusChanged={(nextStatus, msg) => {
+                            setAgencyProperties((prev) =>
+                              prev.map((item) =>
+                                item.id === prop.id
+                                  ? { ...item, moderationStatus: nextStatus }
+                                  : item
+                              )
+                            );
+                            setSuccessToast(msg);
+                          }}
+                        />
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setShareProperty({
+                              id: prop.id,
+                              title: prop.title,
+                              district: prop.district,
+                              priceLabel:
+                                prop.type === "rent"
+                                  ? `رهن: ${prop.deposit || "توافقی"} / اجاره: ${prop.rent || "توافقی"}`
+                                  : prop.totalPrice || "توافقی"
+                            })
+                          }
+                          className="p-2 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 text-sky-300 transition-all cursor-pointer"
+                          title="اشتراک‌گذاری آگهی"
+                        >
+                          <Share2 className="w-4 h-4" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setDeletingProperty(prop)}
+                          className="p-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-400 transition-all"
+                          title="حذف فایل ملکی"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 );
               })}
             </div>
@@ -1865,6 +1942,7 @@ export default function AgencyDashboardView({
           </div>
         </div>
       )}
+      </DashboardSidebarShell>
 
       <UndoDeleteToast
         item={pendingUndoDelete}
@@ -1875,6 +1953,6 @@ export default function AgencyDashboardView({
         property={shareProperty}
         onClose={() => setShareProperty(null)}
       />
-    </WorkspaceShell>
+    </div>
   );
 }

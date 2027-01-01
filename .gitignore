@@ -44,8 +44,9 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# runtime chat uploads & internal dev builds
-/public/uploads/chat/
+# runtime media uploads (keep local disk files for local DB, never commit runtime uploads)
+/public/uploads/*
+!/public/uploads/.gitkeep
 /storage/chat-uploads/
 /storage/dev-builds/
 /storage/evidence/
