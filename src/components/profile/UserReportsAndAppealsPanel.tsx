@@ -190,7 +190,7 @@ export default function UserReportsAndAppealsPanel({
           </div>
           <div>
             <h3 className="text-sm sm:text-base font-black text-white">
-              پشتیبانی، اعتراضات و گزارش‌های من
+              پشتیبانی و رسیدگی به شکایات
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
               ثبت اعتراض به تعلیق آگهی، شکایت عمومی و پیگیری وضعیت گزارش‌های تخلف ارسالی

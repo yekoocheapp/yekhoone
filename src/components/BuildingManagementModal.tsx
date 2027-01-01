@@ -156,8 +156,16 @@ export default function BuildingManagementModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-in fade-in select-none">
-      <div className="w-full max-w-xl bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl p-5 sm:p-7 relative text-slate-100 flex flex-col max-h-[90vh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 overflow-y-auto yk-scroll-right bg-slate-950/80 backdrop-blur-md animate-in fade-in select-none">
+      <div
+        dir="rtl"
+        className="min-h-full flex items-start sm:items-center justify-center p-3 sm:p-6"
+        onClick={onClose}
+      >
+      <div
+        className="w-full max-w-xl bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-2xl p-5 sm:p-7 relative text-slate-100 flex flex-col my-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Close button */}
         <button
           onClick={onClose}
@@ -562,6 +570,7 @@ export default function BuildingManagementModal({
             </div>
           </form>
         )}
+      </div>
       </div>
     </div>
   );

@@ -101,6 +101,7 @@ import {
   LogOut
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
+import { useDialog } from "@/context/DialogContext";
 import { useModules } from "@/context/ModulesContext";
 import { useCmsConfig } from "@/context/CmsConfigContext";
 import {
@@ -185,6 +186,7 @@ export default function HomePageClient({
   initialCity?: string;
 } = {}) {
   const { config: cmsConfig } = useCmsConfig();
+  const { confirm } = useDialog();
   const { isModuleEnabled, canWriteModule } = useModules();
   const flags = cmsConfig.featureFlags;
   const favoritesEnabled = isModuleEnabled("favorites");
@@ -769,7 +771,14 @@ export default function HomePageClient({
                 <button
                   type="button"
                   onClick={async () => {
-                    if (!window.confirm("آیا مایل به خروج از حساب کاربری خود هستید؟")) return;
+                    const ok = await confirm({
+                      title: "خروج از حساب کاربری",
+                      message: "آیا مایل به خروج از حساب کاربری خود هستید؟",
+                      confirmLabel: "بله، خروج از حساب",
+                      cancelLabel: "انصراف",
+                      tone: "danger",
+                    });
+                    if (!ok) return;
                     await logout();
                   }}
                   title="خروج از حساب کاربری"

@@ -19,7 +19,7 @@ import {
   Unlink
 } from "lucide-react";
 
-type MessengerPlatform = "telegram" | "bale" | "rubika" | "eitaa";
+type MessengerPlatform = "telegram" | "bale" | "whatsapp" | "eitaa";
 
 interface PlatformStatus {
   platform: MessengerPlatform;
@@ -92,12 +92,12 @@ const PLATFORM_META: Record<
     badge: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
     modeLabel: "دوطرفه • داخلی"
   },
-  rubika: {
-    name: "ربات روبیکا",
-    subtitle: "بدون نیاز به فیلترشکن — ارسال فوری کارت آگهی و دستورهای هوشمند در روبیکا",
-    accent: "from-violet-500/20 to-fuchsia-600/10 border-violet-500/30",
-    badge: "bg-violet-500/15 text-violet-300 border-violet-500/30",
-    modeLabel: "دوطرفه • داخلی"
+  whatsapp: {
+    name: "ربات واتساپ",
+    subtitle: "اتصال دوطرفه (Meta Cloud API یا WAHA / Evolution) — ارسال آنی کارت آگهی و جستجو",
+    accent: "from-green-500/20 to-emerald-600/10 border-green-500/30",
+    badge: "bg-green-500/15 text-green-300 border-green-500/30",
+    modeLabel: "دوطرفه • Meta / رایگان"
   },
   eitaa: {
     name: "کانال ایتا",
@@ -111,8 +111,8 @@ const PLATFORM_META: Record<
 const CHANNEL_LABELS: Record<string, string> = {
   in_app: "سایت",
   telegram: "تلگرام",
+  whatsapp: "واتساپ",
   bale: "بله",
-  rubika: "روبیکا",
   eitaa: "ایتا"
 };
 
@@ -181,7 +181,7 @@ export default function MessengerAlertsPanel() {
     }, 6000);
   };
 
-  const handleGenerateMagicLink = async (platform: "telegram" | "bale" | "rubika") => {
+  const handleGenerateMagicLink = async (platform: "telegram" | "bale" | "whatsapp") => {
     setBusyKey(`link_${platform}`);
     try {
       const res = await fetch("/api/messenger/connections", {
@@ -321,7 +321,7 @@ export default function MessengerAlertsPanel() {
             propertyType: quickPropertyType
           },
           isAlertEnabled: true,
-          notifyChannels: ["in_app", "telegram", "bale", "rubika", "eitaa"]
+          notifyChannels: ["in_app", "telegram", "whatsapp", "bale", "eitaa"]
         })
       });
       const data = await res.json();
@@ -424,7 +424,7 @@ export default function MessengerAlertsPanel() {
                 ربات‌های پیام‌رسان و گوش‌به‌زنگ آنی آگهی‌ها
               </h2>
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                تلگرام • بله • روبیکا • ایتا
+                تلگرام • واتساپ • بله • ایتا
               </span>
             </div>
             <p className="text-xs text-slate-400 leading-relaxed max-w-2xl">
@@ -459,7 +459,7 @@ export default function MessengerAlertsPanel() {
 
       {/* 4 Platform Connection Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {(["telegram", "bale", "rubika", "eitaa"] as MessengerPlatform[]).map((platform) => {
+        {(["telegram", "whatsapp", "bale", "eitaa"] as MessengerPlatform[]).map((platform) => {
           const meta = PLATFORM_META[platform];
           const status = platforms.find((p) => p.platform === platform);
           const conn = getConnectionFor(platform);
@@ -547,7 +547,7 @@ export default function MessengerAlertsPanel() {
 
               {/* Action Row */}
               <div className="flex flex-wrap items-center gap-2 pt-1">
-                {(platform === "telegram" || platform === "bale" || platform === "rubika") && (
+                {(platform === "telegram" || platform === "bale" || platform === "whatsapp") && (
                   <button
                     type="button"
                     disabled={busyKey === `link_${platform}`}
@@ -594,9 +594,13 @@ export default function MessengerAlertsPanel() {
           </div>
 
           <p className="text-xs text-slate-300 leading-relaxed">
-            {linkModal.deepLink
-              ? "روی دکمه زیر کلیک کنید و در ربات دکمه Start را بزنید، یا دستور زیر را برای ربات بفرستید:"
-              : "کد زیر را کپی کرده و پس از تنظیم نام کاربری ربات، به عنوان اولین پیام برای ربات بفرستید:"}
+            {linkModal.platform === "whatsapp"
+              ? linkModal.deepLink
+                ? "روی دکمه زیر کلیک کنید و پیام آماده را در واتساپ ارسال کنید، یا کد زیر را برای شماره ربات بفرستید:"
+                : "کد زیر را کپی کرده و برای شماره ربات واتساپ یه خونه ارسال کنید:"
+              : linkModal.deepLink
+                ? "روی دکمه زیر کلیک کنید و در ربات دکمه Start را بزنید، یا دستور زیر را برای ربات بفرستید:"
+                : "کد زیر را کپی کرده و پس از تنظیم نام کاربری ربات، به عنوان اولین پیام برای ربات بفرستید:"}
           </p>
 
           <div className="flex flex-wrap items-center gap-2.5">
@@ -756,7 +760,7 @@ export default function MessengerAlertsPanel() {
 
                 {/* Channel Pills + Delete */}
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {(["in_app", "telegram", "bale", "rubika", "eitaa"] as const).map((ch) => {
+                  {(["in_app", "telegram", "whatsapp", "bale", "eitaa"] as const).map((ch) => {
                     const active = item.notifyChannels.includes(ch);
                     return (
                       <button

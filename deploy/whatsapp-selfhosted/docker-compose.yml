@@ -1,0 +1,24 @@
+services:
+  waha:
+    image: devlikeapro/waha:latest
+    container_name: yekhoone-waha
+    restart: unless-stopped
+    ports:
+      - "3001:3000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      WAHA_API_KEY: "${WHATSAPP_SELFHOSTED_API_KEY}"
+      WAHA_DASHBOARD_ENABLED: "true"
+      WAHA_DASHBOARD_USERNAME: "admin"
+      WAHA_DASHBOARD_PASSWORD: "${WHATSAPP_SELFHOSTED_API_KEY}"
+      WHATSAPP_DEFAULT_ENGINE: "WEBJS"
+      WHATSAPP_START_SESSION: "${WHATSAPP_INSTANCE:-default}"
+      WHATSAPP_HOOK_URL: "${WAHA_WEBHOOK_TARGET_URL:-http://host.docker.internal:3000/api/webhooks/whatsapp}"
+      WHATSAPP_HOOK_EVENTS: "message,session.status"
+      WHATSAPP_HOOK_HMAC_KEY: "${WHATSAPP_WEBHOOK_SECRET}"
+    volumes:
+      - waha_sessions:/app/.sessions
+
+volumes:
+  waha_sessions:

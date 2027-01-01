@@ -210,7 +210,6 @@ export async function POST(request: Request) {
         data: {
           passwordHash,
           hasPassword: true,
-          isVerified: true,
         },
       });
       // Revoke all previously issued mobile refresh tokens after password reset
@@ -241,7 +240,7 @@ export async function POST(request: Request) {
         role: user.role,
         province: user.province || DEFAULT_PROVINCE,
         city: user.city || DEFAULT_CITY,
-        isVerified: true,
+        isVerified: Boolean(user.isVerified),
         hasPassword: true,
         agencyApprovalState: getAgentAgencyApprovalState(user),
         isRestrictedAsGuest: isAgentRestrictedAsGuest(user),

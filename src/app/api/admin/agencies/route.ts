@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireAdminPermission, recordAuditLog } from "@/lib/admin";
 import { revalidateSeoRoutes } from "@/lib/seo/indexNow";
+import { validateIranLandlinePhones } from "@/lib/authValidation";
 
 export async function GET(request: Request) {
   try {
@@ -104,6 +105,12 @@ export async function PUT(request: Request) {
     };
 
     if (typeof isVerified === "boolean") {
+      if (isVerified !== targetAgency.isVerified && auth.user.adminRole !== "super_admin") {
+        return NextResponse.json(
+          { error: "اعطا یا لغو تیک آبی و تأیید رسمی فقط توسط مدیریت ارشد کل مجاز است." },
+          { status: 403 }
+        );
+      }
       updateData.isVerified = isVerified;
     }
 
@@ -119,7 +126,21 @@ export async function PUT(request: Request) {
     if (supervisorName !== undefined) updateData.supervisorName = supervisorName ? String(supervisorName).trim() : null;
     if (licenseNumber !== undefined) updateData.licenseNumber = licenseNumber ? String(licenseNumber).trim() : null;
     if (phone !== undefined) updateData.phone = String(phone).trim();
-    if (officePhone !== undefined) updateData.officePhone = officePhone ? String(officePhone).trim() : null;
+    if (officePhone !== undefined) {
+      const rawOfficePhone = officePhone ? String(officePhone).trim() : "";
+      if (!rawOfficePhone) {
+        updateData.officePhone = null;
+      } else {
+        const landCheck = validateIranLandlinePhones(rawOfficePhone, false);
+        if (!landCheck.valid) {
+          return NextResponse.json(
+            { error: landCheck.error || "شماره تلفن ثابت دفتر معتبر نیست." },
+            { status: 400 }
+          );
+        }
+        updateData.officePhone = landCheck.normalized || null;
+      }
+    }
     if (address !== undefined) updateData.address = address ? String(address).trim() : null;
     if (description !== undefined) updateData.description = description ? String(description).trim() : null;
 

@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import type {
   FormattedPropertyMessage,
   InlineActionButton,
@@ -87,13 +89,100 @@ export function formatTomansPretty(value?: string | number | null): string {
   return `${num.toLocaleString("fa-IR")} تومان`;
 }
 
+let liveDevUrlCache: { value: string | null; checkedAt: number } = {
+  value: null,
+  checkedAt: 0
+};
+
+function isTryCloudflareHost(urlStr: string): boolean {
+  try {
+    return /\.trycloudflare\.com$/i.test(new URL(urlStr).hostname);
+  } catch {
+    return false;
+  }
+}
+
+function readLiveDevMessengerUrl(): string | null {
+  if (process.env.NODE_ENV === "production") return null;
+  const now = Date.now();
+  if (now - liveDevUrlCache.checkedAt < 1500) {
+    return liveDevUrlCache.value;
+  }
+
+  let found: string | null = null;
+  try {
+    const envPath = path.join(process.cwd(), ".env.local");
+    const content = fs.readFileSync(/*turbopackIgnore: true*/ envPath, "utf8");
+    for (const line of content.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      if (!trimmed.startsWith("MESSENGER_PUBLIC_URL=")) continue;
+      const rawVal = trimmed
+        .slice("MESSENGER_PUBLIC_URL=".length)
+        .trim()
+        .replace(/^["']|["']$/g, "");
+      if (rawVal) found = rawVal;
+      break;
+    }
+  } catch {
+    found = null;
+  }
+
+  liveDevUrlCache = { value: found, checkedAt: now };
+  return found;
+}
+
 export function getPublicSiteUrl(): string {
+  const envMessengerUrl = process.env.MESSENGER_PUBLIC_URL?.trim() || "";
+  if (process.env.NODE_ENV !== "production") {
+    const liveUrl = readLiveDevMessengerUrl();
+    if (liveUrl && (!envMessengerUrl || isTryCloudflareHost(envMessengerUrl))) {
+      return liveUrl.replace(/\/+$/, "");
+    }
+  }
+
   const raw =
+    envMessengerUrl ||
     process.env.NEXT_PUBLIC_SITE_URL ||
     process.env.NEXT_PUBLIC_APP_URL ||
     process.env.SITE_URL ||
     "https://yekhoone.ir";
   return raw.replace(/\/+$/, "");
+}
+
+export function buildSmartOpenUrl(baseUrl: string, targetPath: string): string {
+  return `${baseUrl.replace(/\/+$/, "")}/open?to=${encodeURIComponent(targetPath)}`;
+}
+
+/**
+ * Returns true only for publicly routable http(s) URLs with a dotted domain/IP.
+ * Telegram rejects `localhost`, loopback/private IPs, and dotless hostnames in
+ * inline keyboard `url` buttons and HTML `<a href>` tags.
+ */
+export function isPublicRoutableUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return false;
+    const host = u.hostname.toLowerCase();
+    if (
+      host === "localhost" ||
+      host === "127.0.0.1" ||
+      host === "0.0.0.0" ||
+      host === "::1" ||
+      host === "[::1]" ||
+      host.endsWith(".local") ||
+      host.startsWith("10.") ||
+      host.startsWith("192.168.") ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      !host.includes(".")
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function parseStringArray(raw?: string | string[] | null): string[] {
@@ -164,8 +253,12 @@ export function formatPropertyPostCard(
   }
 ): FormattedPropertyMessage {
   const baseUrl = getPublicSiteUrl();
-  const propertyUrl = `${baseUrl}/property/${property.id}`;
-  const mapUrl = `${baseUrl}/map?propertyId=${property.id}`;
+  const propertyPath = `/property/${property.id}`;
+  const mapPath = `/map?propertyId=${property.id}`;
+  const propertyUrl = `${baseUrl}${propertyPath}`;
+  const mapUrl = `${baseUrl}${mapPath}`;
+  const openPropertyUrl = buildSmartOpenUrl(baseUrl, propertyPath);
+  const openMapUrl = buildSmartOpenUrl(baseUrl, mapPath);
   const photoUrl = resolvePropertyPhotoUrl(property);
   const dealLabel = getDealTypeLabel(property);
   const priceLine = buildPriceSummary(property);
@@ -227,10 +320,16 @@ export function formatPropertyPostCard(
   if (descriptionSnippet) {
     htmlLines.push("", `📝 ${escapeHtml(descriptionSnippet)}`);
   }
+  const hasPublicUrls =
+    isPublicRoutableUrl(openPropertyUrl) && isPublicRoutableUrl(openMapUrl);
   htmlLines.push(
     "",
-    `🔗 <a href="${propertyUrl}">مشاهده کامل آگهی و تماس</a>`,
-    `🗺️ <a href="${mapUrl}">مشاهده موقعیت روی نقشه</a>`
+    hasPublicUrls
+      ? `🔗 <a href="${openPropertyUrl}">مشاهده کامل آگهی و تماس</a>`
+      : `🔗 مشاهده آگهی: <code>${escapeHtml(openPropertyUrl)}</code>`,
+    hasPublicUrls
+      ? `🗺️ <a href="${openMapUrl}">مشاهده موقعیت روی نقشه</a>`
+      : `🗺️ نقشه: <code>${escapeHtml(openMapUrl)}</code>`
   );
 
   const plainLines: string[] = [
@@ -245,12 +344,12 @@ export function formatPropertyPostCard(
   if (amenities.length > 0) plainLines.push(amenities.join("  "));
   if (property.isVerified) plainLines.push("✅ تأییدشده در سامانه یه خونه");
   if (descriptionSnippet) plainLines.push("", `📝 ${descriptionSnippet}`);
-  plainLines.push("", `🔗 مشاهده آگهی: ${propertyUrl}`, `🗺️ نقشه: ${mapUrl}`);
+  plainLines.push("", `🔗 مشاهده آگهی: ${openPropertyUrl}`, `🗺️ نقشه: ${openMapUrl}`);
 
   const buttons: InlineActionButton[][] = [
     [
-      { text: "🔗 مشاهده کامل آگهی", url: propertyUrl },
-      { text: "🗺️ نمایش روی نقشه", url: mapUrl }
+      { text: "🔗 مشاهده کامل آگهی", url: openPropertyUrl },
+      { text: "🗺️ نمایش روی نقشه", url: openMapUrl }
     ]
   ];
 
@@ -270,6 +369,8 @@ export function formatPropertyPostCard(
     photoUrl,
     propertyUrl,
     mapUrl,
+    openPropertyUrl,
+    openMapUrl,
     buttons
   };
 }

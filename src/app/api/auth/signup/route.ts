@@ -15,9 +15,10 @@ import {
   isValidIranProvinceCity
 } from "@/data/iranLocations";
 import {
+  validateAgencyBusinessType,
   validateAgencyCoordinates,
   validateAgencyOfficeType,
-  validateIranLandlinePhone,
+  validateIranLandlinePhones,
   validateIranLegalNationalId,
   validateIranMobilePhone,
   validateIranNationalCode,
@@ -62,6 +63,7 @@ export async function POST(request: Request) {
       province: rawProvince,
       city: rawCity,
       // Agency fields
+      agencyType,
       agencyLegalName,
       agencyRegistrationNumber,
       agencyOwnerNationalCode,
@@ -134,6 +136,7 @@ export async function POST(request: Request) {
     }
 
     // Role-specific validations
+    let safeAgencyType: "agency" | "department" = "agency";
     let safeOfficeType: "street_shop" | "office_department" | null = null;
     let safeBuildingUnit: string | null = null;
     let safeAgencyLat: number | null = null;
@@ -157,16 +160,25 @@ export async function POST(request: Request) {
         }
       }
       if (developerOfficePhone && String(developerOfficePhone).trim()) {
-        const landCheck = validateIranLandlinePhone(String(developerOfficePhone), false);
+        const landCheck = validateIranLandlinePhones(String(developerOfficePhone), false);
         if (!landCheck.valid && landCheck.error) {
           fieldErrors.developerOfficePhone = landCheck.error;
         } else {
-          normalizedDevOfficePhone = landCheck.normalized;
+          normalizedDevOfficePhone = landCheck.normalized || null;
         }
       }
     }
 
     if (safeRole === "agency") {
+      if (agencyType !== undefined && agencyType !== null && agencyType !== "") {
+        const parsedAgencyType = validateAgencyBusinessType(agencyType);
+        if (!parsedAgencyType) {
+          fieldErrors.agencyType = "نوع مجموعه املاک باید آژانس املاک یا دپارتمان املاک باشد.";
+        } else {
+          safeAgencyType = parsedAgencyType;
+        }
+      }
+
       if (!agencyLegalName || String(agencyLegalName).trim().length < 2) {
         fieldErrors.agencyLegalName =
           "برای ثبت‌نام دپارتمان املاک، وارد کردن نام حقوقی / رسمی املاک الزامی است.";
@@ -180,11 +192,11 @@ export async function POST(request: Request) {
       }
 
       if (agencyOfficePhone && String(agencyOfficePhone).trim()) {
-        const landCheck = validateIranLandlinePhone(String(agencyOfficePhone), false);
+        const landCheck = validateIranLandlinePhones(String(agencyOfficePhone), false);
         if (!landCheck.valid && landCheck.error) {
           fieldErrors.agencyOfficePhone = landCheck.error;
         } else {
-          normalizedAgencyOfficePhone = landCheck.normalized;
+          normalizedAgencyOfficePhone = landCheck.normalized || null;
         }
       }
 
@@ -289,6 +301,7 @@ export async function POST(request: Request) {
             province: province || DEFAULT_PROVINCE,
             city: city || DEFAULT_CITY,
             officeType: safeOfficeType,
+            agencyType: safeAgencyType,
             buildingUnit: safeBuildingUnit,
             lat: safeAgencyLat,
             lng: safeAgencyLng,

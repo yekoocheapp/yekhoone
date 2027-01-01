@@ -1,12 +1,11 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import Link from "next/link";
-import Image from "next/image";
+import React, { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { useUser } from "@/context/UserContext";
 import SellerDashboardView, { SellerTab } from "@/components/profile/SellerDashboardView";
+import ProfileNavbar from "@/components/profile/ProfileNavbar";
 
 interface SellerSubPageShellProps {
   tab: Exclude<SellerTab, "properties">;
@@ -35,31 +34,12 @@ export default function SellerSubPageShell({ tab, title, subtitle }: SellerSubPa
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-amber-500/30" dir="rtl">
-      <header className="sticky top-0 z-40 bg-slate-950/90 backdrop-blur-md border-b border-slate-800 px-4 sm:px-8 py-3.5">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <Link
-              href="/profile"
-              className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-200 hover:text-white transition-all group"
-            >
-              <ArrowRight className="w-4 h-4 text-amber-400 group-hover:-translate-x-0.5 transition-transform" />
-              <span>بازگشت به پروفایل مالک شخصی</span>
-            </Link>
-
-            <div className="hidden sm:block">
-              <h1 className="text-sm sm:text-base font-black text-white">{title}</h1>
-              {subtitle && <p className="text-[11px] text-slate-400">{subtitle}</p>}
-            </div>
-          </div>
-
-          <Link href="/" className="flex items-center gap-2">
-            <div className="relative w-8 h-8 rounded-xl overflow-hidden border border-amber-500/30">
-              <Image src="/logo.jpg" alt="یه خونه" fill className="object-cover" />
-            </div>
-            <span className="text-base font-black text-amber-400">یه خونه</span>
-          </Link>
-        </div>
-      </header>
+      <ProfileNavbar
+        backHref="/profile"
+        backLabel="بازگشت به پروفایل کاربری"
+        sectionTitle={title}
+        sectionSubtitle={subtitle}
+      />
 
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8">
         <SellerDashboardView initialTab={tab} standaloneMode />

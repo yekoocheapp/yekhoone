@@ -144,23 +144,35 @@ body {
   }
 }
 
-/* Custom scrollbar for horizontal categories and filters */
+/* Sleek inset scrollbar that never bleeds past rounded card corners */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(100, 116, 139, 0.55) transparent;
+}
+
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #0f172a;
+  background: transparent;
+  margin: 10px 0;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #334155;
+  background-color: rgba(100, 116, 139, 0.55);
   border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #f59e0b;
+  background-color: rgba(245, 158, 11, 0.85);
 }
 
 /* Hide spin buttons / stepper arrows on number inputs globally */

@@ -65,6 +65,11 @@
             {
               "scheme": "https",
               "host": "yekhoone.ir",
+              "pathPrefix": "/map"
+            },
+            {
+              "scheme": "https",
+              "host": "yekhoone.ir",
               "pathPrefix": "/invite"
             },
             {

@@ -460,7 +460,9 @@ function MapPageContent() {
 
               {/* Combined Real Search Dropdown (Listings + Geocoded Places) */}
               {searchOpen && searchQuery.trim().length >= 2 && (
-                <div className="absolute top-full left-0 mt-2 w-72 sm:w-96 bg-slate-950/95 backdrop-blur-2xl border border-slate-700/80 rounded-2xl shadow-2xl p-2 z-50 max-h-80 overflow-y-auto space-y-2">
+                <div className="absolute top-full left-0 mt-2 w-72 sm:w-96 bg-slate-950/95 backdrop-blur-2xl border border-slate-700/80 rounded-2xl overflow-hidden shadow-2xl z-50">
+                  <div className="p-2 max-h-80 overflow-y-auto yk-scroll-right">
+                  <div dir="rtl" className="space-y-2">
                   {listingResults.length > 0 && (
                     <div className="space-y-1">
                       <div className="px-2 py-1 text-[10px] font-bold text-slate-400">
@@ -544,6 +546,8 @@ function MapPageContent() {
                         مکانی با عنوان «{searchQuery.trim()}» پیدا نشد.
                       </div>
                     )}
+                  </div>
+                  </div>
                   </div>
                 </div>
               )}

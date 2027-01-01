@@ -6,6 +6,8 @@ import Image from "next/image";
 import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
 import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
 import MessengerAlertsPanel from "@/components/MessengerAlertsPanel";
+import UserReportsAndAppealsPanel from "@/components/profile/UserReportsAndAppealsPanel";
+import ProfileNeshasstPanel from "@/components/profile/ProfileNeshasstPanel";
 import DashboardSidebarShell, { type DashboardNavGroup } from "@/components/profile/DashboardSidebarShell";
 import { useModules } from "@/context/ModulesContext";
 import { UndoDeleteToast, type PendingUndoItem } from "@/components/UndoDeleteToast";
@@ -46,13 +48,15 @@ import {
   HardHat,
   Share2,
   X,
-  PlusCircle
+  PlusCircle,
+  Video,
+  LifeBuoy
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
+import { useDialog } from "@/context/DialogContext";
 import { formatPersianNumber } from "@/data/properties";
 import PersianPriceInput from "@/components/PersianPriceInput";
 import TehranDistrictSelect from "@/components/TehranDistrictSelect";
-import PropertySubmissionForm from "@/components/PropertySubmissionForm";
 import { formatPriceCommas } from "@/lib/persianNumberWords";
 import {
   getDealTypeLabel,
@@ -98,7 +102,8 @@ export type BuyerTab =
   | "saved_searches"
   | "barter"
   | "neshasst"
-  | "settings";
+  | "settings"
+  | "support";
 
 interface BuyerRequestPost {
   id: number;
@@ -223,7 +228,8 @@ export default function BuyerDashboardView({
   initialTab = "overview",
   standaloneMode = false
 }: BuyerDashboardViewProps = {}) {
-  const { baseUser, logout, updateBaseUser, toggleFavorite, currentRole, setCurrentRole } = useUser();
+  const { baseUser, logout, updateBaseUser, toggleFavorite, currentRole, setCurrentRole, buyerProfile: ctxBuyerProfile } = useUser();
+  const { confirm, alert: showAlert } = useDialog();
   const { isModuleEnabled } = useModules();
   const neshasstEnabled = isModuleEnabled("neshasst");
   const liveChatEnabled = isModuleEnabled("liveChat");
@@ -326,14 +332,26 @@ export default function BuyerDashboardView({
           localStorage.removeItem("yekhoone_agent_profile");
           localStorage.removeItem("yekhoone_agency_profile");
         }
-        alert("حساب کاربری شما با موفقیت حذف گردید.");
+        await showAlert({
+          title: "حذف حساب کاربری",
+          message: "حساب کاربری شما با موفقیت حذف گردید.",
+          tone: "success",
+        });
         window.location.href = "/";
       } else {
         const data = await res.json();
-        alert(data.error || "خطا در حذف حساب کاربری.");
+        await showAlert({
+          title: "خطا در حذف حساب",
+          message: data.error || "خطا در حذف حساب کاربری.",
+          tone: "danger",
+        });
       }
     } catch (e) {
-      alert("خطا در برقراری ارتباط با سرور.");
+      await showAlert({
+        title: "خطای ارتباط",
+        message: "خطا در برقراری ارتباط با سرور.",
+        tone: "danger",
+      });
     } finally {
       setIsDeleting(false);
     }
@@ -354,7 +372,6 @@ export default function BuyerDashboardView({
   const [savedSearches, setSavedSearches] = useState<SavedSearchData[]>([]);
   const [neshasstSessions, setNeshasstSessions] = useState<NeshasstSessionData[]>([]);
   const [buyerRequests, setBuyerRequests] = useState<BuyerRequestPost[]>([]);
-  const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
 
   // Criteria Form State
   const [demandType, setDemandType] = useState<"buy" | "rent" | "barter">("buy");
@@ -739,7 +756,11 @@ export default function BuyerDashboardView({
       setTimeout(() => setSearchToast(null), 3000);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "خطا در ثبت جستجو";
-      alert(msg);
+      await showAlert({
+        title: "خطا در ذخیره جستجو",
+        message: msg,
+        tone: "danger",
+      });
     }
   };
 
@@ -768,13 +789,23 @@ export default function BuyerDashboardView({
       setTimeout(() => setSearchToast(null), 3000);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "خطا در ویرایش عنوان";
-      alert(msg);
+      await showAlert({
+        title: "خطا در ویرایش عنوان",
+        message: msg,
+        tone: "danger",
+      });
     }
   };
 
   // Delete saved search
   const handleDeleteSavedSearch = async (id: string) => {
-    if (!window.confirm("آیا از حذف این جستجوی ذخیره‌شده اطمینان دارید؟")) return;
+    const ok = await confirm({
+      title: "حذف جستجوی ذخیره‌شده",
+      message: "آیا از حذف این جستجوی ذخیره‌شده اطمینان دارید؟",
+      confirmLabel: "بله، حذف شود",
+      tone: "danger",
+    });
+    if (!ok) return;
 
     // Optimistic UI removal
     setSavedSearches((prev) => prev.filter((s) => s.id !== id));
@@ -1042,10 +1073,16 @@ export default function BuyerDashboardView({
     { id: "settings", label: "تنظیمات و هویت", icon: Settings }
   ];
 
-  const handleDeleteBuyerRequest = (propertyId: number) => {
+  const handleDeleteBuyerRequest = async (propertyId: number) => {
     const target = buyerRequests.find((p) => p.id === propertyId);
     if (!target) return;
-    if (!window.confirm("آیا از حذف این آگهی درخواست اطمینان دارید؟")) return;
+    const ok = await confirm({
+      title: "حذف آگهی درخواست",
+      message: `آیا از حذف آگهی درخواست «${target.title}» اطمینان دارید؟`,
+      confirmLabel: "بله، حذف شود",
+      tone: "danger",
+    });
+    if (!ok) return;
     setBuyerRequests((prev) => prev.filter((p) => p.id !== propertyId));
 
     setPendingUndoDelete({
@@ -1087,26 +1124,62 @@ export default function BuyerDashboardView({
         groups={(
           [
             {
-              id: "overview",
-              title: "پیشخوان متقاضی",
+              id: "workspace",
+              title: "میز کار متقاضی",
               items: [
                 { id: "overview", label: "پیشخوان و خلاصه", icon: Sparkles },
+                ...(favoritesEnabled
+                  ? [
+                      {
+                        id: "favorites",
+                        label: "نشان‌شده‌ها",
+                        icon: Bookmark,
+                        badge: ctxBuyerProfile.favoritePropertyIds.length,
+                        iconClassName: "text-amber-400",
+                      },
+                    ]
+                  : []),
                 { id: "analytics", label: "آمار بازدید", icon: BarChart3 },
               ],
             },
             {
               id: "comms",
-              title: "ارتباطات",
+              title: "ارتباطات و نشست",
               items: [
                 ...(liveChatEnabled ? [{ id: "chat", label: "گفتگوها و چت", icon: MessageSquare }] : []),
-                ...(botsEnabled ? [{ id: "alerts", label: "ربات‌ها و گوش‌به‌زنگ", icon: Radio }] : []),
+                ...(neshasstEnabled
+                  ? [
+                      {
+                        id: "neshasst",
+                        label: "اتاق نشست",
+                        icon: Video,
+                        iconClassName: "text-amber-400",
+                      },
+                    ]
+                  : []),
+                ...(botsEnabled
+                  ? [
+                      {
+                        id: "alerts",
+                        label: "ربات‌های پیام‌رسان",
+                        icon: Radio,
+                        iconClassName: "text-[#38bdf8]",
+                      },
+                    ]
+                  : []),
               ],
             },
             {
               id: "account",
-              title: "حساب کاربری",
+              title: "حساب کاربری و پشتیبانی",
               items: [
                 { id: "settings", label: "تنظیمات و هویت", icon: Settings },
+                {
+                  id: "support",
+                  label: "پشتیبانی و رسیدگی به شکایات",
+                  icon: LifeBuoy,
+                  iconClassName: "text-[#38bdf8]",
+                },
               ],
             },
           ] as DashboardNavGroup[]
@@ -1126,15 +1199,19 @@ export default function BuyerDashboardView({
       {/* TAB: VIEWS ANALYTICS */}
       {activeTab === "analytics" && <ViewsAnalyticsPanel />}
 
+      {/* TAB: SUPPORT & APPEALS */}
+      {activeTab === "support" && <UserReportsAndAppealsPanel />}
+
       {/* TAB 1: OVERVIEW */}
       {activeTab === "overview" && (
         <div className="space-y-6 animate-fadeIn">
           {/* KPI Counters Grid */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
             {/* KPI 1: Favorites */}
-            <Link
-              href="/profile/favorites"
-              className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-amber-500/40 cursor-pointer transition-all group block"
+            <button
+              type="button"
+              onClick={() => setActiveTab("favorites")}
+              className="w-full text-right p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-amber-500/40 cursor-pointer transition-all group block"
             >
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-semibold text-slate-400">نشان‌شده‌ها</span>
@@ -1146,12 +1223,13 @@ export default function BuyerDashboardView({
                 {formatPersianNumber(favorites.length)}
               </div>
               <span className="text-[11px] text-slate-500 mt-1 block">املاک ذخیره شده برای بازبینی</span>
-            </Link>
+            </button>
 
             {/* KPI 2: Saved Searches */}
-            <Link
-              href="/profile/saved-searches"
-              className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-amber-500/40 cursor-pointer transition-all group block"
+            <button
+              type="button"
+              onClick={() => setActiveTab("saved_searches")}
+              className="w-full text-right p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-amber-500/40 cursor-pointer transition-all group block"
             >
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-semibold text-slate-400">جستجوهای ذخیره‌شده</span>
@@ -1163,12 +1241,13 @@ export default function BuyerDashboardView({
                 {formatPersianNumber(savedSearches.length)}
               </div>
               <span className="text-[11px] text-slate-500 mt-1 block">فیلترهای آماده با اجرای ۱ کلیکه</span>
-            </Link>
+            </button>
 
             {/* KPI 3: Barter Assets */}
-            <Link
-              href="/profile/barter"
-              className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-emerald-500/40 cursor-pointer transition-all group block"
+            <button
+              type="button"
+              onClick={() => setActiveTab("barter")}
+              className="w-full text-right p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-emerald-500/40 cursor-pointer transition-all group block"
             >
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-semibold text-slate-400">کیف دارایی‌های تهاتر</span>
@@ -1180,13 +1259,14 @@ export default function BuyerDashboardView({
                 {formatPersianNumber(barterAssets.length)}
               </div>
               <span className="text-[11px] text-slate-500 mt-1 block">دارایی‌های قابل معاوضه و تهاتر</span>
-            </Link>
+            </button>
 
             {/* KPI 4: Neshasst Sessions */}
             {neshasstEnabled && (
-              <Link
-                href="/profile/neshasst"
-                className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-amber-500/40 cursor-pointer transition-all group block"
+              <button
+                type="button"
+                onClick={() => setActiveTab("neshasst")}
+                className="w-full text-right p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-amber-500/40 cursor-pointer transition-all group block"
               >
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-xs font-semibold text-slate-400">جلسات نشست و قرارداد</span>
@@ -1198,7 +1278,7 @@ export default function BuyerDashboardView({
                   {formatPersianNumber(neshasstSessions.length)}
                 </div>
                 <span className="text-[11px] text-slate-500 mt-1 block">نشست‌های هماهنگ‌شده با دفاتر</span>
-              </Link>
+              </button>
             )}
           </div>
 
@@ -1217,14 +1297,13 @@ export default function BuyerDashboardView({
                 </p>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setIsRequestModalOpen(true)}
+              <Link
+                href="/submit-property?kind=buyer_request"
                 className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-l from-violet-500 to-purple-600 hover:from-violet-400 hover:to-purple-500 text-white text-xs font-black transition-all shadow-lg shadow-violet-500/20 shrink-0"
               >
                 <PlusCircle className="w-4 h-4" />
                 <span>ثبت آگهی متقاضی</span>
-              </button>
+              </Link>
             </div>
 
             {buyerRequests.length === 0 ? (
@@ -1238,14 +1317,13 @@ export default function BuyerDashboardView({
                     با ثبت آگهی متقاضی، نیاز ملکی خود را مشخص کنید تا به شکل پست در پروفایل شما و صفحه اصلی منتشر شود.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setIsRequestModalOpen(true)}
+                <Link
+                  href="/submit-property?kind=buyer_request"
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-l from-violet-500 to-purple-600 hover:from-violet-400 hover:to-purple-500 text-white text-xs font-black shadow-lg shadow-violet-500/20 transition-all"
                 >
                   <PlusCircle className="w-4 h-4" />
                   <span>ثبت اولین آگهی متقاضی</span>
-                </button>
+                </Link>
               </div>
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -2038,152 +2116,7 @@ export default function BuyerDashboardView({
       )}
 
       {/* TAB 6: NESHASST CONTRACT SESSIONS */}
-      {effectiveTab === "neshasst" && neshasstEnabled && (
-        <div className="space-y-6 animate-fadeIn">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 sm:p-6 rounded-3xl bg-slate-900/60 border border-slate-800">
-            <div>
-              <h3 className="text-base font-black text-white flex items-center gap-2">
-                <Calendar className="w-5 h-5 text-purple-400" />
-                <span>جلسات نشست و قرارداد (اتاق نشست رسمی)</span>
-                <span className="text-xs px-2.5 py-0.5 rounded-full bg-slate-800 text-purple-400 font-bold border border-slate-700">
-                  {formatPersianNumber(neshasstSessions.length)} جلسه
-                </span>
-              </h3>
-              <p className="text-xs text-slate-400 mt-1">
-                نشست‌های حضوری یا آنلاین هماهنگ‌شده با دپارتمان‌های رسمی املاک و نظارت کارشناسان حقوقی.
-              </p>
-            </div>
-
-            <Link
-              href="/neshasst"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-purple-600/10 hover:bg-purple-600/20 border border-purple-500/30 text-purple-400 text-xs font-bold transition-all self-start sm:self-auto"
-            >
-              <span>آشنایی با قوانین اتاق نشست</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </Link>
-          </div>
-
-          {neshasstSessions.length === 0 ? (
-            <div className="text-center py-16 px-4 rounded-3xl bg-slate-900/40 border border-dashed border-slate-800 space-y-4 max-w-lg mx-auto">
-              <div className="w-16 h-16 rounded-2xl bg-slate-800/80 border border-slate-700 flex items-center justify-center mx-auto text-slate-500">
-                <Calendar className="w-8 h-8" />
-              </div>
-              <div className="space-y-1">
-                <h4 className="text-sm font-black text-white">در حال حاضر جلسه نشستی برای شما تنظیم نشده است</h4>
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  هنگامی که ملکی را پسندیدید و با مشاور یا مالک به توافق اولیه رسیدید، جلسه رسمی تنظیم مبایعه‌نامه یا اجاره‌نامه با نظارت مدیر قرارداد در این بخش درج می‌گردد.
-                </p>
-              </div>
-              <Link
-                href="/"
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition-all"
-              >
-                <span>بازگشت به جستجوی املاک</span>
-                <ChevronLeft className="w-4 h-4" />
-              </Link>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {neshasstSessions.map((session) => {
-                const isLive = session.status === "live";
-                const isScheduled = session.status === "scheduled";
-                const isConcluded = session.status === "concluded";
-
-                const statusBadge = isLive ? (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 animate-pulse">
-                    <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                    در حال برگزاری
-                  </span>
-                ) : isScheduled ? (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-500/10 text-amber-400 border border-amber-500/30">
-                    <Clock className="w-3.5 h-3.5" />
-                    برنامه‌ریزی‌شده
-                  </span>
-                ) : isConcluded ? (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-slate-800 text-slate-400 border border-slate-700">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    خاتمه‌یافته
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/30">
-                    لغوشده
-                  </span>
-                );
-
-                return (
-                  <div
-                    key={session.id}
-                    className={`p-5 sm:p-6 rounded-3xl border transition-all flex flex-col justify-between space-y-4 ${
-                      isLive
-                        ? "bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950/20 border-emerald-500/40 shadow-xl shadow-emerald-500/5"
-                        : "bg-slate-900/60 border-slate-800"
-                    }`}
-                  >
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        {statusBadge}
-                        <span className="text-xs text-slate-400 font-bold">
-                          {session.scheduledDate
-                            ? new Date(session.scheduledDate).toLocaleDateString("fa-IR")
-                            : "تاریخ تعیین شده"}
-                          {session.scheduledTime && ` - ساعت ${session.scheduledTime}`}
-                        </span>
-                      </div>
-
-                      <div>
-                        <h4 className="text-sm font-black text-white">
-                          {session.title || "نشست هماهنگی و بررسی مدارک ملکی"}
-                        </h4>
-                        {session.property && (
-                          <div className="flex items-center gap-1.5 text-xs text-amber-400 mt-1 font-semibold">
-                            <MapPin className="w-3.5 h-3.5 shrink-0" />
-                            <span>
-                              {session.property.title} ({session.property.district})
-                            </span>
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="p-3 rounded-2xl bg-slate-950/60 border border-slate-800/80 space-y-1 text-xs text-slate-400">
-                        {session.supervisorName && (
-                          <div className="flex items-center justify-between">
-                            <span className="text-slate-500">مدیر نشست / ناظر حقوقی:</span>
-                            <span className="font-bold text-white">{session.supervisorName}</span>
-                          </div>
-                        )}
-                        {session.agencyName && (
-                          <div className="flex items-center justify-between">
-                            <span className="text-slate-500">دپارتمان برگزارکننده:</span>
-                            <span className="font-semibold text-slate-300">{session.agencyName}</span>
-                          </div>
-                        )}
-                        {session.locationType && (
-                          <div className="flex items-center justify-between">
-                            <span className="text-slate-500">نحوه برگزاری:</span>
-                            <span className="font-semibold text-slate-300">
-                              {session.locationType === "online" ? "اتاق مجازی آنلاین" : "حضور در دفتر املاک"}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {isLive && (
-                      <Link
-                        href={`/neshasst?sessionId=${session.id}`}
-                        className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-l from-emerald-500 to-emerald-600 hover:from-emerald-400 text-slate-950 font-black text-xs text-center shadow-lg shadow-emerald-500/20 transition-all flex items-center justify-center gap-1.5"
-                      >
-                        <span>ورود فوری به اتاق جلسه آنلاین</span>
-                        <ChevronLeft className="w-4 h-4" />
-                      </Link>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
+      {effectiveTab === "neshasst" && neshasstEnabled && <ProfileNeshasstPanel />}
 
       {/* TAB 7: SETTINGS & IDENTITY */}
       {activeTab === "settings" && (
@@ -2290,8 +2223,18 @@ export default function BuyerDashboardView({
 
                 <button
                   type="button"
-                  onClick={() => logout()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-rose-950/40 border border-slate-800 hover:border-rose-800/60 text-xs font-semibold text-slate-300 hover:text-rose-400 transition-all"
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: "خروج از حساب کاربری",
+                      message: "آیا مایل به خروج از حساب کاربری خود هستید؟",
+                      confirmLabel: "بله، خروج از حساب",
+                      cancelLabel: "انصراف",
+                      tone: "danger",
+                    });
+                    if (!ok) return;
+                    await logout();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 hover:border-rose-400/50 text-xs font-bold text-rose-300 hover:text-rose-200 transition-all cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   <span>خروج از حساب</span>
@@ -2506,50 +2449,6 @@ export default function BuyerDashboardView({
         </div>
       )}
       </DashboardSidebarShell>
-      {/* Modal: ثبت آگهی متقاضی */}
-      {isRequestModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-950/80 backdrop-blur-md animate-fadeIn"
-          dir="rtl"
-        >
-          <div className="relative w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-3xl bg-slate-950 border border-violet-500/30 shadow-2xl shadow-violet-950/50 p-5 sm:p-7 space-y-5">
-            <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-800">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-violet-500/15 border border-violet-500/30 text-violet-400 flex items-center justify-center">
-                  <PlusCircle className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base sm:text-lg font-black text-white">ثبت آگهی متقاضی در «یه خونه»</h3>
-                  <p className="text-[11px] text-slate-400">
-                    پس از ثبت، درخواست شما هم در صفحه اصلی و هم به عنوان یک پست در پیشخوان شما نمایش داده می‌شود.
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setIsRequestModalOpen(false)}
-                className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-800 transition-colors"
-                title="بستن"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <PropertySubmissionForm
-              isModal
-              onCancel={() => setIsRequestModalOpen(false)}
-              onSuccess={() => {
-                setTimeout(() => {
-                  setIsRequestModalOpen(false);
-                  setActiveTab("overview");
-                  loadBuyerData();
-                }, 900);
-              }}
-            />
-          </div>
-        </div>
-      )}
 
       <UndoDeleteToast
         item={pendingUndoDelete}

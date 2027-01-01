@@ -31,7 +31,7 @@ export interface DispatchAlertsSummary {
 }
 
 function parseNotifyChannels(raw?: string | null): Set<AlertChannel> {
-  if (!raw) return new Set<AlertChannel>(["in_app", "telegram", "bale", "rubika"]);
+  if (!raw) return new Set<AlertChannel>(["in_app", "telegram", "bale", "whatsapp"]);
   try {
     const arr = JSON.parse(raw);
     if (Array.isArray(arr)) {
@@ -40,7 +40,7 @@ function parseNotifyChannels(raw?: string | null): Set<AlertChannel> {
   } catch {
     // fallback to default
   }
-  return new Set<AlertChannel>(["in_app", "telegram", "bale", "rubika"]);
+  return new Set<AlertChannel>(["in_app", "telegram", "bale", "whatsapp"]);
 }
 
 async function sendCardWithAdapter(
@@ -64,7 +64,7 @@ async function sendCardWithAdapter(
 
 /**
  * Matches a newly published property against all active SavedSearches across YeKhoone,
- * sends in-app notifications + rich property cards to linked Telegram/Bale/Rubika/Eitaa
+ * sends in-app notifications + rich property cards to linked Telegram/Bale/WhatsApp/Eitaa
  * accounts with strict deduplication via AlertDeliveryLog, and optionally publishes to
  * official broadcast channels.
  */
@@ -253,9 +253,6 @@ export async function dispatchPropertyAlerts(
 
     const baleChannel = process.env.BALE_CHANNEL_ID?.trim();
     if (baleChannel) channelTargets.push({ platform: "bale", chatId: baleChannel });
-
-    const rubikaChannel = process.env.RUBIKA_CHANNEL_ID?.trim();
-    if (rubikaChannel) channelTargets.push({ platform: "rubika", chatId: rubikaChannel });
 
     for (const eitaaChat of resolveEitaaBroadcastChannels(property.province, property.city)) {
       channelTargets.push({ platform: "eitaa", chatId: eitaaChat });

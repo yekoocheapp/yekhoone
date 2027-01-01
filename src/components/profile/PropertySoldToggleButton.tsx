@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Archive, CheckCircle2, RotateCcw } from "lucide-react";
+import { useDialog } from "@/context/DialogContext";
 
 export default function PropertySoldToggleButton({
   propertyId,
@@ -15,6 +16,7 @@ export default function PropertySoldToggleButton({
   compact?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
+  const { confirm, alert: showAlert } = useDialog();
 
   // Only allow toggling between approved <-> sold
   if (currentStatus !== "approved" && currentStatus !== "sold") {
@@ -29,7 +31,13 @@ export default function PropertySoldToggleButton({
     const confirmMsg = isSold
       ? "آیا می‌خواهید این آگهی مجدداً فعال و منتشر شود؟"
       : "آیا مطمئن هستید که این ملک واگذار شده است؟ (صفحه آن به‌صورت هوشمند بایگانی می‌شود تا لینک‌های گوگل شما از بین نروند و به فایل‌های مشابه هدایت شوند.)";
-    if (!window.confirm(confirmMsg)) return;
+    const ok = await confirm({
+      title: isSold ? "فعال‌سازی مجدد آگهی" : "ثبت وضعیت واگذار شده",
+      message: confirmMsg,
+      confirmLabel: isSold ? "بله، فعال شود" : "تأیید و بایگانی",
+      tone: "warning",
+    });
+    if (!ok) return;
 
     setBusy(true);
     try {
@@ -40,7 +48,11 @@ export default function PropertySoldToggleButton({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        window.alert(data?.error || "خطا در تغییر وضعیت آگهی");
+        await showAlert({
+          title: "خطا در تغییر وضعیت آگهی",
+          message: data?.error || "خطا در تغییر وضعیت آگهی",
+          tone: "danger",
+        });
         return;
       }
       onStatusChanged?.(
@@ -51,7 +63,11 @@ export default function PropertySoldToggleButton({
             : "آگهی مجدداً فعال شد.")
       );
     } catch {
-      window.alert("خطا در ارتباط با سرور");
+      await showAlert({
+        title: "خطای ارتباط",
+        message: "خطا در ارتباط با سرور",
+        tone: "danger",
+      });
     } finally {
       setBusy(false);
     }

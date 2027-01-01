@@ -249,7 +249,7 @@ export default function AdminUsersPanel({
 
   const reload = () => setRefreshNonce((n) => n + 1);
 
-  const handleToggleVerify = async (u: AdminUserRow) => {
+  const handleToggleVerify = async (u: Pick<AdminUserRow, "id" | "fullName" | "isVerified">) => {
     setBusyUserId(u.id);
     setErrorMsg(null);
     try {
@@ -260,7 +260,14 @@ export default function AdminUsersPanel({
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "خطا در تغییر وضعیت تأیید");
-      showToast(`وضعیت احراز هویت «${u.fullName}» به‌روزرسانی شد.`);
+      showToast(
+        !u.isVerified
+          ? `تیک آبی رسمی برای «${u.fullName}» فعال شد.`
+          : `تیک آبی رسمی «${u.fullName}» لغو شد.`
+      );
+      setDetail((prev) =>
+        prev && prev.id === u.id ? { ...prev, isVerified: !u.isVerified } : prev
+      );
       reload();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "خطا");
@@ -612,13 +619,14 @@ export default function AdminUsersPanel({
                         type="button"
                         disabled={busyUserId === u.id}
                         onClick={() => void handleToggleVerify(u)}
-                        className={`px-3 py-1.5 rounded-xl border text-[11px] font-bold cursor-pointer ${
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-bold transition-colors cursor-pointer ${
                           u.isVerified
-                            ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
-                            : "bg-slate-950 border-slate-700 text-slate-300 hover:border-amber-500/40"
+                            ? "bg-[#1D9BF0]/15 border-[#1D9BF0]/40 text-sky-300 hover:bg-[#1D9BF0]/25"
+                            : "bg-slate-950 border-slate-700 text-slate-300 hover:border-[#1D9BF0]/50 hover:text-sky-300"
                         }`}
                       >
-                        {u.isVerified ? "لغو تأیید" : "تأیید هویت"}
+                        <VerifiedBadge size="xs" />
+                        <span>{u.isVerified ? "لغو تیک آبی" : "اعطای تیک آبی"}</span>
                       </button>
 
                       {!isSelf && (
@@ -655,18 +663,19 @@ export default function AdminUsersPanel({
       {detailUserId &&
         typeof document !== "undefined" &&
         createPortal(
-          <div
-            dir="rtl"
-            className="fixed inset-0 z-[100] bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-150"
-          >
+          <div className="fixed inset-0 z-[100] overflow-y-auto yk-scroll-right bg-slate-950/75 backdrop-blur-md animate-in fade-in duration-150">
             <div
-              className="fixed inset-0"
+              dir="rtl"
+              className="min-h-full flex items-start sm:items-center justify-center p-3 sm:p-6"
               onClick={() => {
                 setDetailUserId(null);
                 setDetail(null);
               }}
-            />
-            <div className="relative z-10 w-full max-w-2xl max-h-[90vh] rounded-[28px] bg-gradient-to-b from-slate-900 via-slate-900 to-slate-950 border border-slate-700/70 shadow-[0_24px_80px_rgba(0,0,0,0.65)] overflow-hidden flex flex-col">
+            >
+            <div
+              className="relative z-10 w-full max-w-2xl rounded-[28px] bg-gradient-to-b from-slate-900 via-slate-900 to-slate-950 border border-slate-700/70 shadow-[0_24px_80px_rgba(0,0,0,0.65)] overflow-hidden flex flex-col my-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
               {/* Decorative Ambient Glow */}
               <div className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full bg-amber-500/10 blur-3xl" />
               <div className="pointer-events-none absolute -top-24 -left-24 w-72 h-72 rounded-full bg-sky-500/10 blur-3xl" />
@@ -695,8 +704,8 @@ export default function AdminUsersPanel({
                 </button>
               </div>
 
-              {/* Scrollable Body */}
-              <div className="relative p-5 sm:p-6 overflow-y-auto space-y-5 flex-1 text-xs">
+              {/* Body (single unified outer viewport scrollbar) */}
+              <div className="relative p-5 sm:p-6 space-y-5 text-xs">
                 {detailLoading || !detail ? (
                   <div className="py-16 flex flex-col items-center justify-center gap-3 text-slate-400">
                     <RefreshCw className="w-7 h-7 animate-spin text-amber-400" />
@@ -838,6 +847,26 @@ export default function AdminUsersPanel({
                       {/* Balanced Security Action Row */}
                       {canManageUsers && detail.role !== "admin" && (
                         <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-800/80">
+                          <button
+                            type="button"
+                            disabled={busyUserId === detail.id}
+                            onClick={() =>
+                              void handleToggleVerify({
+                                id: detail.id,
+                                fullName: detail.fullName,
+                                isVerified: detail.isVerified,
+                              })
+                            }
+                            className={`px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 ${
+                              detail.isVerified
+                                ? "bg-[#1D9BF0]/15 hover:bg-[#1D9BF0]/25 border-[#1D9BF0]/40 text-sky-300"
+                                : "bg-slate-900 hover:bg-[#1D9BF0]/15 border-slate-700 hover:border-[#1D9BF0]/40 text-slate-200 hover:text-sky-300"
+                            }`}
+                          >
+                            <VerifiedBadge size="xs" />
+                            <span>{detail.isVerified ? "لغو تیک آبی" : "اعطای تیک آبی"}</span>
+                          </button>
+
                           <button
                             type="button"
                             onClick={() =>
@@ -1048,6 +1077,7 @@ export default function AdminUsersPanel({
                   </>
                 )}
               </div>
+            </div>
             </div>
           </div>,
           document.body

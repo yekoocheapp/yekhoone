@@ -13,7 +13,10 @@
     "admin:create": "node scripts/create-super-admin.mjs",
     "admin:manage": "node scripts/manage-admin.mjs",
     "bot:dev": "node scripts/telegram-dev-poller.mjs",
-    "bot:rubika": "node scripts/rubika-dev-poller.mjs",
+    "bot:tunnel": "node scripts/telegram-tunnel.mjs",
+    "bot:whatsapp": "node scripts/whatsapp-manager.mjs",
+    "bot:bale": "node scripts/bale-dev-poller.mjs",
+    "bot:webhooks": "node scripts/manage-bot-webhooks.mjs",
     "studio": "prisma studio"
   },
   "dependencies": {

@@ -4,6 +4,7 @@ import React, { useEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
 import { X, Lock, RefreshCw, ShieldCheck, Clock, Trash2, CheckSquare, Square } from "lucide-react";
 import VerifiedBadge from "@/components/VerifiedBadge";
+import { useDialog } from "@/context/DialogContext";
 
 export interface SystemNotificationMsg {
   id: string;
@@ -47,6 +48,7 @@ export default function SystemSupportDrawer({
   initialMessages,
   onMessagesRead
 }: SystemSupportDrawerProps) {
+  const { confirm } = useDialog();
   const [messages, setMessages] = useState<SystemNotificationMsg[]>(initialMessages || []);
   const [loading, setLoading] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
@@ -98,14 +100,15 @@ export default function SystemSupportDrawer({
     }
   };
 
-  const handleDeleteAll = () => {
+  const handleDeleteAll = async () => {
     if (messages.length === 0 || deleting) return;
-    if (
-      typeof window !== "undefined" &&
-      !window.confirm("آیا از پاک کردن همه پیام‌های رسمی پشتیبانی یه‌خونه مطمئن هستید؟")
-    ) {
-      return;
-    }
+    const ok = await confirm({
+      title: "پاک‌سازی اطلاعیه‌های رسمی",
+      message: "آیا از پاک کردن همه پیام‌های رسمی پشتیبانی یه‌خونه مطمئن هستید؟",
+      confirmLabel: "پاک کردن همه",
+      tone: "danger",
+    });
+    if (!ok) return;
     void runDelete({ all: true, scope: "official" });
   };
 

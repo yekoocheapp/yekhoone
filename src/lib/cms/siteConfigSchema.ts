@@ -211,7 +211,7 @@ export const FEATURE_FLAG_DESCRIPTORS: readonly FeatureFlagDescriptor[] = [
   },
   {
     key: "enableMessengerBots",
-    label: "بات‌های پیام‌رسان (تلگرام، بله، روبیکا، ایتا)",
+    label: "بات‌های پیام‌رسان (تلگرام، واتساپ، بله، ایتا)",
     description: "نمایش بخش معرفی و اتصال بات‌های هوشمند در هدر و سکشن اکوسیستم صفحه اصلی.",
     category: "channels",
     apiGuarded: true,
@@ -260,7 +260,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfigData = {
         id: "nav-bots",
         label: "بات‌های هوشمند",
         href: "/#messenger-bots",
-        title: "آموزش و اتصال بات‌های تلگرام، بله، روبیکا و ایتا",
+        title: "آموزش و اتصال بات‌های تلگرام، واتساپ، بله و ایتا",
         icon: "bot",
         accent: "sky",
         enabled: true,

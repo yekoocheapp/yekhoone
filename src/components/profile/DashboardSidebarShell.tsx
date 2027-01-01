@@ -1,24 +1,28 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import {
   ChevronLeft,
   LogOut,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
-  Settings,
   X,
 } from "lucide-react";
 import { formatPersianNumber } from "@/data/properties";
 import { useUser } from "@/context/UserContext";
+import { useDialog } from "@/context/DialogContext";
 
 export interface DashboardNavItem {
   id: string;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
+  href?: string;
+  onClick?: () => void;
   badge?: number | string;
   highlight?: boolean;
+  iconClassName?: string;
 }
 
 export interface DashboardNavGroup {
@@ -63,11 +67,11 @@ export default function DashboardSidebarShell({
   activeId,
   onSelect,
   accent = "amber",
-  onOpenSettings,
   hideSidebar = false,
   children,
 }: DashboardSidebarShellProps) {
   const { logout } = useUser();
+  const { confirm } = useDialog();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -83,10 +87,20 @@ export default function DashboardSidebarShell({
   const handleSelect = (id: string) => {
     setMobileOpen(false);
     onSelect(id);
+    if (typeof window !== "undefined" && window.location.pathname === "/profile") {
+      window.history.replaceState(null, "", `/profile?tab=${encodeURIComponent(id)}`);
+    }
   };
 
   const handleLogout = async () => {
-    if (!window.confirm("آیا مایل به خروج از حساب کاربری خود هستید؟")) return;
+    const ok = await confirm({
+      title: "خروج از حساب کاربری",
+      message: "آیا مایل به خروج از حساب کاربری خود هستید؟",
+      confirmLabel: "بله، خروج از حساب",
+      cancelLabel: "انصراف",
+      tone: "danger",
+    });
+    if (!ok) return;
     setMobileOpen(false);
     await logout();
   };
@@ -109,6 +123,83 @@ export default function DashboardSidebarShell({
     );
   };
 
+  const renderNavItem = (item: DashboardNavItem, isCompact: boolean) => {
+    const Icon = item.icon;
+    const isActive = !item.href && !item.onClick && item.id === activeId;
+    const baseClasses = `w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition-all cursor-pointer ${
+      isCompact ? "justify-center px-0" : ""
+    } ${
+      isActive
+        ? ACTIVE_CLASSES[accent]
+        : item.highlight
+        ? "bg-amber-500/10 text-amber-300 border border-amber-500/30 hover:bg-amber-500/20"
+        : "text-slate-300 hover:text-white hover:bg-slate-800/80 border border-transparent"
+    }`;
+
+    const iconEl = (
+      <Icon
+        className={`w-4 h-4 shrink-0 ${
+          isActive ? "" : item.iconClassName || ""
+        }`}
+      />
+    );
+
+    const content = (
+      <>
+        {iconEl}
+        {!isCompact && (
+          <>
+            <span className="truncate">{item.label}</span>
+            {renderBadge(item.badge, isActive)}
+          </>
+        )}
+      </>
+    );
+
+    if (item.href) {
+      return (
+        <Link
+          key={item.id}
+          href={item.href}
+          title={item.label}
+          onClick={() => setMobileOpen(false)}
+          className={baseClasses}
+        >
+          {content}
+        </Link>
+      );
+    }
+
+    if (item.onClick) {
+      return (
+        <button
+          key={item.id}
+          type="button"
+          title={item.label}
+          onClick={() => {
+            setMobileOpen(false);
+            item.onClick?.();
+          }}
+          className={baseClasses}
+        >
+          {content}
+        </button>
+      );
+    }
+
+    return (
+      <button
+        key={item.id}
+        type="button"
+        title={item.label}
+        onClick={() => handleSelect(item.id)}
+        className={baseClasses}
+      >
+        {content}
+      </button>
+    );
+  };
+
   const renderSidebarBody = (isCompact: boolean, isMobileDrawer: boolean) => (
     <div dir="rtl" className="flex flex-col min-h-full gap-4">
       <nav aria-label="منوی میز کار" className="flex-1 space-y-4">
@@ -123,58 +214,13 @@ export default function DashboardSidebarShell({
               </div>
             )}
 
-            {group.items.map((item) => {
-              const Icon = item.icon;
-              const isActive = item.id === activeId;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  title={item.label}
-                  onClick={() => handleSelect(item.id)}
-                  className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition-all cursor-pointer ${
-                    isCompact ? "justify-center px-0" : ""
-                  } ${
-                    isActive
-                      ? ACTIVE_CLASSES[accent]
-                      : item.highlight
-                      ? "bg-amber-500/10 text-amber-300 border border-amber-500/30 hover:bg-amber-500/20"
-                      : "text-slate-300 hover:text-white hover:bg-slate-800/80 border border-transparent"
-                  }`}
-                >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  {!isCompact && (
-                    <>
-                      <span className="truncate">{item.label}</span>
-                      {renderBadge(item.badge, isActive)}
-                    </>
-                  )}
-                </button>
-              );
-            })}
+            {group.items.map((item) => renderNavItem(item, isCompact))}
           </div>
         ))}
       </nav>
 
-      {/* Sidebar Footer: Settings, Collapse Toggle, and Accessible Logout */}
+      {/* Clean Sidebar Footer: Collapse Toggle & Logout */}
       <div className="mt-auto pt-3 border-t border-slate-800/80 space-y-1.5">
-        {onOpenSettings && (
-          <button
-            type="button"
-            title="تنظیمات حساب"
-            onClick={() => {
-              setMobileOpen(false);
-              onOpenSettings();
-            }}
-            className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition-all cursor-pointer text-slate-300 hover:text-white hover:bg-slate-800/80 border border-transparent ${
-              isCompact ? "justify-center px-0" : ""
-            }`}
-          >
-            <Settings className="w-4 h-4 shrink-0 text-slate-400" />
-            {!isCompact && <span className="truncate">تنظیمات حساب</span>}
-          </button>
-        )}
-
         {!isMobileDrawer && (
           <button
             type="button"
@@ -234,17 +280,39 @@ export default function DashboardSidebarShell({
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
           {quickItems.map((item) => {
             const Icon = item.icon;
-            const isActive = item.id === activeId;
+            const isActive = !item.href && !item.onClick && item.id === activeId;
+            const cls = `h-9 px-3 rounded-xl text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 border transition-all cursor-pointer ${
+              isActive
+                ? `${ACTIVE_CLASSES[accent]} border-transparent`
+                : "bg-slate-900/70 border-slate-800 text-slate-300 hover:text-white"
+            }`;
+            if (item.href) {
+              return (
+                <Link key={item.id} href={item.href} className={cls}>
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            }
+            if (item.onClick) {
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => item.onClick?.()}
+                  className={cls}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            }
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => handleSelect(item.id)}
-                className={`h-9 px-3 rounded-xl text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 border transition-all cursor-pointer ${
-                  isActive
-                    ? `${ACTIVE_CLASSES[accent]} border-transparent`
-                    : "bg-slate-900/70 border-slate-800 text-slate-300 hover:text-white"
-                }`}
+                className={cls}
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" />
                 <span>{item.label}</span>
@@ -261,24 +329,26 @@ export default function DashboardSidebarShell({
           onClick={() => setMobileOpen(false)}
         >
           <aside
-            className="yk-scroll-right w-[82vw] max-w-[300px] h-full bg-slate-900 border-r border-slate-800 p-4 overflow-y-auto shadow-2xl"
+            className="w-[82vw] max-w-[300px] h-full bg-slate-900 border-r border-slate-800 overflow-hidden shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div dir="rtl" className="flex flex-col gap-3 min-h-full">
-              <div className="flex items-center justify-between pb-2.5 border-b border-slate-800">
-                <span className="text-xs font-black text-[#38bdf8]">
-                  ناوبری میز کار
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setMobileOpen(false)}
-                  aria-label="بستن منو"
-                  className="w-8 h-8 rounded-xl flex items-center justify-center bg-slate-800/80 border border-slate-700 text-slate-300 hover:text-white cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+            <div className="h-full overflow-y-auto yk-scroll-right p-4">
+              <div dir="rtl" className="flex flex-col gap-3 min-h-full">
+                <div className="flex items-center justify-between pb-2.5 border-b border-slate-800">
+                  <span className="text-xs font-black text-[#38bdf8]">
+                    ناوبری میز کار
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMobileOpen(false)}
+                    aria-label="بستن منو"
+                    className="w-8 h-8 rounded-xl flex items-center justify-center bg-slate-800/80 border border-slate-700 text-slate-300 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                {renderSidebarBody(false, true)}
               </div>
-              {renderSidebarBody(false, true)}
             </div>
           </aside>
         </div>
@@ -287,13 +357,19 @@ export default function DashboardSidebarShell({
       {/* Main Workspace Canvas (FIRST in RTL => RIGHT side) */}
       <div className="min-w-0 flex-1 w-full space-y-6">{children}</div>
 
-      {/* Desktop Sticky Left Sidebar (SECOND in RTL => LEFT side, scrollbar on RIGHT) */}
+      {/* Desktop Sticky Left Sidebar (rounded outer shell clips inset right scrollbar cleanly) */}
       <aside
-        className={`hidden lg:block shrink-0 sticky top-[84px] max-h-[calc(100vh-104px)] overflow-y-auto yk-scroll-right bg-slate-900/80 backdrop-blur-md border border-slate-800 rounded-3xl shadow-xl transition-[width] duration-200 ${
-          collapsed ? "w-[74px] p-2.5" : "w-[264px] p-4"
+        className={`hidden lg:block shrink-0 sticky top-[84px] rounded-3xl overflow-hidden bg-slate-900/80 backdrop-blur-md border border-slate-800 shadow-xl transition-[width] duration-200 ${
+          collapsed ? "w-[74px]" : "w-[264px]"
         }`}
       >
-        {renderSidebarBody(collapsed, false)}
+        <div
+          className={`max-h-[calc(100vh-104px)] overflow-y-auto yk-scroll-right ${
+            collapsed ? "p-2.5" : "p-4"
+          }`}
+        >
+          {renderSidebarBody(collapsed, false)}
+        </div>
       </aside>
     </div>
   );

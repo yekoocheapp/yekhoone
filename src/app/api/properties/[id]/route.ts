@@ -20,6 +20,10 @@ import { analyzeListingPure, runShadowModerationForProperty } from "@/lib/aiMode
 import { NSFW_FLAG_THRESHOLD, scanPropertyImagesForNsfw } from "@/lib/aiVisionNsfw";
 import { archivePublicUploadToEvidence, archiveTextEvidence } from "@/lib/evidenceBlacklist";
 import { revalidateSeoRoutes } from "@/lib/seo/indexNow";
+import {
+  detectFarMapDistrictMismatch,
+  evaluateLocationConsistency
+} from "@/lib/locationConsistency";
 
 const ALLOWED_DEAL_TYPES = ["sale", "rent", "barter", "partnership"];
 
@@ -604,6 +608,48 @@ export async function PUT(
     if (images !== undefined) {
       const sanitizedImages = sanitizeImageUrls(images);
       updateData.images = JSON.stringify(sanitizedImages);
+    }
+
+    // Synchronous zero-second location consistency guard when location/title fields change
+    if (
+      title !== undefined ||
+      district !== undefined ||
+      lat !== undefined ||
+      lng !== undefined ||
+      locationVisibility !== undefined
+    ) {
+      const nextTitleCheck = typeof updateData.title === "string" ? updateData.title : property.title;
+      const nextDistrictCheck = typeof updateData.district === "string" ? updateData.district : property.district;
+      const nextLatCheck = typeof updateData.lat === "number" ? updateData.lat : property.lat;
+      const nextLngCheck = typeof updateData.lng === "number" ? updateData.lng : property.lng;
+      const nextVisCheck =
+        typeof updateData.locationVisibility === "string"
+          ? updateData.locationVisibility
+          : property.locationVisibility;
+      const hasMapLoc = nextVisCheck !== "hidden";
+      const serverMapDistrict = hasMapLoc
+        ? detectFarMapDistrictMismatch({
+            province: property.province,
+            city: property.city,
+            district: nextDistrictCheck,
+            lat: nextLatCheck,
+            lng: nextLngCheck
+          })
+        : null;
+      const locCheck = evaluateLocationConsistency({
+        title: nextTitleCheck,
+        description: "",
+        city: property.city,
+        district: nextDistrictCheck,
+        mapDetectedDistrict: serverMapDistrict,
+        hasMapLocation: hasMapLoc
+      });
+      if (locCheck.hasBlockingMismatch) {
+        return NextResponse.json(
+          { error: locCheck.blockingIssues[0].message },
+          { status: 400 }
+        );
+      }
     }
 
     // Synchronous zero-second freeze gate on edits too (profanity / NSFW images)

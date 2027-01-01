@@ -281,7 +281,9 @@ export default function GuestCityOnboardingModal({
             </div>
 
             {searchQuery.trim() && (
-              <div className="rounded-2xl bg-slate-950/90 border border-slate-800 p-2 max-h-52 overflow-y-auto space-y-1">
+              <div className="rounded-2xl bg-slate-950/90 border border-slate-800 overflow-hidden">
+                <div className="p-2 max-h-52 overflow-y-auto yk-scroll-right">
+                  <div dir="rtl" className="space-y-1">
                 {searchResults.length === 0 ? (
                   <p className="text-center py-4 text-xs text-slate-500">
                     شهری با این نام یافت نشد.
@@ -306,6 +308,8 @@ export default function GuestCityOnboardingModal({
                     </button>
                   ))
                 )}
+                  </div>
+                </div>
               </div>
             )}
           </div>

@@ -36,7 +36,7 @@ import {
 } from "lucide-react";
 
 type AppPlatform = "android" | "ios";
-type BotPlatform = "telegram" | "bale" | "rubika" | "eitaa";
+type BotPlatform = "telegram" | "whatsapp" | "bale" | "eitaa";
 
 interface HomeEcosystemShowcaseProps {
   activeCity?: string;
@@ -81,9 +81,9 @@ const BOT_PLATFORM_DETAILS: Record<
       "دکمه‌های شیشه‌ای برای مشاهده ملک یا توقف موقت هشدار",
     ],
     commands: [
+      { cmd: "/latest", desc: "نمایش جدیدترین فایل‌های ثبت‌شده امروز" },
       { cmd: "/search سازمان برنامه", desc: "جستجوی فوری آگهی‌ها در محله دلخواه" },
-      { cmd: "/new", desc: "نمایش جدیدترین فایل‌های ثبت‌شده امروز" },
-      { cmd: "/alerts", desc: "مدیریت و توقف/فعال‌سازی هشدارهای شما" },
+      { cmd: "/new آپارتمان فروش", desc: "ثبت گوش‌به‌زنگ جدید مستقیم از چت" },
     ],
     howToConnect:
       "در پروفایل روی «اتصال تلگرام» کلیک کنید؛ لینک یک‌کلیکه ربات باز می‌شود و با زدن Start حساب شما خودکار متصل می‌شود.",
@@ -107,40 +107,40 @@ const BOT_PLATFORM_DETAILS: Record<
       "مناسب برای متقاضیان، مالکین و مشاوران فعال در سراسر کشور",
     ],
     commands: [
+      { cmd: "/latest", desc: "لیست تازه‌ترین آگهی‌های ثبت‌شده" },
       { cmd: "/search سعادت‌آباد", desc: "دریافت فوری فایل‌های محله مورد نظر" },
-      { cmd: "/new", desc: "لیست تازه‌ترین آگهی‌های ثبت‌شده" },
-      { cmd: "/alerts", desc: "مشاهده و تنظیم جستجوهای ذخیره‌شده" },
+      { cmd: "/new آپارتمان فروش", desc: "ثبت گوش‌به‌زنگ جدید مستقیم از چت" },
     ],
     howToConnect:
       "در پروفایل گزینه «اتصال پیام‌رسان بله» را بزنید تا با لینک مستقیم ble.ir و دکمه شروع، ربات به حساب شما متصل شود.",
     previewSender: "بازوی هوشمند یه‌خونه • بله",
     previewTime: "هم‌اکنون • ارسال داخلی پرسرعت",
   },
-  rubika: {
-    name: "روبیکا",
-    enName: "Rubika",
-    badge: "دوطرفه • داخلی و پرسرعت",
-    accentText: "text-violet-300",
-    accentBg: "bg-violet-500/15",
-    accentBorder: "border-violet-400/35",
+  whatsapp: {
+    name: "واتساپ",
+    enName: "WhatsApp",
+    badge: "دوطرفه • رسمی و سلف‌هاست",
+    accentText: "text-green-300",
+    accentBg: "bg-green-500/15",
+    accentBorder: "border-green-400/35",
     activeTabClass:
-      "bg-violet-500 text-white font-black shadow-lg shadow-violet-500/25",
+      "bg-green-500 text-slate-950 font-black shadow-lg shadow-green-500/25",
     summary:
-      "اتصال دوطرفه به ربات هوشمند یه‌خونه روی پیام‌رسان بومی روبیکا؛ بدون نیاز به فیلترشکن، با دریافت آنی کارت آگهی و دکمه‌های شیشه‌ای مدیریت هشدار.",
+      "اتصال دوطرفه به ربات هوشمند یه‌خونه روی واتساپ (با پشتیبانی از Meta Cloud API رسمی و سرویس سلف‌هاست WAHA / Evolution)؛ ارسال آنی کارت آگهی، جستجو و مدیریت گوش‌به‌زنگ‌ها.",
     features: [
-      "پایداری کامل داخلی و دریافت لحظه‌ای اعلان بدون فیلترشکن",
-      "جستجوی مستقیم و ثبت گوش‌به‌زنگ داخل ربات روبیکا با دستورهای هوشمند",
-      "دکمه‌های شیشه‌ای برای مشاهده سریع صفحه ملک یا توقف موقت هشدار",
+      "ارسال لحظه‌ای عکس، مشخصات، قیمت و لینک مستقیم آگهی به واتساپ شما",
+      "جستجوی مستقیم و ثبت گوش‌به‌زنگ جدید از داخل چت واتساپ",
+      "اتصال امن با کد یک‌بارمصرف از طریق لینک مستقیم wa.me بدون امکان سوءاستفاده",
     ],
     commands: [
+      { cmd: "/latest", desc: "لیست تازه‌ترین آگهی‌های ثبت‌شده" },
       { cmd: "/search سعادت‌آباد", desc: "جستجوی فوری آگهی‌ها در محله مورد نظر" },
       { cmd: "/new آپارتمان فروش", desc: "ثبت گوش‌به‌زنگ جدید مستقیم از چت" },
-      { cmd: "/alerts", desc: "مشاهده و مدیریت هشدارهای فعال شما" },
     ],
     howToConnect:
-      "در پروفایل روی «اتصال روبیکا» کلیک کنید؛ لینک مستقیم rubika.ir باز می‌شود و با زدن Start حساب شما خودکار متصل می‌شود.",
-    previewSender: "ربات هوشمند یه‌خونه • روبیکا",
-    previewTime: "هم‌اکنون • ارسال داخلی آنی",
+      "در پروفایل روی «اتصال یک‌کلیکی به ربات» واتساپ کلیک کنید؛ لینک مستقیم wa.me باز می‌شود و با ارسال کد یک‌بارمصرف، حساب شما فوراً متصل می‌شود.",
+    previewSender: "ربات هوشمند یه‌خونه • WhatsApp",
+    previewTime: "هم‌اکنون • ارسال فوری",
   },
   eitaa: {
     name: "ایتا",
@@ -500,7 +500,7 @@ export default function HomeEcosystemShowcase({
             <div className="space-y-2.5 max-w-2xl">
               <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-sky-500/15 border border-sky-400/35 text-sky-300 text-xs font-bold">
                 <Bot className="w-3.5 h-3.5" />
-                <span>بات‌های هوشمند پیام‌رسان • تلگرام، بله، روبیکا و ایتا</span>
+                <span>بات‌های هوشمند پیام‌رسان • تلگرام، واتساپ، بله و ایتا</span>
               </div>
               <h2 className="text-2xl sm:text-3xl font-black text-white leading-tight">
                 به محض ثبت ملک دلخواهت،{" "}
@@ -509,13 +509,13 @@ export default function HomeEcosystemShowcase({
                 </span>
               </h2>
               <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                دیگر لازم نیست روزی ده‌بار سایت را چک کنید! مثلاً مشخص کنید «آپارتمان فروشی در سازمان برنامه شمالی»؛ به محض ثبت اولین فایل مطابق با خواسته شما، کارت کامل آگهی با عکس، قیمت و لینک مستقیم در تلگرام، بله، روبیکا یا ایتا برایتان ارسال می‌شود.
+                دیگر لازم نیست روزی ده‌بار سایت را چک کنید! مثلاً مشخص کنید «آپارتمان فروشی در سازمان برنامه شمالی»؛ به محض ثبت اولین فایل مطابق با خواسته شما، کارت کامل آگهی با عکس، قیمت و لینک مستقیم در تلگرام، واتساپ، بله یا ایتا برایتان ارسال می‌شود.
               </p>
             </div>
 
             {/* 4 Platform Selector Pills */}
             <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-slate-950/90 border border-white/10 self-start lg:self-end shrink-0">
-              {(["telegram", "bale", "rubika", "eitaa"] as BotPlatform[]).map((key) => {
+              {(["telegram", "whatsapp", "bale", "eitaa"] as BotPlatform[]).map((key) => {
                 const item = BOT_PLATFORM_DETAILS[key];
                 const isActive = botTab === key;
                 return (
@@ -569,7 +569,7 @@ export default function HomeEcosystemShowcase({
                 گام دوم: اتصال پیام‌رسان در پروفایل
               </div>
               <p className="text-[11px] sm:text-xs text-slate-400 leading-relaxed">
-                در صفحه پروفایل بخش <strong>«بات‌های پیام‌رسان»</strong>، تلگرام، بله، روبیکا یا کانال ایتای خود را با یک کلیک یا شناسه کانال متصل کنید.
+                در صفحه پروفایل بخش <strong>«بات‌های پیام‌رسان»</strong>، تلگرام، واتساپ، بله یا کانال ایتای خود را با یک کلیک یا شناسه کانال متصل کنید.
               </p>
             </div>
 

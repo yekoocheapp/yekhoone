@@ -8,14 +8,21 @@ import BookmarkedPropertiesPanel from "@/components/profile/BookmarkedProperties
 import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
 import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
 import MessengerAlertsPanel from "@/components/MessengerAlertsPanel";
+import UserReportsAndAppealsPanel from "@/components/profile/UserReportsAndAppealsPanel";
+import ProfileNeshasstPanel from "@/components/profile/ProfileNeshasstPanel";
+import AccountManagementSections from "@/components/profile/AccountManagementSections";
 import DashboardSidebarShell, { type DashboardNavGroup } from "@/components/profile/DashboardSidebarShell";
 import { useModules } from "@/context/ModulesContext";
+import { useUser } from "@/context/UserContext";
+import { useDialog } from "@/context/DialogContext";
 import { UndoDeleteToast, type PendingUndoItem } from "@/components/UndoDeleteToast";
 import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
 import PropertySoldToggleButton from "@/components/profile/PropertySoldToggleButton";
 import { formatRelativePostedTime } from "@/lib/relativeTime";
 import BrandLogoUploader from "@/components/BrandLogoUploader";
+import MultiOfficePhoneInput from "@/components/MultiOfficePhoneInput";
 import VerifiedBadge from "@/components/VerifiedBadge";
+import { getAgencyTypeLabel, type AgencyBusinessType } from "@/lib/authValidation";
 import ActiveAgentSearchPicker, { type ActiveAgentSuggestion } from "@/components/profile/ActiveAgentSearchPicker";
 
 const AgencyCoveragePicker = dynamic(
@@ -56,7 +63,10 @@ import {
   Settings,
   Share2,
   Clock,
-  Edit3
+  Edit3,
+  Video,
+  LifeBuoy,
+  Store
 } from "lucide-react";
 import { formatPersianNumber } from "@/data/properties";
 
@@ -112,6 +122,7 @@ interface AgencyNeshasstSession {
 interface AgencyData {
   id?: string;
   name?: string;
+  agencyType?: string | null;
   licenseNumber?: string | null;
   managerName?: string;
   supervisorName?: string | null;
@@ -144,9 +155,11 @@ export default function AgencyDashboardView({
   initialTab = "listings",
   onOpenSettings
 }: {
-  initialTab?: "listings" | "agents" | "neshasst" | "barter_jv" | "chat" | "alerts" | "analytics" | "favorites" | "legal_settings";
+  initialTab?: "listings" | "agents" | "neshasst" | "barter_jv" | "chat" | "alerts" | "analytics" | "favorites" | "legal_settings" | "support";
   onOpenSettings?: () => void;
 } = {}) {
+  const { buyerProfile } = useUser();
+  const { alert: showAlert } = useDialog();
   const { isModuleEnabled } = useModules();
   const neshasstEnabled = isModuleEnabled("neshasst");
   const liveChatEnabled = isModuleEnabled("liveChat");
@@ -155,7 +168,7 @@ export default function AgencyDashboardView({
   const agenciesEnabled = isModuleEnabled("agencies");
   const barterOrPartEnabled =
     isModuleEnabled("barter") || isModuleEnabled("partnership");
-  const [activeTab, setActiveTab] = useState<"listings" | "agents" | "neshasst" | "barter_jv" | "chat" | "alerts" | "analytics" | "favorites" | "legal_settings">(initialTab);
+  const [activeTab, setActiveTab] = useState<"listings" | "agents" | "neshasst" | "barter_jv" | "chat" | "alerts" | "analytics" | "favorites" | "legal_settings" | "support">(initialTab);
   const [prevInitialTab, setPrevInitialTab] = useState(initialTab);
   if (initialTab !== prevInitialTab) {
     setPrevInitialTab(initialTab);
@@ -178,12 +191,13 @@ export default function AgencyDashboardView({
 
   // Agency Data
   const [agency, setAgency] = useState<AgencyData | null>(null);
+  const [agencyType, setAgencyType] = useState<AgencyBusinessType>("agency");
   const [name, setName] = useState("دپارتمان املاک سرمایه‌گذاری سعادت‌آباد");
   const [licenseNumber, setLicenseNumber] = useState("۸۴۹۲۰۱");
   const [managerName, setManagerName] = useState("دکتر مهران حیدری");
   const [supervisorName, setSupervisorName] = useState("مهندس فرهمند (مدیر ارشد قراردادها)");
   const [phone, setPhone] = useState("۰۲۱۲۲۱۱۴۴۰۰");
-  const [officePhone, setOfficePhone] = useState("۰۲۱۲۲۱۱۴۴۰۱");
+  const [officePhone, setOfficePhone] = useState("");
   const [address, setAddress] = useState("تهران، سعادت‌آباد، میدان کاج، خیابان سرو غربی، پلاک ۲۴، ساختمان دپارتمان مرکزی");
   const [description, setDescription] = useState("دپارتمان تخصصی معاملات مسکن، فایلینگ انحصاری، تهاتر دارایی و مشارکت در ساخت منطقه ۲ و ۱ تهران.");
   const [districtsCovered, setDistrictsCovered] = useState<string[]>(["سعادت‌آباد", "شهرک غرب", "پونک", "نیاوران", "فرمانیه"]);
@@ -275,6 +289,9 @@ export default function AgencyDashboardView({
         if (isMounted && data.success) {
           if (data.agency) {
             setAgency(data.agency);
+            if (data.agency.agencyType === "department" || data.agency.agencyType === "agency") {
+              setAgencyType(data.agency.agencyType);
+            }
             if (data.agency.name) setName(data.agency.name);
             if (data.agency.licenseNumber) setLicenseNumber(data.agency.licenseNumber);
             if (data.agency.managerName) setManagerName(data.agency.managerName);
@@ -430,10 +447,18 @@ export default function AgencyDashboardView({
         showSuccess(action === "approve" ? "درخواست مشاور تأیید و به تیم اضافه شد." : "درخواست عضویت رد شد.");
         await reloadAgencySummary();
       } else {
-        alert(data.error || "خطا در پردازش درخواست");
+        await showAlert({
+          title: "خطا در پردازش درخواست",
+          message: data.error || "خطا در پردازش درخواست",
+          tone: "danger",
+        });
       }
     } catch {
-      alert("خطا در ارتباط با سرور");
+      await showAlert({
+        title: "خطای ارتباط",
+        message: "خطا در ارتباط با سرور",
+        tone: "danger",
+      });
     } finally {
       setProcessingRequestId(null);
     }
@@ -449,6 +474,7 @@ export default function AgencyDashboardView({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name,
+          agencyType,
           licenseNumber,
           managerName,
           supervisorName,
@@ -462,6 +488,11 @@ export default function AgencyDashboardView({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "خطا در ذخیره‌سازی");
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("yekhoone:agency-type-updated", { detail: { agencyType } })
+        );
+      }
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 4000);
     } catch (err: unknown) {
@@ -930,29 +961,62 @@ export default function AgencyDashboardView({
                 ...(agenciesEnabled
                   ? [{ id: "agents", label: "مشاوران و رنج‌ها", icon: Users, badge: totalAgentsCount }]
                   : []),
-                ...(neshasstEnabled
-                  ? [{ id: "neshasst", label: "اتاق‌های نشست", icon: Calendar, badge: neshasstSessions.length }]
-                  : []),
                 ...(barterOrPartEnabled
                   ? [{ id: "barter_jv", label: "تهاتر و مشارکت", icon: ArrowRightLeft, badge: barterAndJvProperties.length }]
                   : []),
+                ...(favoritesEnabled
+                  ? [
+                      {
+                        id: "favorites",
+                        label: "نشان‌شده‌ها",
+                        icon: Bookmark,
+                        badge: buyerProfile.favoritePropertyIds.length,
+                        iconClassName: "text-amber-400",
+                      },
+                    ]
+                  : []),
+                { id: "analytics", label: "آمار بازدید", icon: BarChart3 },
               ],
             },
             {
               id: "comms",
-              title: "ارتباطات و رصد",
+              title: "ارتباطات و نشست",
               items: [
                 ...(liveChatEnabled ? [{ id: "chat", label: "گفتگوها و چت", icon: MessageSquare }] : []),
-                ...(botsEnabled ? [{ id: "alerts", label: "ربات‌ها و گوش‌به‌زنگ", icon: Radio }] : []),
-                { id: "analytics", label: "آمار بازدید", icon: BarChart3 },
-                ...(favoritesEnabled ? [{ id: "favorites", label: "نشان‌شده‌ها", icon: Bookmark }] : []),
+                ...(neshasstEnabled
+                  ? [
+                      {
+                        id: "neshasst",
+                        label: "اتاق نشست",
+                        icon: Video,
+                        badge: neshasstSessions.length,
+                        iconClassName: "text-amber-400",
+                      },
+                    ]
+                  : []),
+                ...(botsEnabled
+                  ? [
+                      {
+                        id: "alerts",
+                        label: "ربات‌های پیام‌رسان",
+                        icon: Radio,
+                        iconClassName: "text-[#38bdf8]",
+                      },
+                    ]
+                  : []),
               ],
             },
             {
-              id: "identity",
-              title: "هویت و پروانه",
+              id: "account",
+              title: "حساب کاربری و پشتیبانی",
               items: [
-                { id: "legal_settings", label: "اطلاعات حقوقی و پروانه", icon: ShieldCheck },
+                { id: "legal_settings", label: "تنظیمات و هویت", icon: Settings },
+                {
+                  id: "support",
+                  label: "پشتیبانی و رسیدگی به شکایات",
+                  icon: LifeBuoy,
+                  iconClassName: "text-[#38bdf8]",
+                },
               ],
             },
           ] as DashboardNavGroup[]
@@ -960,11 +1024,10 @@ export default function AgencyDashboardView({
         activeId={effectiveTab}
         onSelect={(id) =>
           setActiveTab(
-            id as "listings" | "agents" | "neshasst" | "barter_jv" | "chat" | "alerts" | "analytics" | "favorites" | "legal_settings"
+            id as "listings" | "agents" | "neshasst" | "barter_jv" | "chat" | "alerts" | "analytics" | "favorites" | "legal_settings" | "support"
           )
         }
         accent="purple"
-        onOpenSettings={onOpenSettings}
       >
 
       {/* Database-Backed KPI Overview */}
@@ -1009,6 +1072,9 @@ export default function AgencyDashboardView({
 
       {/* TAB: Bookmarked Properties */}
       {activeTab === "favorites" && <BookmarkedPropertiesPanel />}
+
+      {/* TAB: Support & Appeals */}
+      {activeTab === "support" && <UserReportsAndAppealsPanel />}
 
       {/* TAB 1: Master Agency Listings */}
       {activeTab === "listings" && (
@@ -1693,73 +1759,7 @@ export default function AgencyDashboardView({
       )}
 
       {/* TAB 3: Neshasst Legal Supervision */}
-      {effectiveTab === "neshasst" && neshasstEnabled && (
-        <div className="space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="p-4 rounded-2xl bg-purple-500/10 border border-purple-500/30 flex items-center gap-3 text-xs text-purple-300 flex-1">
-              <ShieldCheck className="w-5 h-5 text-purple-400 shrink-0" />
-              <span>
-                نظارت عالیه حقوقی: می‌توانید اتاق نشست آنلاین با کنترل محرمانگی تصویر و تغییر صدای خریدار و فروشنده تنظیم کنید.
-              </span>
-            </div>
-            <Link
-              href="/neshasst"
-              className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/20 whitespace-nowrap shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              <span>ورود / تنظیم اتاق نشست</span>
-            </Link>
-          </div>
-
-          {neshasstSessions.length === 0 ? (
-            <div className="p-12 rounded-3xl bg-slate-900/40 border border-slate-800 text-center space-y-4">
-              <Calendar className="w-10 h-10 text-slate-600 mx-auto" />
-              <p className="text-sm font-bold text-slate-300">در حال حاضر هیچ جلسه نشست فعالی برای این دپارتمان ثبت نشده است.</p>
-              <p className="text-xs text-slate-500">همین حالا می‌توانید یک اتاق نشست جدید با تنظیمات محرمانگی دلخواه ایجاد کنید.</p>
-              <Link
-                href="/neshasst"
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs"
-              >
-                <Plus className="w-4 h-4" />
-                <span>تنظیم اولین اتاق نشست</span>
-              </Link>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {neshasstSessions.map(session => (
-                <div
-                  key={session.id}
-                  className="p-5 sm:p-6 rounded-3xl bg-slate-900/60 border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-5 hover:border-purple-500/40 transition-all"
-                >
-                  <div className="space-y-2 flex-1">
-                    <div className="flex items-center gap-2.5">
-                      <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40">
-                        {session.status === "live" ? "در حال مذاکره رسمی" : "هماهنگ‌شده"}
-                      </span>
-                      <h4 className="text-sm sm:text-base font-bold text-white">{session.title}</h4>
-                    </div>
-                    <p className="text-xs text-slate-400">{session.propertyAddress}</p>
-                    <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 pt-1">
-                      <span>زمان: {session.scheduledDate} ساعت {session.scheduledTime}</span>
-                      <span>خریدار: <strong className="text-white">{session.buyerName || "محرمانه"}</strong></span>
-                      <span>مالک: <strong className="text-white">{session.sellerName || "محرمانه"}</strong></span>
-                      <span>مشاور پرونده: <strong className="text-purple-300">{session.hostAgentName}</strong></span>
-                    </div>
-                  </div>
-
-                  <Link
-                    href={`/neshasst?sessionId=${session.id}`}
-                    className="px-5 py-2.5 rounded-xl bg-gradient-to-l from-purple-500 to-indigo-600 hover:from-purple-400 text-white font-bold text-xs shrink-0 shadow-md shadow-purple-500/20 transition-all hover:scale-105 flex items-center gap-2"
-                  >
-                    <ShieldCheck className="w-4 h-4" />
-                    <span>ورود به عنوان ناظر ارشد حقوقی</span>
-                  </Link>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+      {effectiveTab === "neshasst" && neshasstEnabled && <ProfileNeshasstPanel />}
 
       {/* TAB 4: Barter & JV Desk */}
       {activeTab === "barter_jv" && (
@@ -1840,26 +1840,87 @@ export default function AgencyDashboardView({
             <div>
               <h3 className="text-base font-bold text-white flex items-center gap-2">
                 <ShieldCheck className="w-5 h-5 text-purple-400" />
-                <span>اطلاعات حقوقی، پروانه کسب و مشخصات دپارتمان</span>
+                <span>اطلاعات حقوقی، پروانه کسب و مشخصات {getAgencyTypeLabel(agencyType)}</span>
               </h3>
               <p className="text-xs text-slate-400 mt-1">
-                این مشخصات به عنوان مشخصات رسمی دپارتمان بر روی قراردادها و کارت معرفی سازمانی درج می‌گردد.
+                این مشخصات به عنوان مشخصات رسمی {getAgencyTypeLabel(agencyType)} بر روی قراردادها و کارت معرفی سازمانی درج می‌گردد.
               </p>
             </div>
 
             <BrandLogoUploader
               value={logo}
               onChange={handleAgencyLogoChange}
-              label="لوگوی رسمی دپارتمان / آژانس املاک"
-              helperText="لوگوی آژانس در معرفی دفتر و کارت‌های سازمانی نمایش داده می‌شود؛ پس از انتخاب امکان برش مربعی و بهینه‌سازی هوشمند دارد."
+              label={`لوگوی رسمی ${getAgencyTypeLabel(agencyType)}`}
+              helperText="لوگوی مجموعه در معرفی دفتر و کارت‌های سازمانی نمایش داده می‌شود؛ پس از انتخاب امکان برش مربعی و بهینه‌سازی هوشمند دارد."
               accent="purple"
               fallbackIcon="agency"
               defaultPlaceholderUrl="/logo.jpg"
             />
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="sm:col-span-2 space-y-1.5">
+                <label className="block text-[11px] text-slate-400">نوع مجموعه املاک</label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setAgencyType("agency")}
+                    className={`p-3 rounded-xl border text-right transition-all flex items-start gap-2.5 cursor-pointer ${
+                      agencyType === "agency"
+                        ? "bg-purple-500/20 border-purple-400 text-white ring-1 ring-purple-400/40"
+                        : "bg-slate-950/70 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700"
+                    }`}
+                  >
+                    <div
+                      className={`p-1.5 rounded-lg shrink-0 mt-0.5 ${
+                        agencyType === "agency"
+                          ? "bg-purple-500 text-white"
+                          : "bg-slate-900 text-slate-400"
+                      }`}
+                    >
+                      <Store className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className={`text-xs font-black ${agencyType === "agency" ? "text-purple-200" : "text-slate-300"}`}>
+                        آژانس املاک
+                      </div>
+                      <div className="text-[10px] text-slate-400 leading-snug mt-0.5">
+                        دفتر و بنگاه معاملات ملکی مستقل
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setAgencyType("department")}
+                    className={`p-3 rounded-xl border text-right transition-all flex items-start gap-2.5 cursor-pointer ${
+                      agencyType === "department"
+                        ? "bg-purple-500/20 border-purple-400 text-white ring-1 ring-purple-400/40"
+                        : "bg-slate-950/70 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700"
+                    }`}
+                  >
+                    <div
+                      className={`p-1.5 rounded-lg shrink-0 mt-0.5 ${
+                        agencyType === "department"
+                          ? "bg-purple-500 text-white"
+                          : "bg-slate-900 text-slate-400"
+                      }`}
+                    >
+                      <Building2 className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className={`text-xs font-black ${agencyType === "department" ? "text-purple-200" : "text-slate-300"}`}>
+                        دپارتمان املاک
+                      </div>
+                      <div className="text-[10px] text-slate-400 leading-snug mt-0.5">
+                        مجموعه سازمانی با تیم مشاوران و سرپرستان
+                      </div>
+                    </div>
+                  </button>
+                </div>
+              </div>
+
               <div className="sm:col-span-2">
-                <label className="block text-[11px] text-slate-400 mb-1">نام رسمی دپارتمان / آژانس املاک</label>
+                <label className="block text-[11px] text-slate-400 mb-1">نام رسمی {getAgencyTypeLabel(agencyType)}</label>
                 <input
                   type="text"
                   value={name}
@@ -1885,6 +1946,15 @@ export default function AgencyDashboardView({
                   value={phone}
                   onChange={e => setPhone(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs sm:text-sm font-bold focus:outline-none focus:border-purple-500"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <MultiOfficePhoneInput
+                  accent="purple"
+                  label="شماره‌های تلفن ثابت دفتر دپارتمان"
+                  value={officePhone}
+                  onChange={setOfficePhone}
                 />
               </div>
 
@@ -1940,6 +2010,8 @@ export default function AgencyDashboardView({
               </button>
             </div>
           </div>
+
+          <AccountManagementSections />
         </div>
       )}
       </DashboardSidebarShell>

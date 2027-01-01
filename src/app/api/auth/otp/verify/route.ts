@@ -179,13 +179,6 @@ export async function POST(request: Request) {
       });
     }
 
-    if (!user.isVerified) {
-      await prisma.user.update({
-        where: { id: user.id },
-        data: { isVerified: true },
-      });
-    }
-
     // Prevent SIM-Swap bypass of Admin 2FA via SMS OTP login
     if (user.role === "admin" && user.totpEnabled) {
       const twoFactorToken = signAdminTwoFactorChallenge(user.id);
@@ -223,7 +216,7 @@ export async function POST(request: Request) {
         role: user.role,
         province: user.province || DEFAULT_PROVINCE,
         city: user.city || DEFAULT_CITY,
-        isVerified: true,
+        isVerified: Boolean(user.isVerified),
         hasPassword: Boolean(user.hasPassword),
         agencyApprovalState: getAgentAgencyApprovalState(user),
         isRestrictedAsGuest: isAgentRestrictedAsGuest(user),

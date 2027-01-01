@@ -1,7 +1,7 @@
 import { baleAdapter } from "./adapters/bale";
 import { eitaaAdapter } from "./adapters/eitaa";
-import { rubikaAdapter } from "./adapters/rubika";
 import { telegramAdapter } from "./adapters/telegram";
+import { whatsappAdapter } from "./adapters/whatsapp";
 import type {
   MessengerAdapter,
   MessengerPlatform,
@@ -11,7 +11,7 @@ import type {
 const ADAPTER_MAP: Record<MessengerPlatform, MessengerAdapter> = {
   telegram: telegramAdapter,
   bale: baleAdapter,
-  rubika: rubikaAdapter,
+  whatsapp: whatsappAdapter,
   eitaa: eitaaAdapter
 };
 
@@ -27,7 +27,7 @@ export function getAllPlatformStatuses(): PlatformReadinessStatus[] {
   return [
     telegramAdapter.getStatus(),
     baleAdapter.getStatus(),
-    rubikaAdapter.getStatus(),
+    whatsappAdapter.getStatus(),
     eitaaAdapter.getStatus()
   ];
 }

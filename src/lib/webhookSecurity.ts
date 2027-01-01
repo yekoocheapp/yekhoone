@@ -31,3 +31,24 @@ export function verifyMetaHubSignature(
     .digest("hex")}`;
   return timingSafeEqualStrings(trimmed, expectedSig);
 }
+
+/**
+ * Verifies WAHA `X-Webhook-Hmac` signature (hex digest using `X-Webhook-Hmac-Algorithm`,
+ * defaulting to `sha512`).
+ */
+export function verifyWahaHmacSignature(
+  rawBody: string,
+  signatureHeader: string | null | undefined,
+  secret: string,
+  algorithmHeader?: string | null
+): boolean {
+  if (!signatureHeader || !secret) return false;
+  const rawAlgo = (algorithmHeader || "sha512").trim().toLowerCase();
+  const algo = rawAlgo === "sha256" ? "sha256" : rawAlgo === "sha512" ? "sha512" : null;
+  if (!algo) return false;
+  const expected = crypto
+    .createHmac(algo, secret)
+    .update(rawBody, "utf8")
+    .digest("hex");
+  return timingSafeEqualStrings(signatureHeader.trim().toLowerCase(), expected);
+}

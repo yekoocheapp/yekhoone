@@ -1,7 +1,13 @@
 "use client";
 
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useMemo } from "react";
 import { useUser } from "@/context/UserContext";
+import { useDialog } from "@/context/DialogContext";
+import {
+  areDistrictsEquivalent,
+  evaluateLocationConsistency,
+  getNeighborhoodCenterCoords
+} from "@/lib/locationConsistency";
 import IranLocationSelect from "@/components/IranLocationSelect";
 import PropertyMediaUpload from "@/components/PropertyMediaUpload";
 import PersianPriceInput from "@/components/PersianPriceInput";
@@ -130,6 +136,7 @@ export default function PropertySubmissionForm({
   initialProperty = null
 }: PropertySubmissionFormProps) {
   const { currentRole, baseUser, activeProvince, activeCity } = useUser();
+  const dialog = useDialog();
 
   const isEditing = Boolean(initialProperty && initialProperty.id);
   const initProp = (initialProperty || {}) as InitialPropertyInput;
@@ -159,10 +166,8 @@ export default function PropertySubmissionForm({
   const initialCityVal =
     typeof initProp.city === "string" && initProp.city ? initProp.city : activeCity || "تهران";
   const initialDistrict =
-    typeof initProp.district === "string" && initProp.district
-      ? initProp.district
-      : initialCityVal === "تهران"
-      ? "سعادت‌آباد"
+    typeof initProp.district === "string" && initProp.district.trim()
+      ? initProp.district.trim()
       : "";
 
   const isGuest = !baseUser || currentRole === "guest";
@@ -345,6 +350,79 @@ export default function PropertySubmissionForm({
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const errorBannerRef = useRef<HTMLDivElement>(null);
 
+  // Two-way Map <-> District Sync & Live Location Consistency Monitoring
+  const [mapDetectedDistrict, setMapDetectedDistrict] = useState<string | null>(null);
+  const [autoSyncNotice, setAutoSyncNotice] = useState<string | null>(null);
+  const [mapPendingHint, setMapPendingHint] = useState<string | null>(null);
+  const geocodeSearchReqRef = useRef(0);
+
+  const moveMapToDistrict = async (
+    targetProvince: string,
+    targetCity: string,
+    targetDistrict: string
+  ) => {
+    setMapDetectedDistrict(null);
+    if (!targetDistrict.trim()) {
+      setMapPendingHint(null);
+      return;
+    }
+    setMapPendingHint(
+      `نقشه به محدوده «${targetDistrict}» منتقل شد — روی نقطه مورد نظر کلیک کنید یا پین را جابه‌جا نمایید.`
+    );
+    const instant = getNeighborhoodCenterCoords(targetProvince, targetCity, targetDistrict);
+    if (instant) {
+      setCoords(instant);
+      return;
+    }
+    const reqId = ++geocodeSearchReqRef.current;
+    try {
+      const params = new URLSearchParams({
+        q: targetDistrict,
+        city: targetCity || "",
+        province: targetProvince || ""
+      });
+      const res = await fetch(`/api/geocode/search?${params.toString()}`);
+      const data = await res.json();
+      if (reqId !== geocodeSearchReqRef.current) return;
+      const first = Array.isArray(data?.results) ? data.results[0] : null;
+      if (first && Number.isFinite(Number(first.lat)) && Number.isFinite(Number(first.lng))) {
+        setCoords({ lat: Number(first.lat), lng: Number(first.lng) });
+      }
+    } catch {
+      // Keep current map view silently if offline search fails
+    }
+  };
+
+  const applySyncedDistrict = (nextDistrict: string, reason: "text" | "map") => {
+    setDistrict(nextDistrict);
+    if (reason === "text") {
+      void moveMapToDistrict(province, city, nextDistrict);
+      setAutoSyncNotice(`محله و موقعیت نقشه با «${nextDistrict}» همگام‌سازی شد.`);
+    } else {
+      setMapPendingHint(null);
+      setAutoSyncNotice(
+        `محله به‌صورت خودکار مطابق موقعیت انتخابی روی نقشه روی «${nextDistrict}» تنظیم شد.`
+      );
+    }
+  };
+
+  const locationConsistency = useMemo(
+    () =>
+      evaluateLocationConsistency({
+        title,
+        description,
+        city,
+        district,
+        mapDetectedDistrict,
+        hasMapLocation: locationVisibility !== "hidden"
+      }),
+    [title, description, city, district, mapDetectedDistrict, locationVisibility]
+  );
+
+  const titleMismatchIssue = locationConsistency.blockingIssues.find(
+    (i) => i.code === "title_district_mismatch"
+  );
+
   const scrollToErrorBanner = () => {
     if (errorBannerRef.current) {
       errorBannerRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -401,13 +479,36 @@ export default function PropertySubmissionForm({
       }
     }
 
-    if (!address.trim() && (isDemandMode || locationVisibility === "hidden")) {
+    if (!district.trim()) {
+      showError(
+        "لطفاً محله ملک را از فهرست محله‌ها انتخاب کنید یا موقعیت ملک را روی نقشه علامت بزنید."
+      );
+      return;
+    }
+
+    if (!address.trim() && locationVisibility === "hidden") {
       showError(
         isDemandMode
-          ? "لطفاً محدوده یا آدرس مورد نظر خود را وارد نمایید."
+          ? "لطفاً آدرس یا محدوده درخواستی را وارد کنید یا موقعیت آن را روی نقشه مشخص نمایید."
           : "لطفاً آدرس نوشتاری ملک را وارد کنید یا موقعیت (دقیق / محدوده تقریبی) را روی نقشه مشخص نمایید."
       );
       return;
+    }
+
+    if (locationConsistency.hasBlockingMismatch) {
+      showError(locationConsistency.blockingIssues[0].message);
+      return;
+    }
+
+    if (locationConsistency.softIssues.length > 0) {
+      const proceed = await dialog.confirm({
+        title: "بررسی مغایرت محله در توضیحات",
+        message: `${locationConsistency.softIssues[0].message}\n\nاگر این نام صرفاً به‌عنوان دسترسی نزدیک ذکر شده می‌توانید ادامه دهید؛ در غیر این صورت بازگشت بزنید و محله را اصلاح کنید.`,
+        confirmLabel: "ادامه و ثبت آگهی",
+        cancelLabel: "بازگشت و اصلاح محله",
+        tone: "warning"
+      });
+      if (!proceed) return;
     }
 
     setSubmitting(true);
@@ -457,7 +558,7 @@ export default function PropertySubmissionForm({
         virtualTourData,
         lat: coords.lat,
         lng: coords.lng,
-        locationVisibility: isDemandMode ? "hidden" : locationVisibility,
+        locationVisibility,
         locationRadiusMeters,
         contactPreference,
         callHoursAllDay,
@@ -748,23 +849,27 @@ export default function PropertySubmissionForm({
             onInput={(e) => e.currentTarget.setCustomValidity("")}
             className="w-full px-4 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-white text-xs sm:text-sm focus:outline-none focus:border-amber-500 font-semibold placeholder-slate-500"
           />
+          {titleMismatchIssue && (
+            <div className="mt-2 p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/45 flex flex-wrap items-center justify-between gap-2 text-[11px] text-rose-200">
+              <div className="flex items-center gap-1.5 font-bold">
+                <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                <span>
+                  در عنوان نام «{titleMismatchIssue.detectedNeighborhood}» آمده، اما محله انتخابی «{titleMismatchIssue.currentDistrict || "نامشخص"}» است.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => applySyncedDistrict(titleMismatchIssue.detectedNeighborhood, "text")}
+                className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/50 text-white font-black transition-colors cursor-pointer shrink-0"
+              >
+                تنظیم محله و نقشه روی «{titleMismatchIssue.detectedNeighborhood}»
+              </button>
+            </div>
+          )}
           {(() => {
             const quality = evaluateTitleSeoQuality(title, district, meters);
-            const suggestions = suggestPropertySeoTitles({
-              dealType,
-              propertyType,
-              meters,
-              bedrooms,
-              age,
-              district,
-              city,
-              hasParking,
-              hasElevator,
-              hasStorage,
-              isDemandMode,
-            });
             return (
-              <div className="mt-2 space-y-2">
+              <div className="mt-2">
                 <p
                   className={`text-[11px] font-medium ${
                     quality.level === "great"
@@ -776,21 +881,6 @@ export default function PropertySubmissionForm({
                 >
                   {quality.hint}
                 </p>
-                {suggestions.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[10px] text-slate-500 font-bold">پیشنهاد سریع:</span>
-                    {suggestions.map((s) => (
-                      <button
-                        key={s}
-                        type="button"
-                        onClick={() => setTitle(s)}
-                        className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 hover:border-amber-500/40 text-[11px] text-slate-300 hover:text-amber-200 transition-colors cursor-pointer"
-                      >
-                        {s}
-                      </button>
-                    ))}
-                  </div>
-                )}
               </div>
             );
           })()}
@@ -819,17 +909,34 @@ export default function PropertySubmissionForm({
             onProvinceCityChange={(nextProv, nextCity) => {
               setProvince(nextProv);
               setCity(nextCity);
-              setDistrict(nextCity === "تهران" ? "سعادت‌آباد" : "");
+              setDistrict("");
+              setMapDetectedDistrict(null);
+              setAutoSyncNotice(null);
+              setMapPendingHint(null);
               setCoords(getCityCenter(nextProv, nextCity));
             }}
             onDistrictChange={(selectedNeighborhood) => {
               setDistrict(selectedNeighborhood);
-              if (city === "تهران") {
-                const center = TEHRAN_DISTRICT_CENTERS[selectedNeighborhood];
-                if (center) setCoords(center);
-              }
+              setAutoSyncNotice(null);
+              void moveMapToDistrict(province, city, selectedNeighborhood);
             }}
           />
+
+          {autoSyncNotice && (
+            <div className="px-3.5 py-2.5 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-200 text-xs font-bold flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>{autoSyncNotice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAutoSyncNotice(null)}
+                className="text-[11px] text-emerald-300/80 hover:text-white cursor-pointer shrink-0"
+              >
+                بستن
+              </button>
+            </div>
+          )}
         </div>
 
         <PropertyAddressMapSection
@@ -844,8 +951,82 @@ export default function PropertySubmissionForm({
           radiusMeters={locationRadiusMeters}
           onRadiusChange={setLocationRadiusMeters}
           accent="amber"
-          showMapPicker={!isDemandMode}
+          showMapPicker={true}
+          isDemandMode={isDemandMode}
+          mapPendingHint={mapPendingHint}
+          onMapUserInteract={() => setMapPendingHint(null)}
+          onDetectedLocation={(info) => {
+            if (!info.fromUserMapAction) return;
+            setMapDetectedDistrict(info.detectedDistrict);
+            if (info.detectedDistrict) {
+              if (!district || !areDistrictsEquivalent(info.detectedDistrict, district)) {
+                applySyncedDistrict(info.detectedDistrict, "map");
+              }
+            }
+          }}
         />
+
+        {locationConsistency.hasAnyMismatch && (
+          <div className="space-y-2.5">
+            {locationConsistency.allIssues.map((issue) => {
+              const isBlocking = issue.severity === "blocking";
+              return (
+                <div
+                  key={`${issue.code}:${issue.detectedNeighborhood}`}
+                  role="alert"
+                  className={`p-3.5 rounded-2xl border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                    isBlocking
+                      ? "bg-rose-950/65 border-rose-500/50 text-rose-100"
+                      : "bg-amber-950/60 border-amber-500/45 text-amber-100"
+                  }`}
+                >
+                  <div className="flex items-start gap-2 leading-relaxed">
+                    <AlertTriangle
+                      className={`w-4 h-4 shrink-0 mt-0.5 ${
+                        isBlocking ? "text-rose-400" : "text-amber-400"
+                      }`}
+                    />
+                    <span>{issue.message}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {issue.code === "map_district_mismatch" ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => applySyncedDistrict(issue.detectedNeighborhood, "map")}
+                          className="px-3 py-1.5 rounded-xl bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/50 text-white font-black transition-colors cursor-pointer"
+                        >
+                          تنظیم محله روی «{issue.detectedNeighborhood}»
+                        </button>
+                        {district && (
+                          <button
+                            type="button"
+                            onClick={() => void moveMapToDistrict(province, city, district)}
+                            className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 font-bold transition-colors cursor-pointer"
+                          >
+                            انتقال نقشه به «{district}»
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => applySyncedDistrict(issue.detectedNeighborhood, "text")}
+                        className={`px-3 py-1.5 rounded-xl border text-white font-black transition-colors cursor-pointer ${
+                          isBlocking
+                            ? "bg-rose-500/25 hover:bg-rose-500/40 border-rose-400/50"
+                            : "bg-amber-500/25 hover:bg-amber-500/40 border-amber-400/50"
+                        }`}
+                      >
+                        تنظیم محله و نقشه روی «{issue.detectedNeighborhood}»
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         {/* Specs: Show apartment specs normally, or ONLY deed area for JV partnership supply */}
         {isPartnershipMode ? (
@@ -872,8 +1053,8 @@ export default function PropertySubmissionForm({
             </div>
           )
         ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-          <div>
+        <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
+          <div className="col-span-1 sm:col-span-2 lg:col-span-1">
             <label className="block text-xs font-bold text-slate-300 mb-1.5">
               متراژ (متر) <span className="text-red-400">*</span>
             </label>
@@ -896,7 +1077,7 @@ export default function PropertySubmissionForm({
               className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
             />
           </div>
-          <div>
+          <div className="col-span-1 sm:col-span-2 lg:col-span-1">
             <label className="block text-xs font-bold text-slate-300 mb-1.5">تعداد خواب</label>
             <input
               type="number"
@@ -906,7 +1087,7 @@ export default function PropertySubmissionForm({
               className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
             />
           </div>
-          <div>
+          <div className="col-span-1 sm:col-span-2 lg:col-span-1">
             <label className="block text-xs font-bold text-slate-300 mb-1.5">طبقه واحد</label>
             <input
               type="number"
@@ -916,7 +1097,7 @@ export default function PropertySubmissionForm({
               className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
             />
           </div>
-          <div>
+          <div className="col-span-1 sm:col-span-3 lg:col-span-1">
             <label className="block text-xs font-bold text-slate-300 mb-1.5">کل طبقات</label>
             <input
               type="number"
@@ -926,12 +1107,12 @@ export default function PropertySubmissionForm({
               className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
             />
           </div>
-          <div>
+          <div className="col-span-2 sm:col-span-3 lg:col-span-2">
             <label className="block text-xs font-bold text-slate-300 mb-1.5">سن بنا</label>
             <select
               value={age}
               onChange={(e) => setAge(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-bold focus:outline-none focus:border-amber-500"
+              className="w-full min-w-0 px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs sm:text-sm font-bold focus:outline-none focus:border-amber-500"
             >
               <option value="0">نوساز (کلیدنخورده)</option>
               {Array.from({ length: 30 }, (_, i) => i + 1).map((year) => (

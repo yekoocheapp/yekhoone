@@ -41,7 +41,7 @@ async function main() {
       phone: "02122114400",
       officePhone: "02122114401",
       address: "سعادت‌آباد، میدان کاج، مجتمع تجاری سرو، طبقه ۴",
-      isVerified: true
+      isVerified: false
     }
   });
 
@@ -54,7 +54,7 @@ async function main() {
       licenseNumber: "TR-991203",
       phone: "02122805500",
       address: "نیاوران، خیابان باهنر، پلاک ۱۴۲",
-      isVerified: true
+      isVerified: false
     }
   });
 
@@ -70,7 +70,7 @@ async function main() {
       phone: "09121114400",
       passwordHash,
       role: "agent",
-      isVerified: true,
+      isVerified: false,
       agencyId: agencySaadatAbad.id,
       agentProfile: {
         create: {
@@ -94,7 +94,7 @@ async function main() {
       phone: "09129990011",
       passwordHash,
       role: "buyer",
-      isVerified: true,
+      isVerified: false,
       buyerProfile: {
         create: {
           demandType: "buy",
@@ -114,7 +114,7 @@ async function main() {
       phone: "09123456789",
       passwordHash,
       role: "buyer",
-      isVerified: true,
+      isVerified: false,
       buyerProfile: {
         create: {
           demandType: "buy",
@@ -171,7 +171,7 @@ async function main() {
         agentRole: p.agentRole || "مشاور رسمی",
         agentRating: p.agentRating || 4.9,
         agentDealsCount: p.agentDealsCount || 50,
-        isVerified: p.isVerified,
+        isVerified: false,
         images: JSON.stringify(p.images),
         tags: JSON.stringify(p.tags),
         description: p.description,

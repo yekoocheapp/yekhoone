@@ -543,7 +543,7 @@ export async function GET(request: Request) {
     let connActive = 0;
     let connTelegram = 0;
     let connBale = 0;
-    let connRubika = 0;
+    let connWhatsapp = 0;
     let connEitaa = 0;
     for (const c of messengerConnectionsRows) {
       if (!c.isActive) continue;
@@ -551,7 +551,7 @@ export async function GET(request: Request) {
       const p = c.platform.toLowerCase();
       if (p === "telegram") connTelegram += 1;
       else if (p === "bale") connBale += 1;
-      else if (p === "rubika") connRubika += 1;
+      else if (p === "whatsapp") connWhatsapp += 1;
       else if (p === "eitaa") connEitaa += 1;
     }
 
@@ -826,7 +826,7 @@ export async function GET(request: Request) {
             active: connActive,
             telegram: connTelegram,
             bale: connBale,
-            rubika: connRubika,
+            whatsapp: connWhatsapp,
             eitaa: connEitaa
           },
           alertDelivery: {

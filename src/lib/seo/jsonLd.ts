@@ -1,5 +1,6 @@
 import type { SiteConfigData } from "@/lib/cms/siteConfigSchema";
 import { applyLocationPrivacy } from "@/lib/propertyPrivacy";
+import { parseOfficePhoneList } from "@/lib/authValidation";
 import {
   DEAL_SEO_META,
   buildAgencyUrl,
@@ -340,6 +341,7 @@ export function buildAgencyJsonLd(agency: AgencyJsonLdInput, approvedCount: numb
     { name: agency.name, url: buildAgencyUrl(agency.id) },
   ];
 
+  const officePhones = parseOfficePhoneList(agency.officePhone);
   const agentNode: Record<string, unknown> = {
     "@type": "RealEstateAgent",
     "@id": `${canonicalUrl}#agency`,
@@ -355,7 +357,9 @@ export function buildAgencyJsonLd(agency: AgencyJsonLdInput, approvedCount: numb
       addressRegion: agency.province,
       addressLocality: agency.city,
     },
-    ...(agency.officePhone ? { telephone: agency.officePhone } : {}),
+    ...(officePhones.length > 0
+      ? { telephone: officePhones.length === 1 ? officePhones[0] : officePhones }
+      : {}),
     ...(agency.districtsCovered && agency.districtsCovered.length > 0
       ? {
           areaServed: agency.districtsCovered.map((d) => ({

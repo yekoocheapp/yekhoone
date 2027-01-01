@@ -781,7 +781,7 @@ export default function SavedFiltersControl({
                   <div className="flex items-center gap-2">
                     <HardDrive className="w-4 h-4 text-sky-400 shrink-0" />
                     <span>
-                      در حالت مهمان، فیلترها روی همین مرورگر ذخیره می‌شوند. پس از ورود، همه به حسابتان منتقل می‌شوند و اعلان تلگرام/بله/روبیکا فعال می‌شود.
+                      در حالت مهمان، فیلترها روی همین مرورگر ذخیره می‌شوند. پس از ورود، همه به حسابتان منتقل می‌شوند و اعلان تلگرام/واتساپ/بله فعال می‌شود.
                     </span>
                   </div>
                   <Link
@@ -990,7 +990,7 @@ export default function SavedFiltersControl({
                             onClick={() => onModalModeChange("closed")}
                             className="inline-block text-[11px] text-sky-400 hover:text-sky-300 hover:underline font-semibold"
                           >
-                            اتصال و راهنمای ربات‌های تلگرام، بله، روبیکا و ایتا ←
+                            اتصال و راهنمای ربات‌های تلگرام، واتساپ، بله و ایتا ←
                           </Link>
                         </div>
                       )}

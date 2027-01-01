@@ -161,6 +161,7 @@ model Agency {
   officePhone      String?
   address          String?
   officeType       String?        // street_shop (مغازه بر خیابان) | office_department (دپارتمان اداری/برج)
+  agencyType       String         @default("agency") // "agency" (آژانس املاک) | "department" (دپارتمان املاک)
   buildingUnit     String?        // پلاک، طبقه، واحد یا نام ساختمان/برج اداری
   lat              Float?
   lng              Float?
@@ -169,7 +170,7 @@ model Agency {
   province         String         @default("تهران")
   city             String         @default("تهران")
   districtsCovered String?        // JSON string array
-  isVerified       Boolean        @default(true)
+  isVerified       Boolean        @default(false)
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @default(now()) @updatedAt
 
@@ -230,7 +231,7 @@ model Property {
   agentRole           String?
   agentRating         Float    @default(4.9)
   agentDealsCount     Int      @default(0)
-  isVerified          Boolean  @default(true)
+  isVerified          Boolean  @default(false)
   images              String   // JSON string array of URLs
   tags                String   // JSON string array of tags
   description         String

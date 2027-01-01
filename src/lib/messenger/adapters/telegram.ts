@@ -1,3 +1,5 @@
+import { isPublicRoutableUrl } from "../formatter";
+import { resolveTelegramProxyUrl, telegramJsonPost } from "../telegramHttp";
 import type {
   FormattedPropertyMessage,
   InlineActionButton,
@@ -5,6 +7,15 @@ import type {
   MessengerSendResult,
   PlatformReadinessStatus
 } from "../types";
+
+export const TELEGRAM_BOT_COMMANDS = [
+  { command: "start", description: "منوی اصلی و راهنمای سریع یه خونه" },
+  { command: "latest", description: "جدیدترین آگهی‌های ثبت‌شده امروز" },
+  { command: "search", description: "جستجوی فوری (مثال: /search آپارتمان سعادت آباد)" },
+  { command: "new", description: "ثبت گوش‌به‌زنگ جدید (مثال: /new آپارتمان فروش پونک)" },
+  { command: "alerts", description: "مدیریت، توقف و حذف گوش‌به‌زنگ‌های من" },
+  { command: "help", description: "راهنمای کامل دستورات ربات" }
+] as const;
 
 function getTelegramBaseUrl(): string {
   const custom = process.env.TELEGRAM_API_BASE_URL?.trim();
@@ -20,30 +31,31 @@ function getTelegramUsername(): string | null {
   return raw || null;
 }
 
-function toTelegramInlineKeyboard(buttons?: InlineActionButton[][]) {
+export function toTelegramInlineKeyboard(
+  buttons?: InlineActionButton[][],
+  options?: { callbackOnly?: boolean }
+) {
   if (!buttons || buttons.length === 0) return undefined;
-  return {
-    inline_keyboard: buttons.map((row) =>
-      row.map((btn) =>
-        btn.url
-          ? { text: btn.text, url: btn.url }
-          : { text: btn.text, callback_data: btn.callbackData || "noop" }
-      )
+  const rows = buttons
+    .map((row) =>
+      row
+        .map((btn) => {
+          if (btn.url) {
+            if (options?.callbackOnly || !isPublicRoutableUrl(btn.url)) {
+              return null;
+            }
+            return { text: btn.text, url: btn.url };
+          }
+          return { text: btn.text, callback_data: btn.callbackData || "noop" };
+        })
+        .filter((b): b is { text: string; url: string } | { text: string; callback_data: string } => b !== null)
     )
-  };
+    .filter((row) => row.length > 0);
+
+  return rows.length > 0 ? { inline_keyboard: rows } : undefined;
 }
 
-function isPublicHttpUrl(url: string | null): boolean {
-  if (!url) return false;
-  try {
-    const u = new URL(url);
-    if (u.protocol !== "https:" && u.protocol !== "http:") return false;
-    if (["localhost", "127.0.0.1", "0.0.0.0"].includes(u.hostname)) return false;
-    return true;
-  } catch {
-    return false;
-  }
-}
+const TELEGRAM_FORMAT_ERROR_RE = /Wrong HTTP URL|Unsupported URL|can't parse entities/i;
 
 async function callTelegramApi(
   method: string,
@@ -60,21 +72,16 @@ async function callTelegramApi(
 
   const endpoint = `${getTelegramBaseUrl()}/bot${token}/${method}`;
   try {
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(12000)
-    });
-    const data = (await res.json().catch(() => ({}))) as {
+    const { status, data: rawData } = await telegramJsonPost(endpoint, payload, 20000);
+    const data = rawData as {
       ok?: boolean;
       description?: string;
       result?: { message_id?: number };
     };
-    if (!res.ok || !data.ok) {
+    if (status < 200 || status >= 300 || !data.ok) {
       return {
         ok: false,
-        error: data.description || `Telegram HTTP ${res.status}`,
+        error: data.description || `Telegram HTTP ${status}`,
         raw: data
       };
     }
@@ -89,6 +96,12 @@ async function callTelegramApi(
       error: err instanceof Error ? err.message : "Telegram request failed"
     };
   }
+}
+
+export async function syncTelegramBotCommands() {
+  return callTelegramApi("setMyCommands", {
+    commands: TELEGRAM_BOT_COMMANDS
+  });
 }
 
 export async function answerTelegramCallback(callbackQueryId: string, text?: string) {
@@ -108,12 +121,19 @@ export const telegramAdapter: MessengerAdapter = {
 
   getStatus(): PlatformReadinessStatus {
     const configured = Boolean(getTelegramToken());
+    const customBase = (process.env.TELEGRAM_API_BASE_URL || "").trim();
+    const isRelay = Boolean(customBase && !customBase.includes("api.telegram.org"));
+    const driver = resolveTelegramProxyUrl()
+      ? "telegram-proxy"
+      : isRelay
+        ? "telegram-relay"
+        : "telegram-bot-api";
     return {
       platform: "telegram",
       label: "تلگرام (Telegram)",
       configured,
       botUsername: getTelegramUsername(),
-      driver: process.env.TELEGRAM_API_BASE_URL ? "telegram-relay" : "telegram-bot-api",
+      driver,
       supportsTwoWay: true,
       channelBroadcastConfigured: configured && Boolean(process.env.TELEGRAM_CHANNEL_ID?.trim()),
       setupHint: "توکن BotFather را در TELEGRAM_BOT_TOKEN و نام کاربری ربات را در TELEGRAM_BOT_USERNAME قرار دهید."
@@ -127,13 +147,29 @@ export const telegramAdapter: MessengerAdapter = {
   },
 
   async sendText(recipientId, text, opts) {
-    return callTelegramApi("sendMessage", {
+    const parseMode = opts?.parseMode === "plain" ? undefined : "HTML";
+    const replyMarkup = toTelegramInlineKeyboard(opts?.buttons);
+    const res = await callTelegramApi("sendMessage", {
       chat_id: recipientId,
       text,
-      parse_mode: opts?.parseMode === "plain" ? undefined : "HTML",
+      parse_mode: parseMode,
       disable_web_page_preview: false,
-      reply_markup: toTelegramInlineKeyboard(opts?.buttons)
+      reply_markup: replyMarkup
     });
+    if (
+      !res.ok &&
+      (parseMode || replyMarkup) &&
+      res.error &&
+      TELEGRAM_FORMAT_ERROR_RE.test(res.error)
+    ) {
+      return callTelegramApi("sendMessage", {
+        chat_id: recipientId,
+        text,
+        disable_web_page_preview: true,
+        reply_markup: toTelegramInlineKeyboard(opts?.buttons, { callbackOnly: true })
+      });
+    }
+    return res;
   },
 
   async sendPropertyCard(recipientId: string, card: FormattedPropertyMessage) {
@@ -147,7 +183,7 @@ export const telegramAdapter: MessengerAdapter = {
 
     const replyMarkup = toTelegramInlineKeyboard(card.buttons);
     // Telegram sendPhoto caption limit is 1024 chars
-    if (isPublicHttpUrl(card.photoUrl) && card.captionHtml.length <= 1024) {
+    if (isPublicRoutableUrl(card.photoUrl) && card.captionHtml.length <= 1024) {
       const photoRes = await callTelegramApi("sendPhoto", {
         chat_id: recipientId,
         photo: card.photoUrl,
@@ -159,12 +195,25 @@ export const telegramAdapter: MessengerAdapter = {
     }
 
     // Reliable fallback to rich HTML message with link preview & inline buttons
-    return callTelegramApi("sendMessage", {
+    const msgRes = await callTelegramApi("sendMessage", {
       chat_id: recipientId,
       text: card.captionHtml,
       parse_mode: "HTML",
       disable_web_page_preview: false,
       reply_markup: replyMarkup
     });
+    if (
+      !msgRes.ok &&
+      msgRes.error &&
+      TELEGRAM_FORMAT_ERROR_RE.test(msgRes.error)
+    ) {
+      return callTelegramApi("sendMessage", {
+        chat_id: recipientId,
+        text: card.captionPlain,
+        disable_web_page_preview: true,
+        reply_markup: toTelegramInlineKeyboard(card.buttons, { callbackOnly: true })
+      });
+    }
+    return msgRes;
   }
 };

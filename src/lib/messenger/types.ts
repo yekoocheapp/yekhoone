@@ -1,11 +1,11 @@
-export type MessengerPlatform = "telegram" | "bale" | "rubika" | "eitaa";
+export type MessengerPlatform = "telegram" | "bale" | "whatsapp" | "eitaa";
 
 export type AlertChannel = "in_app" | MessengerPlatform;
 
 export const ALL_MESSENGER_PLATFORMS: MessengerPlatform[] = [
   "telegram",
   "bale",
-  "rubika",
+  "whatsapp",
   "eitaa"
 ];
 
@@ -13,7 +13,7 @@ export const DEFAULT_NOTIFY_CHANNELS: AlertChannel[] = [
   "in_app",
   "telegram",
   "bale",
-  "rubika"
+  "whatsapp"
 ];
 
 export interface ParsedSavedSearchFilters {
@@ -94,6 +94,8 @@ export interface FormattedPropertyMessage {
   photoUrl: string | null;
   propertyUrl: string;
   mapUrl: string;
+  openPropertyUrl?: string;
+  openMapUrl?: string;
   buttons: InlineActionButton[][];
 }
 

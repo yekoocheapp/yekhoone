@@ -19,6 +19,7 @@ import {
   X
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
+import { useDialog } from "@/context/DialogContext";
 import { useModules } from "@/context/ModulesContext";
 import ModuleGate from "@/components/modules/ModuleGate";
 import NeshasstPreJoinLobby from "@/components/neshasst/NeshasstPreJoinLobby";
@@ -67,6 +68,7 @@ function NeshasstPageInner() {
   const queryPropertyId = searchParams.get("propertyId");
   const queryBuyerUserId = searchParams.get("buyerUserId");
   const { baseUser, currentRole, locationReady } = useUser();
+  const { confirm, alert: showAlert } = useDialog();
   const { isModuleEnabled, canWriteModule } = useModules();
   const neshasstReadable = isModuleEnabled("neshasst");
   const neshasstWritable = canWriteModule("neshasst");
@@ -122,9 +124,11 @@ function NeshasstPageInner() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        if (typeof window !== "undefined") {
-          window.alert(data?.error || "حذف نشست انجام نشد.");
-        }
+        await showAlert({
+          title: "خطا در حذف نشست",
+          message: data?.error || "حذف نشست انجام نشد.",
+          tone: "danger",
+        });
         return;
       }
       if (payload.all || payload.ids) {
@@ -134,47 +138,48 @@ function NeshasstPageInner() {
       }
       await loadSessions();
     } catch {
-      if (typeof window !== "undefined") {
-        window.alert("خطا در ارتباط با سرور هنگام حذف نشست.");
-      }
+      await showAlert({
+        title: "خطای ارتباط",
+        message: "خطا در ارتباط با سرور هنگام حذف نشست.",
+        tone: "danger",
+      });
     } finally {
       setDeleting(false);
     }
   };
 
-  const confirmDeleteSingle = (s: SessionSummary) => {
-    if (
-      typeof window !== "undefined" &&
-      !window.confirm(`آیا از حذف «${s.title}» از تاریخچه نشست‌ها مطمئن هستید؟`)
-    ) {
-      return;
-    }
+  const confirmDeleteSingle = async (s: SessionSummary) => {
+    const ok = await confirm({
+      title: "حذف از تاریخچه نشست‌ها",
+      message: `آیا از حذف «${s.title}» از تاریخچه نشست‌ها مطمئن هستید؟`,
+      confirmLabel: "بله، حذف شود",
+      tone: "danger",
+    });
+    if (!ok) return;
     void runDeleteSessions({ id: s.id });
   };
 
-  const confirmDeleteSelected = () => {
+  const confirmDeleteSelected = async () => {
     if (selectedIds.length === 0 || deleting) return;
-    if (
-      typeof window !== "undefined" &&
-      !window.confirm(
-        `آیا از حذف ${selectedIds.length.toLocaleString("fa-IR")} نشست انتخاب‌شده مطمئن هستید؟`
-      )
-    ) {
-      return;
-    }
+    const ok = await confirm({
+      title: "حذف نشست‌های انتخاب‌شده",
+      message: `آیا از حذف ${selectedIds.length.toLocaleString("fa-IR")} نشست انتخاب‌شده مطمئن هستید؟`,
+      confirmLabel: "بله، حذف شود",
+      tone: "danger",
+    });
+    if (!ok) return;
     void runDeleteSessions({ ids: selectedIds });
   };
 
-  const confirmDeleteAll = () => {
+  const confirmDeleteAll = async () => {
     if (sessions.length === 0 || deleting) return;
-    if (
-      typeof window !== "undefined" &&
-      !window.confirm(
-        `آیا از پاک کردن همه ${sessions.length.toLocaleString("fa-IR")} نشست از تاریخچه مطمئن هستید؟`
-      )
-    ) {
-      return;
-    }
+    const ok = await confirm({
+      title: "پاک کردن تاریخچه نشست‌ها",
+      message: `آیا از پاک کردن همه ${sessions.length.toLocaleString("fa-IR")} نشست از تاریخچه مطمئن هستید؟`,
+      confirmLabel: "پاک کردن همه",
+      tone: "danger",
+    });
+    if (!ok) return;
     void runDeleteSessions({ all: true });
   };
 

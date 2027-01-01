@@ -117,7 +117,7 @@ export async function PATCH(request: Request) {
             phone: existing.user.phone || existing.user.contact,
             province: existing.user.province || "تهران",
             city: existing.user.city || "تهران",
-            isVerified: true
+            isVerified: false
           }
         });
         linkedAgencyId = createdAgency.id;

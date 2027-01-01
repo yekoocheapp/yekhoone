@@ -31,14 +31,14 @@ export type AlertChannelId =
   | "in_app"
   | "telegram"
   | "bale"
-  | "rubika"
+  | "whatsapp"
   | "eitaa";
 
 export const ALL_ALERT_CHANNEL_IDS: AlertChannelId[] = [
   "in_app",
   "telegram",
   "bale",
-  "rubika",
+  "whatsapp",
   "eitaa"
 ];
 
@@ -46,14 +46,14 @@ export const DEFAULT_ALERT_CHANNELS: AlertChannelId[] = [
   "in_app",
   "telegram",
   "bale",
-  "rubika"
+  "whatsapp"
 ];
 
 export const ALERT_CHANNEL_LABELS: Record<AlertChannelId, string> = {
   in_app: "اعلان سایت",
   telegram: "تلگرام",
   bale: "بله",
-  rubika: "روبیکا",
+  whatsapp: "واتساپ",
   eitaa: "ایتا"
 };
 

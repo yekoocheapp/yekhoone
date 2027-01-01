@@ -245,6 +245,100 @@ export function validateIranLandlinePhone(
   return { valid: true, normalized: input, areaCity };
 }
 
+export const MAX_OFFICE_PHONES = 5;
+
+export function parseOfficePhoneList(
+  raw: string | string[] | null | undefined
+): string[] {
+  const segments = Array.isArray(raw)
+    ? raw.map((item) => String(item ?? ""))
+    : String(raw ?? "").split(/[,،;؛\/|\n]+/);
+
+  return segments
+    .map((seg) => toLatinDigits(seg).replace(/[\s\-_()]/g, "").trim())
+    .filter(Boolean);
+}
+
+export function serializeOfficePhones(list: string[]): string {
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+  for (const item of list) {
+    const normalized = toLatinDigits(item).replace(/[\s\-_()]/g, "").trim();
+    if (!normalized || seen.has(normalized)) continue;
+    seen.add(normalized);
+    cleaned.push(normalized);
+    if (cleaned.length >= MAX_OFFICE_PHONES) break;
+  }
+  return cleaned.join(", ");
+}
+
+export interface IranLandlineListResult {
+  valid: boolean;
+  phones: string[];
+  normalized: string;
+  error?: string;
+  invalidIndex?: number;
+}
+
+export function validateIranLandlinePhones(
+  raw: string | string[] | null | undefined,
+  required = false
+): IranLandlineListResult {
+  const phones = parseOfficePhoneList(raw);
+  if (phones.length === 0) {
+    return {
+      valid: !required,
+      phones: [],
+      normalized: "",
+      error: required
+        ? "وارد کردن حداقل یک شماره تلفن ثابت با پیش‌شماره شهر الزامی است (مثال: 02122334455)."
+        : undefined,
+    };
+  }
+
+  if (phones.length > MAX_OFFICE_PHONES) {
+    return {
+      valid: false,
+      phones,
+      normalized: "",
+      error: `حداکثر ${MAX_OFFICE_PHONES.toLocaleString("fa-IR")} شماره تلفن ثابت می‌توانید ثبت کنید.`,
+    };
+  }
+
+  const normalizedList: string[] = [];
+  for (let idx = 0; idx < phones.length; idx++) {
+    const check = validateIranLandlinePhone(phones[idx], true);
+    if (!check.valid) {
+      return {
+        valid: false,
+        phones,
+        normalized: "",
+        invalidIndex: idx,
+        error:
+          phones.length > 1
+            ? `شماره ثابت ${(idx + 1).toLocaleString("fa-IR")}: ${check.error}`
+            : check.error,
+      };
+    }
+    normalizedList.push(check.normalized);
+  }
+
+  if (new Set(normalizedList).size !== normalizedList.length) {
+    return {
+      valid: false,
+      phones: normalizedList,
+      normalized: "",
+      error: "شماره تلفن ثابت تکراری وارد شده است.",
+    };
+  }
+
+  return {
+    valid: true,
+    phones: normalizedList,
+    normalized: normalizedList.join(", "),
+  };
+}
+
 export interface IranNationalCodeResult {
   valid: boolean;
   normalized: string;
@@ -352,6 +446,17 @@ export function validateAgencyOfficeType(raw: unknown): AgencyOfficeType | null 
   return null;
 }
 
+export type AgencyBusinessType = "agency" | "department";
+
+export function validateAgencyBusinessType(raw: unknown): AgencyBusinessType | null {
+  if (raw === "agency" || raw === "department") return raw;
+  return null;
+}
+
+export function getAgencyTypeLabel(raw: unknown): string {
+  return raw === "department" ? "دپارتمان املاک" : "آژانس املاک";
+}
+
 export function validateAgencyCoordinates(
   lat: unknown,
   lng: unknown
@@ -404,6 +509,7 @@ export interface SignupClientValidationInput {
   developerNationalId?: string;
   developerOfficePhone?: string;
   // Agency
+  agencyType?: AgencyBusinessType;
   agencyLegalName?: string;
   agencyOwnerNationalCode?: string;
   agencyOfficePhone?: string;
@@ -459,21 +565,26 @@ export function validateSignupFormClient(
       if (!natCheck.valid && natCheck.error) errors.developerNationalId = natCheck.error;
     }
     if (input.developerOfficePhone?.trim()) {
-      const landCheck = validateIranLandlinePhone(input.developerOfficePhone, false);
+      const landCheck = validateIranLandlinePhones(input.developerOfficePhone, false);
       if (!landCheck.valid && landCheck.error) errors.developerOfficePhone = landCheck.error;
     }
   }
 
   if (input.selectedRole === "agency") {
+    const businessType = validateAgencyBusinessType(input.agencyType || "agency");
+    if (!businessType) {
+      errors.agencyType = "لطفاً نوع مجموعه خود (آژانس املاک یا دپارتمان املاک) را انتخاب کنید.";
+    }
+    const agencyLabel = getAgencyTypeLabel(businessType);
     if (!input.agencyLegalName || input.agencyLegalName.trim().length < 2) {
-      errors.agencyLegalName = "نام حقوقی و رسمی آژانس املاک باید حداقل ۲ حرف باشد.";
+      errors.agencyLegalName = `نام حقوقی و رسمی ${agencyLabel} باید حداقل ۲ حرف باشد.`;
     }
     const natCheck = validateIranNationalCode(input.agencyOwnerNationalCode || "", true);
     if (!natCheck.valid && natCheck.error) {
       errors.agencyOwnerNationalCode = natCheck.error;
     }
     if (input.agencyOfficePhone?.trim()) {
-      const landCheck = validateIranLandlinePhone(input.agencyOfficePhone, false);
+      const landCheck = validateIranLandlinePhones(input.agencyOfficePhone, false);
       if (!landCheck.valid && landCheck.error) {
         errors.agencyOfficePhone = landCheck.error;
       }

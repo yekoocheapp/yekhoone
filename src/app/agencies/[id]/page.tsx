@@ -16,6 +16,7 @@ import {
 import SeoPageShell from "@/components/seo/SeoPageShell";
 import ExploreListingGrid from "@/components/seo/ExploreListingGrid";
 import AgencyShareQrCard from "@/components/seo/AgencyShareQrCard";
+import { getAgencyTypeLabel, parseOfficePhoneList } from "@/lib/authValidation";
 
 export const dynamic = "force-dynamic";
 
@@ -28,22 +29,24 @@ export async function generateMetadata({
   const agency = await prisma.agency
     .findUnique({
       where: { id },
-      select: { id: true, name: true, city: true, province: true, description: true, isVerified: true, logo: true },
+      select: { id: true, name: true, agencyType: true, city: true, province: true, description: true, isVerified: true, logo: true },
     })
     .catch(() => null);
 
   if (!agency || !agency.isVerified) {
-    return { title: "دپارتمان یافت نشد | یه خونه", robots: { index: false, follow: false } };
+    return { title: "مجموعه یافت نشد | یه خونه", robots: { index: false, follow: false } };
   }
 
+  const typeLabel = getAgencyTypeLabel(agency.agencyType);
+
   return {
-    title: `دپارتمان املاک ${agency.name} در ${agency.city} | یه خونه`,
+    title: `${typeLabel} ${agency.name} در ${agency.city} | یه خونه`,
     description:
       agency.description?.slice(0, 180) ||
-      `مشاهده فایل‌های فعال، مناطق تحت پوشش و اطلاعات رسمی دپارتمان املاک تأییدشده ${agency.name} در ${agency.city} (${agency.province}) در سامانه یه خونه.`,
+      `مشاهده فایل‌های فعال، مناطق تحت پوشش و اطلاعات رسمی ${typeLabel} تأییدشده ${agency.name} در ${agency.city} (${agency.province}) در سامانه یه خونه.`,
     alternates: { canonical: buildAgencyUrl(agency.id) },
     openGraph: {
-      title: `دپارتمان املاک ${agency.name} | یه خونه`,
+      title: `${typeLabel} ${agency.name} | یه خونه`,
       description: agency.description || `فایل‌های فعال ${agency.name} در ${agency.city}`,
       images: [`/api/og/agency/${agency.id}`],
     },
@@ -80,6 +83,7 @@ export default async function AgencyProfilePage({
       select: {
         id: true,
         name: true,
+        agencyType: true,
         managerName: true,
         licenseNumber: true,
         officePhone: true,
@@ -175,6 +179,9 @@ export default async function AgencyProfilePage({
           <div className="space-y-2 flex-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl sm:text-3xl font-black text-white">{agency.name}</h1>
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-purple-500/15 border border-purple-500/35 text-purple-200 text-xs font-bold">
+                {getAgencyTypeLabel(agency.agencyType)}
+              </span>
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-xs font-bold">
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 تأییدشده توسط یه خونه
@@ -215,15 +222,16 @@ export default async function AgencyProfilePage({
         </div>
 
         <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-800/80">
-          {agency.officePhone && (
+          {parseOfficePhoneList(agency.officePhone).map((officePhone) => (
             <a
-              href={`tel:${agency.officePhone}`}
+              key={officePhone}
+              href={`tel:${officePhone}`}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black transition-colors"
             >
               <Phone className="w-3.5 h-3.5" />
-              <span dir="ltr">{agency.officePhone}</span>
+              <span dir="ltr">{officePhone}</span>
             </a>
-          )}
+          ))}
           <AgencyShareQrCard
             agencyId={agency.id}
             agencyName={agency.name}

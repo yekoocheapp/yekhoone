@@ -8,7 +8,7 @@ import {
   getAllPlatformStatuses
 } from "@/lib/messenger";
 
-const SAFE_EITAA_CHANNEL_RE = /^(@[A-Za-z][A-Za-z0-9_]{2,63}|-?\d{5,20})$/;
+const SAFE_EITAA_CHANNEL_RE = /^(?:@?[A-Za-z][A-Za-z0-9_]{2,63}|-?\d{4,20})$/;
 const MAX_EITAA_CONNECTIONS_PER_USER = 3;
 
 function parseChannelsJson(raw: string): string[] {
@@ -18,7 +18,7 @@ function parseChannelsJson(raw: string): string[] {
   } catch {
     // ignore
   }
-  return ["in_app", "telegram", "bale", "rubika"];
+  return ["in_app", "telegram", "bale", "whatsapp"];
 }
 
 export async function GET() {
@@ -121,7 +121,7 @@ export async function POST(request: Request) {
     const platform = String(body.platform || "").toLowerCase();
 
     if (action === "create_link") {
-      if (!["telegram", "bale", "rubika"].includes(platform)) {
+      if (!["telegram", "bale", "whatsapp"].includes(platform)) {
         return NextResponse.json(
           { error: "پلتفرم انتخابی برای اتصال با لینک معتبر نیست." },
           { status: 400 }
@@ -130,7 +130,7 @@ export async function POST(request: Request) {
 
       const tokenInfo = await createMessengerLinkToken(
         user.id,
-        platform as "telegram" | "bale" | "rubika"
+        platform as "telegram" | "bale" | "whatsapp"
       );
 
       return NextResponse.json({

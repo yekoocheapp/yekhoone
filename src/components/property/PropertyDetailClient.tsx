@@ -73,6 +73,7 @@ import {
 } from "@/lib/contactSchedule";
 import { TourRoom } from "@/data/properties";
 import { useUser } from "@/context/UserContext";
+import { useDialog } from "@/context/DialogContext";
 import { useModules } from "@/context/ModulesContext";
 
 export default function PropertyDetailClient({
@@ -89,6 +90,7 @@ export default function PropertyDetailClient({
   const [loading, setLoading] = useState<boolean>(!initialProperty);
   const [loadError, setLoadError] = useState<string | null>(null);
   const { isFavorite, toggleFavorite, baseUser, currentRole, captureDeepLinkLocation, logout } = useUser();
+  const { confirm } = useDialog();
   const { isModuleEnabled, canWriteModule } = useModules();
   const liveChatModuleEnabled = isModuleEnabled("liveChat");
   const neshasstWritable = canWriteModule("neshasst");
@@ -353,7 +355,14 @@ export default function PropertyDetailClient({
                 <button
                   type="button"
                   onClick={async () => {
-                    if (!window.confirm("آیا مایل به خروج از حساب کاربری خود هستید؟")) return;
+                    const ok = await confirm({
+                      title: "خروج از حساب کاربری",
+                      message: "آیا مایل به خروج از حساب کاربری خود هستید؟",
+                      confirmLabel: "بله، خروج از حساب",
+                      cancelLabel: "انصراف",
+                      tone: "danger",
+                    });
+                    if (!ok) return;
                     await logout();
                   }}
                   title="خروج از حساب کاربری"

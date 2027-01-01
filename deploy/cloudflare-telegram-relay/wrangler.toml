@@ -1,0 +1,11 @@
+name = "yekhoone-telegram-relay"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+# Optional but strongly recommended: set to the numeric ID before ":" in TELEGRAM_BOT_TOKEN
+# ALLOWED_BOT_ID = "1234567890"
+
+# Optional: set if you want Telegram webhooks to arrive at https://<worker>/webhook
+# and be forwarded to your Iranian origin server:
+# WEBHOOK_FORWARD_URL = "https://yekhoone.ir/api/webhooks/telegram"

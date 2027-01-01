@@ -140,14 +140,18 @@ export default function CityLocationModal({
   };
 
   return (
-    <div
-      dir="rtl"
-      className="fixed inset-0 z-[115] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !saving) onClose();
-      }}
-    >
-      <div className="w-full max-w-lg rounded-3xl bg-slate-900 border border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-[115] overflow-y-auto yk-scroll-right bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-150">
+      <div
+        dir="rtl"
+        className="min-h-full flex items-start sm:items-center justify-center p-3 sm:p-6"
+        onClick={(e) => {
+          if (e.target === e.currentTarget && !saving) onClose();
+        }}
+      >
+      <div
+        className="w-full max-w-lg rounded-3xl bg-slate-900 border border-slate-800 shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-150 my-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
         <div className="px-5 py-4 border-b border-slate-800 bg-slate-950/60 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5">
@@ -188,7 +192,7 @@ export default function CityLocationModal({
         </div>
 
         {/* Body */}
-        <div className="p-5 space-y-4 overflow-y-auto">
+        <div className="p-5 space-y-4">
           {errorMsg && (
             <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-300 text-xs font-bold">
               {errorMsg}
@@ -230,7 +234,7 @@ export default function CityLocationModal({
                 </div>
 
                 {searchQuery.trim() && (
-                  <div className="rounded-xl bg-slate-950 border border-slate-800 p-1.5 max-h-40 overflow-y-auto space-y-1">
+                  <div className="rounded-xl bg-slate-950 border border-slate-800 p-1.5 space-y-1">
                     {searchResults.length === 0 ? (
                       <p className="text-center py-3 text-[11px] text-slate-500">شهری یافت نشد.</p>
                     ) : (
@@ -383,6 +387,7 @@ export default function CityLocationModal({
             </div>
           )}
         </div>
+      </div>
       </div>
     </div>
   );

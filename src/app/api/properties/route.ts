@@ -16,6 +16,10 @@ import {
   isValidIranProvinceCity
 } from "@/data/iranLocations";
 import { dispatchPropertyAlerts } from "@/lib/messenger";
+import {
+  detectFarMapDistrictMismatch,
+  evaluateLocationConsistency
+} from "@/lib/locationConsistency";
 import { analyzeListingPure, runShadowModerationForProperty } from "@/lib/aiModerationLite";
 import { NSFW_FLAG_THRESHOLD, scanPropertyImagesForNsfw } from "@/lib/aiVisionNsfw";
 import { archivePublicUploadToEvidence, archiveTextEvidence } from "@/lib/evidenceBlacklist";
@@ -657,6 +661,34 @@ export async function POST(request: Request) {
         ? reqCity
         : userLoc.city;
     const defaultCenter = getCityCenter(resolvedProvince, resolvedCity);
+
+    // Server-side Location Consistency Guard (blocks mismatched title/map vs district regardless of client form)
+    const hasMapLoc = String(locationVisibility || "approximate") !== "hidden";
+    const parsedLatForCheck = lat !== undefined ? Number(lat) : defaultCenter.lat;
+    const parsedLngForCheck = lng !== undefined ? Number(lng) : defaultCenter.lng;
+    const serverMapDistrict = hasMapLoc
+      ? detectFarMapDistrictMismatch({
+          province: resolvedProvince,
+          city: resolvedCity,
+          district: trimmedDistrict,
+          lat: parsedLatForCheck,
+          lng: parsedLngForCheck
+        })
+      : null;
+    const locCheck = evaluateLocationConsistency({
+      title: trimmedTitle,
+      description: "",
+      city: resolvedCity,
+      district: trimmedDistrict,
+      mapDetectedDistrict: serverMapDistrict,
+      hasMapLocation: hasMapLoc
+    });
+    if (locCheck.hasBlockingMismatch) {
+      return NextResponse.json(
+        { error: locCheck.blockingIssues[0].message },
+        { status: 400 }
+      );
+    }
     const resolvedImagesArray = isBuyerRequest
       ? ["/buyer-request-search.jpg"]
       : sanitizedImages.length
@@ -741,6 +773,7 @@ export async function POST(request: Request) {
             ? (typeof virtualTourData === "string" ? virtualTourData : JSON.stringify(virtualTourData))
             : (virtualTour ? JSON.stringify(virtualTour) : null),
           tags: JSON.stringify(tagsList),
+          isVerified: Boolean(user.isVerified || user.role === "admin"),
           lat: Number(lat) || defaultCenter.lat,
           lng: Number(lng) || defaultCenter.lng,
           locationVisibility: ["exact", "approximate", "hidden"].includes(String(locationVisibility))
@@ -868,7 +901,7 @@ export async function POST(request: Request) {
       revalidateSeoRoutes([propPath]);
       void pingIndexNow([propPath]);
 
-      // Fire-and-forget omni-channel real-time alert dispatch (in-app, Telegram, Bale, Rubika, Eitaa)
+      // Fire-and-forget omni-channel real-time alert dispatch (in-app, Telegram, Bale, WhatsApp, Eitaa)
       void dispatchPropertyAlerts({
         ...property,
         barterTerms: isBarter && barterTerms

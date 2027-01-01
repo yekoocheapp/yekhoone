@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireAdminPermission, recordAuditLog } from "@/lib/admin";
+import { dispatchPropertyAlerts } from "@/lib/messenger";
 
 export async function PUT(
   request: Request,
@@ -52,10 +53,40 @@ export async function PUT(
               moderationStatus: "approved",
               moderationComment: adminReply || "تأیید مجدد پس از بررسی اعتراض کاربر",
             },
-            select: { id: true },
+            include: {
+              barterTerms: true,
+              partnershipTerms: true,
+            },
           })
           .catch(() => null);
         restoredPropertyId = updatedProp?.id ?? null;
+
+        if (updatedProp) {
+          void dispatchPropertyAlerts({
+            ...updatedProp,
+            moderationStatus: "approved",
+            barterTerms: updatedProp.barterTerms
+              ? {
+                  targetAssetLabel: updatedProp.barterTerms.targetAssetLabel || null,
+                  cashDeltaTomans: updatedProp.barterTerms.cashDeltaTomans
+                    ? String(updatedProp.barterTerms.cashDeltaTomans)
+                    : null,
+                  isDirectSwap: Boolean(updatedProp.barterTerms.isDirectSwap),
+                }
+              : null,
+            partnershipTerms: updatedProp.partnershipTerms
+              ? {
+                  ownerSharePercent: updatedProp.partnershipTerms.ownerSharePercent,
+                  builderSharePercent: updatedProp.partnershipTerms.builderSharePercent,
+                  belaAvazTomans: updatedProp.partnershipTerms.belaAvazTomans
+                    ? String(updatedProp.partnershipTerms.belaAvazTomans)
+                    : null,
+                }
+              : null,
+          }).catch((err) => {
+            console.error("Omni-channel alert dispatch error on appeal restore:", err);
+          });
+        }
       }
     }
 

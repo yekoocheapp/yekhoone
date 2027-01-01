@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useDialog } from "@/context/DialogContext";
 import {
   AlertTriangle,
   BookOpen,
@@ -111,6 +112,7 @@ export default function AdminSeoGuidesPanel({
   canPublishSeo: boolean;
   showToast?: (msg: string) => void;
 }) {
+  const { confirm } = useDialog();
   const [health, setHealth] = useState<SeoHealthPayload | null>(null);
   const [guides, setGuides] = useState<GuideArticleItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -217,7 +219,13 @@ export default function AdminSeoGuidesPanel({
   };
 
   const handleDeleteGuide = async (guide: GuideArticleItem) => {
-    if (!window.confirm(`آیا از حذف دائمی مقاله «${guide.title}» مطمئن هستید؟`)) return;
+    const ok = await confirm({
+      title: "حذف دائمی مقاله",
+      message: `آیا از حذف دائمی مقاله «${guide.title}» مطمئن هستید؟`,
+      confirmLabel: "حذف مقاله",
+      tone: "danger",
+    });
+    if (!ok) return;
     setError(null);
     try {
       const res = await fetch(`/api/admin/guides/${guide.id}`, { method: "DELETE" });
@@ -537,8 +545,16 @@ export default function AdminSeoGuidesPanel({
 
       {/* Modal: Create / Edit Guide Article */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4">
+        <div className="fixed inset-0 z-50 overflow-y-auto yk-scroll-right bg-black/80 backdrop-blur-sm">
+          <div
+            dir="rtl"
+            className="min-h-full flex items-start sm:items-center justify-center p-4"
+            onClick={() => setModalOpen(false)}
+          >
+          <div
+            className="bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden max-w-3xl w-full p-5 sm:p-6 space-y-4 my-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <h3 className="text-base font-black text-white">
                 {form.id ? "ویرایش مقاله مجله" : "ایجاد مقاله جدید در مجله مسکن"}
@@ -715,6 +731,7 @@ export default function AdminSeoGuidesPanel({
                 </button>
               </div>
             </form>
+          </div>
           </div>
         </div>
       )}

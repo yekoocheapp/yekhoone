@@ -6,16 +6,20 @@ import SmartCaptcha, { type CaptchaPayload } from "./SmartCaptcha";
 import WebOtpLoginPanel from "./WebOtpLoginPanel";
 import ProvinceCitySelect from "./ProvinceCitySelect";
 import AgencyLocationPicker from "./AgencyLocationPicker";
+import MultiOfficePhoneInput from "./MultiOfficePhoneInput";
 import { UserRole } from "@/data/users";
 import { isValidIranProvinceCity } from "@/data/iranLocations";
 import {
   formatIranMobileDisplay,
+  getAgencyTypeLabel,
   toLatinDigits,
-  validateIranLandlinePhone,
+  validateAgencyBusinessType,
+  validateIranLandlinePhones,
   validateIranMobilePhone,
   validateIranNationalCode,
   validatePersonName,
   validateSignupFormClient,
+  type AgencyBusinessType,
   type AgencyOfficeType
 } from "@/lib/authValidation";
 import {
@@ -33,6 +37,7 @@ import {
   Briefcase,
   Building2,
   HardHat,
+  Store,
   Check
 } from "lucide-react";
 
@@ -74,8 +79,8 @@ const ROLES_CONFIG: {
   },
   {
     role: "agency",
-    label: "دپارتمان املاک",
-    shortDesc: "پنل راهبری آژانس، مدیریت تیم مشاوران و نظارت بر قراردادها",
+    label: "آژانس / دپارتمان املاک",
+    shortDesc: "ثبت آژانس املاک یا دپارتمان سازمانی، مدیریت مشاوران و نظارت قرارداد",
     icon: Building2
   }
 ];
@@ -106,6 +111,8 @@ export default function ClassicSignUpForm({
   const [selectedRole, setSelectedRole] = useState<UserRole>("buyer");
 
   // Agency-specific fields
+  const [agencyType, setAgencyType] = useState<AgencyBusinessType>("agency");
+  const [agencyOfficeTypeTouched, setAgencyOfficeTypeTouched] = useState(false);
   const [agencyLegalName, setAgencyLegalName] = useState("");
   const [agencyRegistrationNumber, setAgencyRegistrationNumber] = useState("");
   const [agencyOwnerNationalCode, setAgencyOwnerNationalCode] = useState("");
@@ -263,7 +270,7 @@ export default function ClassicSignUpForm({
           );
           break;
         case "developerOfficePhone": {
-          const check = validateIranLandlinePhone(developerOfficePhone, false);
+          const check = validateIranLandlinePhones(developerOfficePhone, false);
           setSingleFieldError("developerOfficePhone", check.valid ? null : check.error || null);
           break;
         }
@@ -271,7 +278,7 @@ export default function ClassicSignUpForm({
           setSingleFieldError(
             "agencyLegalName",
             agencyLegalName.trim().length < 2
-              ? "نام حقوقی و رسمی آژانس املاک باید حداقل ۲ حرف باشد."
+              ? `نام حقوقی و رسمی ${getAgencyTypeLabel(agencyType)} باید حداقل ۲ حرف باشد.`
               : null
           );
           break;
@@ -281,7 +288,7 @@ export default function ClassicSignUpForm({
           break;
         }
         case "agencyOfficePhone": {
-          const check = validateIranLandlinePhone(agencyOfficePhone, false);
+          const check = validateIranLandlinePhones(agencyOfficePhone, false);
           setSingleFieldError("agencyOfficePhone", check.valid ? null : check.error || null);
           break;
         }
@@ -352,6 +359,7 @@ export default function ClassicSignUpForm({
         isCaptchaValid: Boolean(isCaptchaValid && captchaPayload),
         developerCompanyName,
         developerOfficePhone,
+        agencyType,
         agencyLegalName,
         agencyOwnerNationalCode,
         agencyOfficePhone,
@@ -386,6 +394,7 @@ export default function ClassicSignUpForm({
         extraFields.developerGrade = developerGrade;
         extraFields.developerOfficePhone = toLatinDigits(developerOfficePhone).trim();
       } else if (selectedRole === "agency") {
+        extraFields.agencyType = agencyType;
         extraFields.agencyLegalName = agencyLegalName.trim();
         extraFields.agencyRegistrationNumber = agencyRegistrationNumber.trim();
         extraFields.agencyOwnerNationalCode = toLatinDigits(agencyOwnerNationalCode).trim();
@@ -858,47 +867,116 @@ export default function ClassicSignUpForm({
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600 placeholder:text-right focus:outline-none focus:border-teal-500 text-left font-sans"
               />
             </div>
-            <div className="space-y-1" data-field-error={fieldErrors.developerOfficePhone ? "true" : undefined}>
-              <input
-                type="tel"
-                dir="ltr"
-                inputMode="numeric"
-                maxLength={13}
-                placeholder="تلفن ثابت دفتر (مثال: 02122334455)"
-                value={developerOfficePhone}
-                onChange={(e) => {
-                  setDeveloperOfficePhone(toLatinDigits(e.target.value));
-                  if (fieldErrors.developerOfficePhone) clearFieldError("developerOfficePhone");
-                }}
-                onBlur={() => handleFieldBlur("developerOfficePhone")}
-                className={`w-full bg-slate-950 border rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600 placeholder:text-right focus:outline-none text-left font-sans ${
-                  fieldErrors.developerOfficePhone
-                    ? "border-red-500 bg-red-950/15"
-                    : "border-slate-800 focus:border-teal-500"
-                }`}
-              />
-              {fieldErrors.developerOfficePhone && (
-                <p className="text-[10px] text-red-400 font-semibold flex items-center gap-1 px-0.5">
-                  <AlertCircle className="w-3 h-3 shrink-0" />
-                  <span>{fieldErrors.developerOfficePhone}</span>
-                </p>
-              )}
-            </div>
+            <MultiOfficePhoneInput
+              accent="teal"
+              compact
+              label="تلفن ثابت دفتر (امکان ثبت چند شماره)"
+              value={developerOfficePhone}
+              onChange={(val) => {
+                setDeveloperOfficePhone(val);
+                if (fieldErrors.developerOfficePhone) clearFieldError("developerOfficePhone");
+              }}
+              onBlur={() => handleFieldBlur("developerOfficePhone")}
+              error={fieldErrors.developerOfficePhone}
+              hasFieldErrorAttr
+            />
           </div>
         )}
 
         {/* Role-Specific Fields for Agency (Legal Info + Compact Exact Map Picker) */}
-        {mode === "signup" && selectedRole === "agency" && (
+        {mode === "signup" && selectedRole === "agency" && (() => {
+          const agencyTypeLabel = getAgencyTypeLabel(agencyType);
+          const handleSelectAgencyType = (next: AgencyBusinessType) => {
+            setAgencyType(next);
+            clearFieldError("agencyType");
+            if (!agencyOfficeTypeTouched) {
+              setAgencyOfficeType(next === "department" ? "office_department" : "street_shop");
+              if (next === "agency") clearFieldError("agencyBuildingUnit");
+            }
+          };
+          return (
           <div className="space-y-2.5">
             <div className="p-3 rounded-xl bg-purple-500/5 border border-purple-500/25 space-y-2">
               <div className="text-[11px] font-black text-purple-300 flex items-center gap-1.5">
                 <Building2 className="w-3.5 h-3.5" />
-                مشخصات حقوقی املاک (نام بالا متعلق به صاحب املاک است)
+                مشخصات حقوقی {agencyTypeLabel} و صاحب امتیاز (نام بالا متعلق به صاحب امتیاز است)
+              </div>
+              <div className="space-y-1.5" data-field-error={fieldErrors.agencyType ? "true" : undefined}>
+                <label className="block text-[11px] font-bold text-slate-300">
+                  نوع مجموعه املاک را انتخاب کنید <span className="text-red-400">*</span>
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectAgencyType("agency")}
+                    className={`p-2 rounded-xl border text-right transition-all flex items-start gap-2 cursor-pointer ${
+                      agencyType === "agency"
+                        ? "bg-purple-500/20 border-purple-400 text-white ring-1 ring-purple-400/40"
+                        : "bg-slate-950/70 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700"
+                    }`}
+                  >
+                    <div
+                      className={`p-1.5 rounded-lg shrink-0 mt-0.5 ${
+                        agencyType === "agency"
+                          ? "bg-purple-500 text-white"
+                          : "bg-slate-900 text-slate-400"
+                      }`}
+                    >
+                      <Store className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className={`text-[11px] font-black ${agencyType === "agency" ? "text-purple-200" : "text-slate-300"}`}>
+                        آژانس املاک
+                      </div>
+                      <div className="text-[10px] text-slate-400 leading-snug mt-0.5">
+                        دفتر و بنگاه معاملات ملکی مستقل
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSelectAgencyType("department")}
+                    className={`p-2 rounded-xl border text-right transition-all flex items-start gap-2 cursor-pointer ${
+                      agencyType === "department"
+                        ? "bg-purple-500/20 border-purple-400 text-white ring-1 ring-purple-400/40"
+                        : "bg-slate-950/70 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700"
+                    }`}
+                  >
+                    <div
+                      className={`p-1.5 rounded-lg shrink-0 mt-0.5 ${
+                        agencyType === "department"
+                          ? "bg-purple-500 text-white"
+                          : "bg-slate-900 text-slate-400"
+                      }`}
+                    >
+                      <Building2 className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className={`text-[11px] font-black ${agencyType === "department" ? "text-purple-200" : "text-slate-300"}`}>
+                        دپارتمان املاک
+                      </div>
+                      <div className="text-[10px] text-slate-400 leading-snug mt-0.5">
+                        مجموعه سازمانی با تیم مشاوران و سرپرستان
+                      </div>
+                    </div>
+                  </button>
+                </div>
+                {fieldErrors.agencyType && (
+                  <p className="text-[10px] text-red-400 font-semibold flex items-center gap-1 px-0.5">
+                    <AlertCircle className="w-3 h-3 shrink-0" />
+                    <span>{fieldErrors.agencyType}</span>
+                  </p>
+                )}
               </div>
               <div className="space-y-1" data-field-error={fieldErrors.agencyLegalName ? "true" : undefined}>
                 <input
                   type="text"
-                  placeholder="نام حقوقی / رسمی املاک *"
+                  placeholder={
+                    agencyType === "department"
+                      ? "نام رسمی دپارتمان املاک (مثلاً: دپارتمان بزرگ نیاوران) *"
+                      : "نام رسمی آژانس املاک (مثلاً: آژانس املاک نیاوران) *"
+                  }
                   value={agencyLegalName}
                   onChange={(e) => {
                     setAgencyLegalName(e.target.value);
@@ -918,33 +996,33 @@ export default function ClassicSignUpForm({
                   </p>
                 )}
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1" data-field-error={fieldErrors.agencyOwnerNationalCode ? "true" : undefined}>
-                  <input
-                    type="text"
-                    dir="ltr"
-                    inputMode="numeric"
-                    maxLength={10}
-                    placeholder="کد ملی ۱۰ رقمی صاحب املاک *"
-                    value={agencyOwnerNationalCode}
-                    onChange={(e) => {
-                      setAgencyOwnerNationalCode(toLatinDigits(e.target.value).replace(/\D/g, "").slice(0, 10));
-                      if (fieldErrors.agencyOwnerNationalCode) clearFieldError("agencyOwnerNationalCode");
-                    }}
-                    onBlur={() => handleFieldBlur("agencyOwnerNationalCode")}
-                    className={`w-full bg-slate-950 border rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600 placeholder:text-right focus:outline-none text-left font-sans ${
-                      fieldErrors.agencyOwnerNationalCode
-                        ? "border-red-500 bg-red-950/15"
-                        : "border-slate-800 focus:border-purple-500"
-                    }`}
-                  />
-                  {fieldErrors.agencyOwnerNationalCode && (
-                    <p className="text-[10px] text-red-400 font-semibold flex items-center gap-1 px-0.5">
-                      <AlertCircle className="w-3 h-3 shrink-0" />
-                      <span>{fieldErrors.agencyOwnerNationalCode}</span>
-                    </p>
-                  )}
-                </div>
+              <div className="space-y-1" data-field-error={fieldErrors.agencyOwnerNationalCode ? "true" : undefined}>
+                <input
+                  type="text"
+                  dir="ltr"
+                  inputMode="numeric"
+                  maxLength={10}
+                  placeholder={`کد ملی ۱۰ رقمی صاحب ${agencyTypeLabel} *`}
+                  value={agencyOwnerNationalCode}
+                  onChange={(e) => {
+                    setAgencyOwnerNationalCode(toLatinDigits(e.target.value).replace(/\D/g, "").slice(0, 10));
+                    if (fieldErrors.agencyOwnerNationalCode) clearFieldError("agencyOwnerNationalCode");
+                  }}
+                  onBlur={() => handleFieldBlur("agencyOwnerNationalCode")}
+                  className={`w-full bg-slate-950 border rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600 placeholder:text-right focus:outline-none text-left font-sans ${
+                    fieldErrors.agencyOwnerNationalCode
+                      ? "border-red-500 bg-red-950/15"
+                      : "border-slate-800 focus:border-purple-500"
+                  }`}
+                />
+                {fieldErrors.agencyOwnerNationalCode && (
+                  <p className="text-[10px] text-red-400 font-semibold flex items-center gap-1 px-0.5">
+                    <AlertCircle className="w-3 h-3 shrink-0" />
+                    <span>{fieldErrors.agencyOwnerNationalCode}</span>
+                  </p>
+                )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input
                   type="text"
                   dir="ltr"
@@ -953,8 +1031,6 @@ export default function ClassicSignUpForm({
                   onChange={(e) => setAgencyRegistrationNumber(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600 placeholder:text-right focus:outline-none focus:border-purple-500 text-left font-sans"
                 />
-              </div>
-              <div className="grid grid-cols-2 gap-2">
                 <input
                   type="text"
                   dir="ltr"
@@ -963,33 +1039,20 @@ export default function ClassicSignUpForm({
                   onChange={(e) => setAgencyLicenseNumber(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600 placeholder:text-right focus:outline-none focus:border-purple-500 text-left font-sans"
                 />
-                <div className="space-y-1" data-field-error={fieldErrors.agencyOfficePhone ? "true" : undefined}>
-                  <input
-                    type="tel"
-                    dir="ltr"
-                    inputMode="numeric"
-                    maxLength={13}
-                    placeholder="تلفن ثابت (02122334455)"
-                    value={agencyOfficePhone}
-                    onChange={(e) => {
-                      setAgencyOfficePhone(toLatinDigits(e.target.value));
-                      if (fieldErrors.agencyOfficePhone) clearFieldError("agencyOfficePhone");
-                    }}
-                    onBlur={() => handleFieldBlur("agencyOfficePhone")}
-                    className={`w-full bg-slate-950 border rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600 placeholder:text-right focus:outline-none text-left font-sans ${
-                      fieldErrors.agencyOfficePhone
-                        ? "border-red-500 bg-red-950/15"
-                        : "border-slate-800 focus:border-purple-500"
-                    }`}
-                  />
-                  {fieldErrors.agencyOfficePhone && (
-                    <p className="text-[10px] text-red-400 font-semibold flex items-center gap-1 px-0.5">
-                      <AlertCircle className="w-3 h-3 shrink-0" />
-                      <span>{fieldErrors.agencyOfficePhone}</span>
-                    </p>
-                  )}
-                </div>
               </div>
+              <MultiOfficePhoneInput
+                accent="purple"
+                compact
+                label={`تلفن ثابت ${agencyTypeLabel} (امکان ثبت چند شماره)`}
+                value={agencyOfficePhone}
+                onChange={(val) => {
+                  setAgencyOfficePhone(val);
+                  if (fieldErrors.agencyOfficePhone) clearFieldError("agencyOfficePhone");
+                }}
+                onBlur={() => handleFieldBlur("agencyOfficePhone")}
+                error={fieldErrors.agencyOfficePhone}
+                hasFieldErrorAttr
+              />
             </div>
 
             <AgencyLocationPicker
@@ -997,6 +1060,7 @@ export default function ClassicSignUpForm({
               city={city}
               officeType={agencyOfficeType}
               onOfficeTypeChange={(next) => {
+                setAgencyOfficeTypeTouched(true);
                 setAgencyOfficeType(next);
                 clearFieldError("agencyOfficeType");
                 if (next === "street_shop") clearFieldError("agencyBuildingUnit");
@@ -1021,7 +1085,8 @@ export default function ClassicSignUpForm({
               compact={true}
             />
           </div>
-        )}
+          );
+        })()}
 
         {/* Role-Specific Fields for Agent */}
         {mode === "signup" && selectedRole === "agent" && (

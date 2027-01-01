@@ -115,7 +115,7 @@ export async function POST(request: Request) {
           role: safeRole,
           province,
           city,
-          isVerified: true,
+          isVerified: false,
           agencyId: createdAgencyId,
           buyerProfile:
             safeRole === "buyer"

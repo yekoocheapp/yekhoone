@@ -6,6 +6,7 @@ import { deletePropertyAndMedia } from "@/lib/evidenceBlacklist";
 import { getClientIp } from "@/lib/rate-limit";
 import { pingIndexNow, revalidateSeoRoutes } from "@/lib/seo/indexNow";
 import { buildPropertyUrl } from "@/lib/seo/seoConfig";
+import { dispatchPropertyAlerts } from "@/lib/messenger";
 
 export async function GET(request: Request) {
   try {
@@ -122,6 +123,10 @@ export async function PUT(request: Request) {
       data: {
         moderationStatus,
         moderationComment: moderationComment !== undefined ? String(moderationComment).trim() : property.moderationComment
+      },
+      include: {
+        barterTerms: true,
+        partnershipTerms: true
       }
     });
 
@@ -134,6 +139,32 @@ export async function PUT(request: Request) {
     if (moderationStatus === "approved" && property.moderationStatus !== "approved") {
       revalidateSeoRoutes([canonicalPropPath, `/property/${numPropId}`]);
       void pingIndexNow([canonicalPropPath]);
+
+      // Fire-and-forget omni-channel alert dispatch when a pending/suspended listing is approved
+      void dispatchPropertyAlerts({
+        ...updatedProperty,
+        moderationStatus: "approved",
+        barterTerms: updatedProperty.barterTerms
+          ? {
+              targetAssetLabel: updatedProperty.barterTerms.targetAssetLabel || null,
+              cashDeltaTomans: updatedProperty.barterTerms.cashDeltaTomans
+                ? String(updatedProperty.barterTerms.cashDeltaTomans)
+                : null,
+              isDirectSwap: Boolean(updatedProperty.barterTerms.isDirectSwap)
+            }
+          : null,
+        partnershipTerms: updatedProperty.partnershipTerms
+          ? {
+              ownerSharePercent: updatedProperty.partnershipTerms.ownerSharePercent,
+              builderSharePercent: updatedProperty.partnershipTerms.builderSharePercent,
+              belaAvazTomans: updatedProperty.partnershipTerms.belaAvazTomans
+                ? String(updatedProperty.partnershipTerms.belaAvazTomans)
+                : null
+            }
+          : null
+      }).catch((err) => {
+        console.error("Omni-channel alert dispatch error on admin approval:", err);
+      });
     } else if (property.moderationStatus !== moderationStatus) {
       revalidateSeoRoutes([canonicalPropPath, `/property/${numPropId}`]);
     }

@@ -5,8 +5,11 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import Image from "next/image";
 import { useUser } from "@/context/UserContext";
+import { useDialog } from "@/context/DialogContext";
 import { useModules } from "@/context/ModulesContext";
 import TehranDistrictSelect from "@/components/TehranDistrictSelect";
+import MultiOfficePhoneInput from "@/components/MultiOfficePhoneInput";
+import { parseOfficePhoneList } from "@/lib/authValidation";
 
 const AgencyCoveragePicker = dynamic(
   () => import("@/components/AgencyCoveragePicker"),
@@ -21,12 +24,15 @@ const AgencyCoveragePicker = dynamic(
 );
 import PropertyMediaUpload from "@/components/PropertyMediaUpload";
 import PersianPriceInput from "@/components/PersianPriceInput";
-import PropertySubmissionForm from "@/components/PropertySubmissionForm";
 import BookmarkedPropertiesPanel from "@/components/profile/BookmarkedPropertiesPanel";
 import PropertySoldToggleButton from "@/components/profile/PropertySoldToggleButton";
 import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
 import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
 import MessengerAlertsPanel from "@/components/MessengerAlertsPanel";
+import UserReportsAndAppealsPanel from "@/components/profile/UserReportsAndAppealsPanel";
+import ProfileNeshasstPanel from "@/components/profile/ProfileNeshasstPanel";
+import AccountManagementSections from "@/components/profile/AccountManagementSections";
+import AgentAffiliationSettingsCard from "@/components/profile/AgentAffiliationSettingsCard";
 import DashboardSidebarShell, { type DashboardNavGroup } from "@/components/profile/DashboardSidebarShell";
 import { UndoDeleteToast, type PendingUndoItem } from "@/components/UndoDeleteToast";
 import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
@@ -58,7 +64,9 @@ import {
   Check,
   AlertTriangle,
   Settings,
-  Clock
+  Clock,
+  Video,
+  LifeBuoy
 } from "lucide-react";
 import { formatPersianNumber } from "@/data/properties";
 import { formatPriceCommas } from "@/lib/persianNumberWords";
@@ -215,7 +223,7 @@ const PROPERTY_TYPE_OPTIONS = [
   "مغازه و تجاری"
 ];
 
-export type AgentTab = "listings" | "chat" | "alerts" | "analytics" | "favorites" | "affiliation" | "leads" | "neshasst" | "license";
+export type AgentTab = "listings" | "chat" | "alerts" | "analytics" | "favorites" | "affiliation" | "leads" | "neshasst" | "license" | "support";
 
 interface AgentDashboardViewProps {
   initialTab?: AgentTab;
@@ -228,7 +236,8 @@ export default function AgentDashboardView({
   standaloneMode = false,
   onOpenSettings
 }: AgentDashboardViewProps = {}) {
-  const { activeProvince, activeCity } = useUser();
+  const { activeProvince, activeCity, buyerProfile } = useUser();
+  const { confirm } = useDialog();
   const { isModuleEnabled } = useModules();
   const neshasstEnabled = isModuleEnabled("neshasst");
   const liveChatEnabled = isModuleEnabled("liveChat");
@@ -859,27 +868,62 @@ export default function AgentDashboardView({
         groups={(
           [
             {
-              id: "filing",
-              title: "فایلینگ و پیشخوان",
+              id: "workspace",
+              title: "میز کار مشاور",
               items: [
                 { id: "listings", label: "پیشخوان و خلاصه", icon: Sparkles },
+                ...(favoritesEnabled
+                  ? [
+                      {
+                        id: "favorites",
+                        label: "نشان‌شده‌ها",
+                        icon: Bookmark,
+                        badge: buyerProfile.favoritePropertyIds.length,
+                        iconClassName: "text-amber-400",
+                      },
+                    ]
+                  : []),
                 { id: "analytics", label: "آمار بازدید", icon: BarChart3 },
-                ...(favoritesEnabled ? [{ id: "favorites", label: "نشان‌شده‌ها", icon: Bookmark }] : []),
               ],
             },
             {
               id: "comms",
-              title: "ارتباطات",
+              title: "ارتباطات و نشست",
               items: [
                 ...(liveChatEnabled ? [{ id: "chat", label: "گفتگوها و چت", icon: MessageSquare }] : []),
-                ...(botsEnabled ? [{ id: "alerts", label: "ربات‌ها و گوش‌به‌زنگ", icon: Radio }] : []),
+                ...(neshasstEnabled
+                  ? [
+                      {
+                        id: "neshasst",
+                        label: "اتاق نشست",
+                        icon: Video,
+                        iconClassName: "text-amber-400",
+                      },
+                    ]
+                  : []),
+                ...(botsEnabled
+                  ? [
+                      {
+                        id: "alerts",
+                        label: "ربات‌های پیام‌رسان",
+                        icon: Radio,
+                        iconClassName: "text-[#38bdf8]",
+                      },
+                    ]
+                  : []),
               ],
             },
             {
-              id: "identity",
-              title: "هویت حرفه‌ای",
+              id: "account",
+              title: "حساب کاربری و پشتیبانی",
               items: [
-                { id: "license", label: "مشخصات تخصصی مشاور", icon: Award },
+                { id: "license", label: "تنظیمات و هویت", icon: Settings },
+                {
+                  id: "support",
+                  label: "پشتیبانی و رسیدگی به شکایات",
+                  icon: LifeBuoy,
+                  iconClassName: "text-[#38bdf8]",
+                },
               ],
             },
           ] as DashboardNavGroup[]
@@ -887,7 +931,6 @@ export default function AgentDashboardView({
         activeId={effectiveTab}
         onSelect={(id) => setActiveTab(id as AgentTab)}
         accent="amber"
-        onOpenSettings={onOpenSettings}
         hideSidebar={standaloneMode}
       >
 
@@ -902,6 +945,9 @@ export default function AgentDashboardView({
 
       {/* TAB: Bookmarked Properties */}
       {activeTab === "favorites" && <BookmarkedPropertiesPanel />}
+
+      {/* TAB: Support & Appeals */}
+      {activeTab === "support" && <UserReportsAndAppealsPanel />}
 
       {/* TAB 1: Overview & Managed Listings */}
       {activeTab === "listings" && (
@@ -958,22 +1004,20 @@ export default function AgentDashboardView({
 
             {/* Create New Listing & Demand Request Buttons */}
             <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setIsRequestModalOpen(true)}
-                className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-l from-violet-500 to-purple-600 hover:from-violet-400 hover:to-purple-500 text-white font-black text-xs shadow-md shadow-violet-500/20 border border-violet-400/30 transition-all hover:scale-[1.02]"
-              >
-                <PlusCircle className="w-4 h-4" />
-                <span>ثبت درخواست ملک</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleOpenCreateModal}
+              <Link
+                href="/submit-property?kind=property_listing"
                 className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-l from-blue-500 to-indigo-600 hover:from-blue-400 text-white font-bold text-xs shadow-md shadow-blue-500/20 transition-all hover:scale-[1.02]"
               >
                 <Plus className="w-4 h-4" />
                 <span>ثبت فایل ملکی جدید</span>
-              </button>
+              </Link>
+              <Link
+                href="/submit-property?kind=buyer_request"
+                className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-l from-violet-500 to-purple-600 hover:from-violet-400 hover:to-purple-500 text-white font-black text-xs shadow-md shadow-violet-500/20 border border-violet-400/30 transition-all hover:scale-[1.02]"
+              >
+                <PlusCircle className="w-4 h-4" />
+                <span>ثبت درخواست ملک</span>
+              </Link>
             </div>
           </div>
 
@@ -1293,8 +1337,14 @@ export default function AgentDashboardView({
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
-                            if (!window.confirm("آیا از حذف این درخواست ملک اطمینان دارید؟")) return;
+                          onClick={async () => {
+                            const ok = await confirm({
+                              title: "حذف درخواست ملک",
+                              message: "آیا از حذف این درخواست ملک اطمینان دارید؟",
+                              confirmLabel: "بله، حذف شود",
+                              tone: "danger",
+                            });
+                            if (!ok) return;
                             const targetReq = req;
                             setAgentRequests((prev) => prev.filter((item) => item.id !== targetReq.id));
                             setPendingUndoDelete({
@@ -1377,7 +1427,29 @@ export default function AgentDashboardView({
 
                 <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-1">
                   <span className="text-[11px] text-slate-400">تلفن مستقیم دفتر</span>
-                  <span className="block text-sm font-bold text-white font-mono" dir="ltr">{agency.officePhone || agency.phone || "ثبت نشده"}</span>
+                  {(() => {
+                    const phones = parseOfficePhoneList(agency.officePhone);
+                    if (phones.length === 0) {
+                      return (
+                        <span className="block text-sm font-bold text-white font-mono" dir="ltr">
+                          {agency.phone || "ثبت نشده"}
+                        </span>
+                      );
+                    }
+                    return (
+                      <div className="flex flex-wrap gap-1.5" dir="ltr">
+                        {phones.map((p) => (
+                          <a
+                            key={p}
+                            href={`tel:${p}`}
+                            className="inline-flex items-center px-2 py-0.5 rounded-md bg-blue-500/10 border border-blue-500/25 text-xs font-bold text-blue-300 hover:bg-blue-500/20 font-mono transition-colors"
+                          >
+                            {p}
+                          </a>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
 
@@ -1595,74 +1667,7 @@ export default function AgentDashboardView({
       )}
 
       {/* TAB 4: Neshasst Sessions */}
-      {effectiveTab === "neshasst" && neshasstEnabled && (
-        <div className="space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
-                <Calendar className="w-5 h-5 text-blue-400" />
-                <span>اتاق جلسات نشست و قرارداد آنلاین</span>
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                جلسات قرارداد با امکان کنترل محرمانگی تصویر و تغییر صدای زنده خریدار و فروشنده.
-              </p>
-            </div>
-            <Link
-              href="/neshasst"
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/20 whitespace-nowrap shrink-0 self-start sm:self-auto"
-            >
-              <Plus className="w-4 h-4" />
-              <span>ورود / تنظیم اتاق نشست</span>
-            </Link>
-          </div>
-
-          {neshasstSessions.length === 0 ? (
-            <div className="text-center p-12 rounded-3xl bg-slate-900/40 border border-slate-800 max-w-md mx-auto space-y-4">
-              <Calendar className="w-12 h-12 text-slate-600 mx-auto" />
-              <h3 className="text-sm font-bold text-white">جلسه نشست فعالی ثبت نشده است</h3>
-              <p className="text-xs text-slate-400">می‌توانید مستقیم از اینجا اتاق نشست آنلاین برای فایل‌های تحت مدیریتتان بسازید.</p>
-              <Link
-                href="/neshasst"
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs"
-              >
-                <Plus className="w-4 h-4" />
-                <span>تنظیم اولین اتاق نشست</span>
-              </Link>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {neshasstSessions.map(session => (
-                <div
-                  key={session.id}
-                  className="p-5 sm:p-6 rounded-3xl bg-slate-900/60 border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-5"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2.5">
-                      <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-500/10 text-blue-400 border border-blue-500/30">
-                        {session.status === "live" ? "در حال برگزاری (آنلاین)" : "تعیین شده"}
-                      </span>
-                      <h4 className="text-sm sm:text-base font-bold text-white">{session.title}</h4>
-                    </div>
-                    <p className="text-xs text-slate-400">{session.propertyAddress}</p>
-                    <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 pt-1">
-                      <span>زمان: {session.scheduledDate} ساعت {session.scheduledTime}</span>
-                      <span>خریدار: {session.buyerName}</span>
-                      <span>مالک: {session.sellerName}</span>
-                    </div>
-                  </div>
-
-                  <Link
-                    href={`/neshasst?session=${session.id}`}
-                    className="px-5 py-2.5 rounded-xl bg-gradient-to-l from-blue-500 to-indigo-600 hover:from-blue-400 text-white font-bold text-xs shrink-0 shadow-md shadow-blue-500/20 transition-all hover:scale-105"
-                  >
-                    ورود به اتاق مذاکره و تنظیم قرارداد
-                  </Link>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+      {effectiveTab === "neshasst" && neshasstEnabled && <ProfileNeshasstPanel />}
 
       {/* TAB 5: License & Credentials */}
       {activeTab === "license" && (
@@ -1710,12 +1715,11 @@ export default function AgentDashboardView({
               </div>
 
               <div className="sm:col-span-2">
-                <label className="block text-[11px] text-slate-400 mb-1">تلفن دفتر / خط ثابت دپارتمان</label>
-                <input
-                  type="text"
+                <MultiOfficePhoneInput
+                  accent="blue"
+                  label="شماره‌های تلفن ثابت دفتر / خط دپارتمان"
                   value={officePhone}
-                  onChange={e => setOfficePhone(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs sm:text-sm font-bold focus:outline-none focus:border-blue-500"
+                  onChange={setOfficePhone}
                 />
               </div>
 
@@ -1770,6 +1774,9 @@ export default function AgentDashboardView({
               </button>
             </div>
           </div>
+
+          <AgentAffiliationSettingsCard />
+          <AccountManagementSections />
         </div>
       )}
 
@@ -2259,55 +2266,6 @@ export default function AgentDashboardView({
         </div>
       )}
       </DashboardSidebarShell>
-      {/* Modal: ثبت درخواست ملک برای مشاور */}
-      {isRequestModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-950/80 backdrop-blur-md animate-fadeIn"
-          dir="rtl"
-        >
-          <div className="relative w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-3xl bg-slate-950 border border-violet-500/30 shadow-2xl shadow-violet-950/50 p-5 sm:p-7 space-y-5">
-            <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-800">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-violet-500/15 border border-violet-500/30 text-violet-400 flex items-center justify-center">
-                  <PlusCircle className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base sm:text-lg font-black text-white">ثبت آگهی درخواست ملک (مشاور)</h3>
-                  <p className="text-[11px] text-slate-400">
-                    درخواست ملکی خود را برای مشتری یا نیاز شخصی ثبت کنید تا جدا از فایل‌های فروش نمایش داده شود.
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setIsRequestModalOpen(false)}
-                className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-800 transition-colors"
-                title="بستن"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <PropertySubmissionForm
-              isModal
-              forcePostKind="buyer_request"
-              onCancel={() => setIsRequestModalOpen(false)}
-              onSuccess={async () => {
-                setTimeout(async () => {
-                  setIsRequestModalOpen(false);
-                  const res = await fetch("/api/profile/agent");
-                  if (res.ok) {
-                    const d = await res.json();
-                    if (Array.isArray(d.agentRequests)) setAgentRequests(d.agentRequests);
-                    if (Array.isArray(d.managedProperties)) setManagedProperties(d.managedProperties);
-                  }
-                }, 900);
-              }}
-            />
-          </div>
-        </div>
-      )}
 
       <UndoDeleteToast
         item={pendingUndoDelete}

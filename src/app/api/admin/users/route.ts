@@ -207,6 +207,12 @@ export async function PUT(request: Request) {
     }
 
     if (typeof isVerified === "boolean") {
+      if (isVerified !== targetUser.isVerified && auth.user.adminRole !== "super_admin") {
+        return NextResponse.json(
+          { error: "اعطا یا لغو تیک آبی و تأیید رسمی فقط توسط مدیریت ارشد کل مجاز است." },
+          { status: 403 }
+        );
+      }
       updateData.isVerified = isVerified;
     }
 

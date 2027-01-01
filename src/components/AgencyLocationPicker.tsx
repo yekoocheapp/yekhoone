@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { AlertCircle, Building2, CheckCircle2, Loader2, MapPin, Store } from "lucide-react";
 import { getCityCenter } from "@/data/iranLocations";
@@ -50,6 +50,17 @@ export default function AgencyLocationPicker({
   const [geocoding, setGeocoding] = useState(false);
   const [suggestedAddress, setSuggestedAddress] = useState<string | null>(null);
   const lastAutoAddressRef = useRef<string>("");
+  const addressRef = useRef(address);
+  const cityRef = useRef(city);
+  const requestIdRef = useRef(0);
+
+  useEffect(() => {
+    addressRef.current = address;
+  }, [address]);
+
+  useEffect(() => {
+    cityRef.current = city;
+  }, [city]);
 
   const fallbackCenter = useMemo(
     () => getCityCenter(province || "تهران", city || "تهران"),
@@ -59,21 +70,30 @@ export default function AgencyLocationPicker({
   const mapLat = coords?.lat ?? fallbackCenter.lat;
   const mapLng = coords?.lng ?? fallbackCenter.lng;
 
-  const handleMapChange = async (next: { lat: number; lng: number }) => {
-    onCoordsChange(next);
+  const handleMapChange = async (next: {
+    lat: number;
+    lng: number;
+    roadHint?: string;
+    majorRoadHint?: string;
+  }) => {
+    onCoordsChange({ lat: next.lat, lng: next.lng });
+    const reqId = ++requestIdRef.current;
     setGeocoding(true);
     try {
       const params = new URLSearchParams({
         lat: String(next.lat),
         lng: String(next.lng),
         mode: "exact",
-        city: city || "تهران"
+        city: cityRef.current || "تهران"
       });
+      if (next.roadHint) params.set("roadHint", next.roadHint);
+      if (next.majorRoadHint) params.set("majorRoadHint", next.majorRoadHint);
       const res = await fetch(`/api/geocode/reverse?${params.toString()}`);
       const data = await res.json().catch(() => null);
+      if (reqId !== requestIdRef.current) return;
       const resolved = typeof data?.address === "string" ? data.address.trim() : "";
       if (resolved) {
-        const currentTrimmed = address.trim();
+        const currentTrimmed = addressRef.current.trim();
         if (!currentTrimmed || currentTrimmed === lastAutoAddressRef.current) {
           onAddressChange(resolved);
           lastAutoAddressRef.current = resolved;
@@ -85,7 +105,9 @@ export default function AgencyLocationPicker({
     } catch {
       // Keep manual address input intact if reverse-geocoding fails
     } finally {
-      setGeocoding(false);
+      if (reqId === requestIdRef.current) {
+        setGeocoding(false);
+      }
     }
   };
 

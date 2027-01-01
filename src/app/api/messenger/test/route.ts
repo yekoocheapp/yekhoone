@@ -39,7 +39,7 @@ export async function POST(request: Request) {
 
     const body = await request.json().catch(() => ({}));
     const platform = String(body.platform || "").toLowerCase() as MessengerPlatform;
-    if (!["telegram", "bale", "rubika", "eitaa"].includes(platform)) {
+    if (!["telegram", "bale", "whatsapp", "eitaa"].includes(platform)) {
       return NextResponse.json({ error: "پلتفرم نامعتبر است." }, { status: 400 });
     }
 

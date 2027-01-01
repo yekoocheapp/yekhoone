@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import dynamic from "next/dynamic";
 import { useUser } from "@/context/UserContext";
+import MultiOfficePhoneInput from "@/components/MultiOfficePhoneInput";
 
 const AgencyCoveragePicker = dynamic(
   () => import("@/components/AgencyCoveragePicker"),
@@ -711,22 +712,7 @@ export default function RoleSignUpForms({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1.5">تلفن ثابت دفتر آژانس</label>
-                <div className="relative">
-                  <Phone className="w-4 h-4 text-slate-500 absolute right-3.5 top-3" />
-                  <input
-                    type="tel"
-                    dir="ltr"
-                    placeholder="۰۲۱۲۲۰۰۰۰۰۰"
-                    value={agencyOfficePhone}
-                    onChange={(e) => setAgencyOfficePhone(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl pr-10 pl-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-500 text-left"
-                  />
-                </div>
-              </div>
-
-              <div>
+              <div className="sm:col-span-2">
                 <label className="block text-xs font-bold text-slate-300 mb-1.5">
                   شماره همراه مدیریت / سرپرست <span className="text-red-400">*</span>
                 </label>
@@ -742,6 +728,15 @@ export default function RoleSignUpForms({
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl pr-10 pl-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-500 text-left"
                   />
                 </div>
+              </div>
+
+              <div className="sm:col-span-2">
+                <MultiOfficePhoneInput
+                  accent="amber"
+                  label="شماره‌های تلفن ثابت دفتر آژانس"
+                  value={agencyOfficePhone}
+                  onChange={setAgencyOfficePhone}
+                />
               </div>
             </div>
 

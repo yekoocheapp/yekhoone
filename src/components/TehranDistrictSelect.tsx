@@ -42,6 +42,14 @@ export default function TehranDistrictSelect({
   }, [value]);
 
   const [selectedDistrict, setSelectedDistrict] = useState<number | "all">(initialDistrictNumber);
+  const [prevValue, setPrevValue] = useState(value);
+  if (value !== prevValue) {
+    setPrevValue(value);
+    if (value) {
+      const found = getDistrictByNeighborhood(value);
+      if (found) setSelectedDistrict(found.number);
+    }
+  }
   const [isNeighborhoodOpen, setIsNeighborhoodOpen] = useState(false);
   const [neighborhoodSearch, setNeighborhoodSearch] = useState("");
 

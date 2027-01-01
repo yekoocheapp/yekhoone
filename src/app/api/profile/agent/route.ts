@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { validateIranLandlinePhones } from "@/lib/authValidation";
 import {
   AGENT_GUEST_RESTRICTION_MESSAGE,
   getAgentAgencyApprovalState,
@@ -303,6 +304,23 @@ export async function PUT(request: Request) {
       ? await prisma.agency.findUnique({ where: { id: user.agencyId }, select: { name: true } })
       : null;
 
+    let validatedOfficePhone: string | null | undefined = undefined;
+    if (officePhone !== undefined) {
+      const rawOfficePhone = officePhone ? String(officePhone).trim() : "";
+      if (!rawOfficePhone) {
+        validatedOfficePhone = null;
+      } else {
+        const landCheck = validateIranLandlinePhones(rawOfficePhone, false);
+        if (!landCheck.valid) {
+          return NextResponse.json(
+            { error: landCheck.error || "شماره تلفن ثابت دفتر معتبر نیست." },
+            { status: 400 }
+          );
+        }
+        validatedOfficePhone = landCheck.normalized || null;
+      }
+    }
+
     const updated = await prisma.agentProfile.upsert({
       where: { userId: user.id },
       create: {
@@ -323,7 +341,7 @@ export async function PUT(request: Request) {
           ? dealTypesSpecialty
           : null,
         bio: bio ? String(bio).trim() : null,
-        officePhone: officePhone ? String(officePhone).trim() : null,
+        officePhone: validatedOfficePhone ?? null,
         isVerifiedByAgency: Boolean(user.agencyId),
         rating: 5.0,
         dealsCount: 0
@@ -345,7 +363,7 @@ export async function PUT(request: Request) {
             : dealTypesSpecialty
           : undefined,
         bio: bio !== undefined ? (bio ? String(bio).trim() : null) : undefined,
-        officePhone: officePhone !== undefined ? (officePhone ? String(officePhone).trim() : null) : undefined
+        officePhone: validatedOfficePhone
       }
     });
 

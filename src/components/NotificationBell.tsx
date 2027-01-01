@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { Bell, Bookmark, MessageSquare, Share2, CheckCheck, Clock, ExternalLink, UserPlus, CheckCircle2, AlertTriangle, ShieldCheck, Video, Trash2, CheckSquare, Square, X } from "lucide-react";
 import { useUser } from "@/context/UserContext";
+import { useDialog } from "@/context/DialogContext";
 import SystemSupportDrawer from "@/components/SystemSupportDrawer";
 import VerifiedBadge from "@/components/VerifiedBadge";
 
@@ -36,6 +37,7 @@ function formatNotificationTime(isoDate: string): string {
 
 export default function NotificationBell({ align = "left" }: { align?: "left" | "right" } = {}) {
   const { baseUser } = useUser();
+  const { confirm } = useDialog();
   const [open, setOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -231,11 +233,15 @@ export default function NotificationBell({ align = "left" }: { align?: "left" | 
     }
   };
 
-  const handleDeleteAll = () => {
+  const handleDeleteAll = async () => {
     if (notifications.length === 0 || deleting) return;
-    if (typeof window !== "undefined" && !window.confirm("آیا از پاک کردن همه اعلان‌ها مطمئن هستید؟")) {
-      return;
-    }
+    const ok = await confirm({
+      title: "پاک کردن اعلان‌ها",
+      message: "آیا از پاک کردن همه اعلان‌ها مطمئن هستید؟",
+      confirmLabel: "پاک کردن همه",
+      tone: "danger",
+    });
+    if (!ok) return;
     void runDeleteNotifications({ all: true });
   };
 

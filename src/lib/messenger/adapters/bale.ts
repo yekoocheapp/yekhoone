@@ -1,3 +1,5 @@
+import { isPublicRoutableUrl } from "../formatter";
+import { postJsonDirectWithRetry } from "../telegramHttp";
 import type {
   FormattedPropertyMessage,
   InlineActionButton,
@@ -5,6 +7,17 @@ import type {
   MessengerSendResult,
   PlatformReadinessStatus
 } from "../types";
+
+export const BALE_BOT_COMMANDS = [
+  { command: "start", description: "منوی اصلی و راهنمای سریع یه خونه" },
+  { command: "latest", description: "جدیدترین آگهی‌های ثبت‌شده امروز" },
+  { command: "search", description: "جستجوی فوری (مثال: /search آپارتمان سعادت آباد)" },
+  { command: "new", description: "ثبت گوش‌به‌زنگ جدید (مثال: /new آپارتمان فروش پونک)" },
+  { command: "alerts", description: "مدیریت، توقف و حذف گوش‌به‌زنگ‌های من" },
+  { command: "help", description: "راهنمای کامل دستورات بازو" }
+] as const;
+
+const MARKUP_ERROR_RE = /Wrong HTTP URL|Unsupported URL|reply_markup|keyboard|button/i;
 
 function getBaleBaseUrl(): string {
   const custom = process.env.BALE_API_BASE_URL?.trim();
@@ -20,29 +33,31 @@ function getBaleUsername(): string | null {
   return raw || null;
 }
 
-function toBaleInlineKeyboard(buttons?: InlineActionButton[][]) {
+export function toBaleInlineKeyboard(
+  buttons?: InlineActionButton[][],
+  options?: { callbackOnly?: boolean }
+) {
   if (!buttons || buttons.length === 0) return undefined;
-  return {
-    inline_keyboard: buttons.map((row) =>
-      row.map((btn) =>
-        btn.url
-          ? { text: btn.text, url: btn.url }
-          : { text: btn.text, callback_data: btn.callbackData || "noop" }
-      )
+  const callbackOnly = Boolean(options?.callbackOnly);
+  const rows = buttons
+    .map((row) =>
+      row
+        .map((btn) => {
+          if (btn.url) {
+            if (callbackOnly || !isPublicRoutableUrl(btn.url)) {
+              return null;
+            }
+            return { text: btn.text, url: btn.url };
+          }
+          return { text: btn.text, callback_data: btn.callbackData || "noop" };
+        })
+        .filter(
+          (b): b is { text: string; url: string } | { text: string; callback_data: string } =>
+            b !== null
+        )
     )
-  };
-}
-
-function isPublicHttpUrl(url: string | null): boolean {
-  if (!url) return false;
-  try {
-    const u = new URL(url);
-    if (u.protocol !== "https:" && u.protocol !== "http:") return false;
-    if (["localhost", "127.0.0.1", "0.0.0.0"].includes(u.hostname)) return false;
-    return true;
-  } catch {
-    return false;
-  }
+    .filter((row) => row.length > 0);
+  return rows.length > 0 ? { inline_keyboard: rows } : undefined;
 }
 
 async function callBaleApi(
@@ -60,28 +75,28 @@ async function callBaleApi(
 
   const endpoint = `${getBaleBaseUrl()}/bot${token}/${method}`;
   try {
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(12000)
+    const { status, data } = await postJsonDirectWithRetry(endpoint, payload, 20000, {
+      maxRetries: 2,
+      label: "Bale"
     });
-    const data = (await res.json().catch(() => ({}))) as {
+    const parsed = data as {
       ok?: boolean;
       description?: string;
       result?: { message_id?: number };
     };
-    if (!res.ok || !data.ok) {
+    if (status < 200 || status >= 300 || !parsed.ok) {
       return {
         ok: false,
-        error: data.description || `Bale HTTP ${res.status}`,
-        raw: data
+        error: parsed.description || `Bale HTTP ${status}`,
+        raw: parsed
       };
     }
     return {
       ok: true,
-      externalMessageId: data.result?.message_id ? String(data.result.message_id) : undefined,
-      raw: data
+      externalMessageId: parsed.result?.message_id
+        ? String(parsed.result.message_id)
+        : undefined,
+      raw: parsed
     };
   } catch (err) {
     return {
@@ -89,6 +104,40 @@ async function callBaleApi(
       error: err instanceof Error ? err.message : "Bale request failed"
     };
   }
+}
+
+async function sendBaleWithMarkupFallback(
+  method: "sendMessage" | "sendPhoto",
+  basePayload: Record<string, unknown>,
+  buttons?: InlineActionButton[][]
+): Promise<MessengerSendResult> {
+  const fullMarkup = toBaleInlineKeyboard(buttons);
+  const firstRes = await callBaleApi(method, {
+    ...basePayload,
+    ...(fullMarkup ? { reply_markup: fullMarkup } : {})
+  });
+  if (firstRes.ok || !fullMarkup || !MARKUP_ERROR_RE.test(firstRes.error || "")) {
+    return firstRes;
+  }
+
+  const callbackOnlyMarkup = toBaleInlineKeyboard(buttons, { callbackOnly: true });
+  if (callbackOnlyMarkup) {
+    const secondRes = await callBaleApi(method, {
+      ...basePayload,
+      reply_markup: callbackOnlyMarkup
+    });
+    if (secondRes.ok || !MARKUP_ERROR_RE.test(secondRes.error || "")) {
+      return secondRes;
+    }
+  }
+
+  return callBaleApi(method, basePayload);
+}
+
+export async function syncBaleBotCommands(): Promise<MessengerSendResult> {
+  return callBaleApi("setMyCommands", {
+    commands: BALE_BOT_COMMANDS
+  });
 }
 
 export async function answerBaleCallback(callbackQueryId: string, text?: string) {
@@ -126,11 +175,14 @@ export const baleAdapter: MessengerAdapter = {
   },
 
   async sendText(recipientId, text, opts) {
-    return callBaleApi("sendMessage", {
-      chat_id: recipientId,
-      text,
-      reply_markup: toBaleInlineKeyboard(opts?.buttons)
-    });
+    return sendBaleWithMarkupFallback(
+      "sendMessage",
+      {
+        chat_id: recipientId,
+        text
+      },
+      opts?.buttons
+    );
   },
 
   async sendPropertyCard(recipientId: string, card: FormattedPropertyMessage) {
@@ -142,21 +194,26 @@ export const baleAdapter: MessengerAdapter = {
       };
     }
 
-    const replyMarkup = toBaleInlineKeyboard(card.buttons);
-    if (isPublicHttpUrl(card.photoUrl) && card.captionPlain.length <= 1024) {
-      const photoRes = await callBaleApi("sendPhoto", {
-        chat_id: recipientId,
-        photo: card.photoUrl,
-        caption: card.captionPlain,
-        reply_markup: replyMarkup
-      });
+    if (isPublicRoutableUrl(card.photoUrl) && card.captionPlain.length <= 1024) {
+      const photoRes = await sendBaleWithMarkupFallback(
+        "sendPhoto",
+        {
+          chat_id: recipientId,
+          photo: card.photoUrl,
+          caption: card.captionPlain
+        },
+        card.buttons
+      );
       if (photoRes.ok) return photoRes;
     }
 
-    return callBaleApi("sendMessage", {
-      chat_id: recipientId,
-      text: card.captionPlain,
-      reply_markup: replyMarkup
-    });
+    return sendBaleWithMarkupFallback(
+      "sendMessage",
+      {
+        chat_id: recipientId,
+        text: card.captionPlain
+      },
+      card.buttons
+    );
   }
 };

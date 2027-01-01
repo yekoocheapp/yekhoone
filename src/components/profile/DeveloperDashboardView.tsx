@@ -6,9 +6,15 @@ import Image from "next/image";
 import { UndoDeleteToast, type PendingUndoItem } from "@/components/UndoDeleteToast";
 import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
 import BrandLogoUploader from "@/components/BrandLogoUploader";
+import MultiOfficePhoneInput from "@/components/MultiOfficePhoneInput";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import DashboardSidebarShell, { type DashboardNavGroup } from "@/components/profile/DashboardSidebarShell";
+import UserReportsAndAppealsPanel from "@/components/profile/UserReportsAndAppealsPanel";
+import ProfileNeshasstPanel from "@/components/profile/ProfileNeshasstPanel";
+import AccountManagementSections from "@/components/profile/AccountManagementSections";
 import { useModules } from "@/context/ModulesContext";
+import { useUser } from "@/context/UserContext";
+import { useDialog } from "@/context/DialogContext";
 import { formatRelativePostedTime } from "@/lib/relativeTime";
 import {
   HardHat,
@@ -33,7 +39,9 @@ import {
   Award,
   Settings,
   Layers,
-  Edit3
+  Edit3,
+  Video,
+  LifeBuoy
 } from "lucide-react";
 import { formatPersianNumber } from "@/data/properties";
 import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
@@ -48,7 +56,9 @@ export type DeveloperTab =
   | "alerts"
   | "analytics"
   | "favorites"
-  | "legal";
+  | "legal"
+  | "neshasst"
+  | "support";
 
 interface PortfolioProject {
   id: string;
@@ -87,7 +97,10 @@ export default function DeveloperDashboardView({
   initialTab = "projects",
   onOpenSettings
 }: DeveloperDashboardViewProps = {}) {
+  const { buyerProfile } = useUser();
+  const { confirm } = useDialog();
   const { isModuleEnabled } = useModules();
+  const neshasstEnabled = isModuleEnabled("neshasst");
   const liveChatEnabled = isModuleEnabled("liveChat");
   const favoritesEnabled = isModuleEnabled("favorites");
   const botsEnabled = isModuleEnabled("messengerBots");
@@ -95,7 +108,8 @@ export default function DeveloperDashboardView({
   const effectiveTab: DeveloperTab =
     (activeTab === "chat" && !liveChatEnabled) ||
     (activeTab === "favorites" && !favoritesEnabled) ||
-    (activeTab === "alerts" && !botsEnabled)
+    (activeTab === "alerts" && !botsEnabled) ||
+    (activeTab === "neshasst" && !neshasstEnabled)
       ? "projects"
       : activeTab;
   const [loading, setLoading] = useState(true);
@@ -279,10 +293,16 @@ export default function DeveloperDashboardView({
     await persistProfile(nextList);
   };
 
-  const handleDeletePortfolioProject = (id: string) => {
+  const handleDeletePortfolioProject = async (id: string) => {
     const target = portfolioProjects.find((p) => p.id === id);
     if (!target) return;
-    if (!window.confirm(`آیا از حذف پروژه «${target.title}» از رزومه شرکت اطمینان دارید؟`)) return;
+    const ok = await confirm({
+      title: "حذف پروژه از رزومه",
+      message: `آیا از حذف پروژه «${target.title}» از رزومه شرکت اطمینان دارید؟`,
+      confirmLabel: "بله، حذف شود",
+      tone: "danger",
+    });
+    if (!ok) return;
     const prevList = [...portfolioProjects];
     const nextList = portfolioProjects.filter((p) => p.id !== id);
     setPortfolioProjects(nextList);
@@ -398,28 +418,63 @@ export default function DeveloperDashboardView({
         groups={(
           [
             {
-              id: "projects",
-              title: "پروژه‌ها و رزومه",
+              id: "workspace",
+              title: "میز کار سازنده",
               items: [
                 { id: "projects", label: "پروژه‌ها و فایل‌های فروش", icon: Building2 },
                 { id: "portfolio", label: "پورتفولیو و رزومه ساخت", icon: Layers },
+                ...(favoritesEnabled
+                  ? [
+                      {
+                        id: "favorites",
+                        label: "نشان‌شده‌ها",
+                        icon: Bookmark,
+                        badge: buyerProfile.favoritePropertyIds.length,
+                        iconClassName: "text-amber-400",
+                      },
+                    ]
+                  : []),
                 { id: "analytics", label: "آمار بازدید", icon: BarChart3 },
-                ...(favoritesEnabled ? [{ id: "favorites", label: "نشان‌شده‌ها", icon: Bookmark }] : []),
               ],
             },
             {
               id: "comms",
-              title: "ارتباطات",
+              title: "ارتباطات و نشست",
               items: [
                 ...(liveChatEnabled ? [{ id: "chat", label: "گفتگوها و چت", icon: MessageSquare }] : []),
-                ...(botsEnabled ? [{ id: "alerts", label: "ربات‌ها و گوش‌به‌زنگ", icon: Radio }] : []),
+                ...(neshasstEnabled
+                  ? [
+                      {
+                        id: "neshasst",
+                        label: "اتاق نشست",
+                        icon: Video,
+                        iconClassName: "text-amber-400",
+                      },
+                    ]
+                  : []),
+                ...(botsEnabled
+                  ? [
+                      {
+                        id: "alerts",
+                        label: "ربات‌های پیام‌رسان",
+                        icon: Radio,
+                        iconClassName: "text-[#38bdf8]",
+                      },
+                    ]
+                  : []),
               ],
             },
             {
-              id: "legal",
-              title: "هویت حقوقی",
+              id: "account",
+              title: "حساب کاربری و پشتیبانی",
               items: [
-                { id: "legal", label: "هویت حقوقی و پروانه انبوه‌سازی", icon: Award },
+                { id: "legal", label: "تنظیمات و هویت", icon: Settings },
+                {
+                  id: "support",
+                  label: "پشتیبانی و رسیدگی به شکایات",
+                  icon: LifeBuoy,
+                  iconClassName: "text-[#38bdf8]",
+                },
               ],
             },
           ] as DashboardNavGroup[]
@@ -427,7 +482,6 @@ export default function DeveloperDashboardView({
         activeId={effectiveTab}
         onSelect={(id) => setActiveTab(id as DeveloperTab)}
         accent="teal"
-        onOpenSettings={onOpenSettings}
       >
 
       {/* TAB 1: Active Projects & Listings */}
@@ -717,6 +771,12 @@ export default function DeveloperDashboardView({
       {/* TAB 5: Bookmarks */}
       {activeTab === "favorites" && <BookmarkedPropertiesPanel />}
 
+      {/* TAB: Neshasst Sessions */}
+      {effectiveTab === "neshasst" && neshasstEnabled && <ProfileNeshasstPanel />}
+
+      {/* TAB: Support & Appeals */}
+      {activeTab === "support" && <UserReportsAndAppealsPanel />}
+
       {/* TAB 6: Corporate Legal Identity & License */}
       {activeTab === "legal" && (
         <form
@@ -828,14 +888,12 @@ export default function DeveloperDashboardView({
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-300 mb-1.5">تلفن دفتر فروش مرکزی</label>
-              <input
-                type="text"
-                dir="ltr"
+            <div className="sm:col-span-2">
+              <MultiOfficePhoneInput
+                accent="teal"
+                label="شماره‌های تلفن ثابت دفتر فروش مرکزی"
                 value={officePhone}
-                onChange={(e) => setOfficePhone(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white text-left focus:border-teal-500 outline-none"
+                onChange={setOfficePhone}
               />
             </div>
 
@@ -894,6 +952,11 @@ export default function DeveloperDashboardView({
             </button>
           </div>
         </form>
+      )}
+      {activeTab === "legal" && (
+        <div className="max-w-3xl">
+          <AccountManagementSections />
+        </div>
       )}
       </DashboardSidebarShell>
 

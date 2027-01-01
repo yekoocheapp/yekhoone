@@ -293,6 +293,112 @@ export default function ChatHistoryPostsPanel() {
     }
   };
 
+  const unreadSystemCount = systemMessages.filter((m) => !m.isRead).length;
+  const latestSystemMsg = systemMessages[0] ?? null;
+  const trimmedSearch = searchQuery.trim().toLowerCase();
+  const showOfficialCard =
+    !trimmedSearch ||
+    "اطلاعیه‌های یه‌خونه".toLowerCase().includes(trimmedSearch) ||
+    "اطلاعیه".includes(trimmedSearch) ||
+    "اطلاعیه های یه خونه".includes(trimmedSearch) ||
+    "پشتیبانی".includes(trimmedSearch) ||
+    "رسمی".includes(trimmedSearch) ||
+    systemMessages.some(
+      (m) =>
+        m.title.toLowerCase().includes(trimmedSearch) ||
+        m.message.toLowerCase().includes(trimmedSearch)
+    );
+
+  const officialNotificationsCard = (
+    <div
+      key="official-yekhoone-notifications"
+      role="button"
+      tabIndex={0}
+      onClick={() => setSupportDrawerOpen(true)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          setSupportDrawerOpen(true);
+        }
+      }}
+      className="group rounded-2xl p-4 border transition-all flex flex-col gap-3 cursor-pointer bg-gradient-to-br from-sky-950/75 via-slate-900/95 to-indigo-950/60 border-[#38bdf8]/45 hover:border-[#38bdf8]/85 shadow-lg shadow-sky-950/40 ring-1 ring-[#38bdf8]/20"
+    >
+      <div className="flex items-start gap-3">
+        <div className="relative w-14 h-14 rounded-xl overflow-hidden bg-slate-950 border border-[#38bdf8]/60 shadow-md shadow-sky-500/20 shrink-0">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/logo.jpg"
+            alt="لوگوی یه‌خونه"
+            className="w-full h-full object-cover"
+          />
+        </div>
+
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+              <h4 className="text-sm font-black text-white truncate">
+                اطلاعیه‌های یه‌خونه
+              </h4>
+              <VerifiedBadge
+                size="xs"
+                title="حساب رسمی و تأییدشده سامانه یه‌خونه"
+              />
+              <span className="px-2 py-0.5 rounded-full bg-[#38bdf8]/15 border border-[#38bdf8]/35 text-[10px] font-extrabold text-[#38bdf8] shrink-0">
+                رسمی
+              </span>
+            </div>
+
+            {unreadSystemCount > 0 && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#38bdf8] text-slate-950 text-[10px] font-black shrink-0 shadow-md shadow-sky-500/35">
+                {formatPersianNumber(unreadSystemCount)} جدید
+              </span>
+            )}
+          </div>
+
+          <p className="text-xs font-semibold text-[#38bdf8] truncate">
+            {latestSystemMsg
+              ? latestSystemMsg.title
+              : "اطلاعیه‌های امنیتی و پیام‌های رسمی سامانه یه‌خونه"}
+          </p>
+
+          <p className="text-xs text-slate-300/90 truncate">
+            {latestSystemMsg?.message ||
+              "اعلان‌های رسمی، وضعیت آگهی‌ها و پیام‌های مدیریت سامانه"}
+          </p>
+
+          <div className="flex items-center gap-2 text-[10px] text-slate-400 pt-0.5">
+            <Clock className="w-3 h-3 shrink-0 text-[#38bdf8]/80" />
+            <span>
+              {latestSystemMsg
+                ? formatHistoryDateFa(latestSystemMsg.createdAt)
+                : "کانال رسمی سامانه"}
+            </span>
+            <span>•</span>
+            <span className="text-[#38bdf8] font-bold">یک‌طرفه</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[#38bdf8]/20">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setSupportDrawerOpen(true);
+          }}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#38bdf8]/15 hover:bg-[#38bdf8]/25 border border-[#38bdf8]/40 text-[#38bdf8] text-[11px] font-black transition-colors cursor-pointer"
+        >
+          <MessageSquare className="w-3.5 h-3.5" />
+          <span>مشاهده اطلاعیه‌ها</span>
+        </button>
+
+        <span className="text-[10px] text-slate-400">
+          پیام‌های رسمی سامانه
+        </span>
+      </div>
+    </div>
+  );
+
   return (
     <div dir="rtl" className="space-y-4 animate-fadeIn">
       {/* Header Card */}
@@ -417,41 +523,6 @@ export default function ChatHistoryPostsPanel() {
         </div>
       )}
 
-      {/* Pinned Official YeKhoone Support Channel Card (Non-Replyable) */}
-      <button
-        type="button"
-        onClick={() => setSupportDrawerOpen(true)}
-        className="w-full text-right p-4 rounded-3xl bg-gradient-to-l from-sky-950/60 via-slate-900/90 to-slate-900/90 border border-sky-500/35 hover:border-sky-400/70 transition-all flex items-center justify-between gap-3 cursor-pointer shadow-lg shadow-sky-950/30"
-      >
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-12 h-12 rounded-2xl overflow-hidden border border-sky-400/50 bg-slate-950 shrink-0 shadow-md shadow-sky-500/20">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logo.jpg" alt="لوگوی یه‌خونه" className="w-full h-full object-cover" />
-          </div>
-          <div className="min-w-0 space-y-1">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-sm font-black text-white">پشتیبانی یه‌خونه</span>
-              <VerifiedBadge size="xs" title="حساب رسمی و تأییدشده سامانه یه‌خونه" />
-              <span className="px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/30 text-[10px] font-bold text-sky-300">
-                کانال رسمی · یک‌طرفه
-              </span>
-            </div>
-            <p className="text-xs text-slate-300 truncate">
-              {systemMessages.length > 0
-                ? systemMessages[0].title
-                : "اطلاعیه‌های امنیتی و پیام‌های رسمی سامانه یه‌خونه"}
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          {systemMessages.filter((m) => !m.isRead).length > 0 && (
-            <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-sky-500 text-white text-[11px] font-black flex items-center justify-center shadow-md shadow-sky-500/30">
-              {formatPersianNumber(systemMessages.filter((m) => !m.isRead).length)}
-            </span>
-          )}
-        </div>
-      </button>
-
       {/* List States */}
       {loading ? (
         <div className="py-16 text-center rounded-3xl bg-slate-900/40 border border-slate-800 space-y-3">
@@ -459,30 +530,34 @@ export default function ChatHistoryPostsPanel() {
           <p className="text-xs text-slate-400">در حال دریافت سوابق گفتگوها...</p>
         </div>
       ) : conversations.length === 0 ? (
-        <div className="text-center py-16 px-4 rounded-3xl bg-slate-900/40 border border-dashed border-slate-800 space-y-4 max-w-lg mx-auto">
-          <div className="w-16 h-16 rounded-2xl bg-slate-800/80 border border-slate-700 flex items-center justify-center mx-auto text-slate-500">
-            <MessageSquare className="w-8 h-8" />
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          {officialNotificationsCard}
+          <div className="text-center py-10 px-4 rounded-2xl bg-slate-900/40 border border-dashed border-slate-800 space-y-3 flex flex-col items-center justify-center">
+            <div className="w-12 h-12 rounded-2xl bg-slate-800/80 border border-slate-700 flex items-center justify-center text-slate-500">
+              <MessageSquare className="w-6 h-6" />
+            </div>
+            <div className="space-y-1">
+              <h4 className="text-sm font-black text-white">هنوز گفتگوی کاربری ثبت نشده است</h4>
+              <p className="text-xs text-slate-400 leading-relaxed max-w-xs">
+                با کلیک روی «چت آنلاین» در صفحه هر آگهی می‌توانید با آگهی‌دهنده گفتگو کنید.
+              </p>
+            </div>
+            <Link
+              href="/"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition-colors"
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span>مشاهده آگهی‌ها</span>
+            </Link>
           </div>
-          <div className="space-y-1">
-            <h4 className="text-sm font-black text-white">هنوز هیچ سابقه‌ای از گفتگو ثبت نشده است</h4>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              با کلیک روی دکمه «چت آنلاین» در صفحه هر آگهی می‌توانید با آگهی‌دهنده گفتگو کنید؛ سوابق گفتگوها اینجا به‌صورت کارت نمایش داده می‌شوند.
-            </p>
-          </div>
-          <Link
-            href="/"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition-colors"
-          >
-            <Search className="w-4 h-4" />
-            <span>مشاهده آگهی‌ها</span>
-          </Link>
         </div>
-      ) : filteredConversations.length === 0 ? (
+      ) : filteredConversations.length === 0 && !showOfficialCard ? (
         <div className="py-12 text-center rounded-3xl bg-slate-900/40 border border-slate-800 text-xs text-slate-400">
           گفتگویی با عبارت «{searchQuery}» یافت نشد.
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          {showOfficialCard && officialNotificationsCard}
           {filteredConversations.map((conv) => {
             const isSelected = selectedIds.has(conv.id);
             const isOnline = Boolean(conv.otherParty.isOnline);

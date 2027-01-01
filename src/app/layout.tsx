@@ -11,6 +11,7 @@ import { getModuleStates } from "@/lib/modules/moduleService";
 import { CmsConfigProvider } from "@/context/CmsConfigContext";
 import { ModulesProvider } from "@/context/ModulesContext";
 import { UserProvider } from "@/context/UserContext";
+import { DialogProvider } from "@/context/DialogContext";
 import PersianFormValidation from "@/components/PersianFormValidation";
 import IosPwaInstallBanner from "@/components/IosPwaInstallBanner";
 import DraftPreviewBanner from "@/components/cms/DraftPreviewBanner";
@@ -182,6 +183,7 @@ export default async function RootLayout({
             isAdmin={isAdmin}
           >
             <UserProvider>
+              <DialogProvider>
               <MaintenanceGate
                 maintenance={effective.config.maintenance}
                 brandName={effective.config.header.brandName}
@@ -195,6 +197,7 @@ export default async function RootLayout({
                 {children}
                 <DraftPreviewBanner />
               </MaintenanceGate>
+              </DialogProvider>
             </UserProvider>
           </ModulesProvider>
         </CmsConfigProvider>

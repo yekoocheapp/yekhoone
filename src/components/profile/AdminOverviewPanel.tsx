@@ -220,7 +220,7 @@ export interface AdminOverviewMetrics {
       active: number;
       telegram: number;
       bale: number;
-      rubika: number;
+      whatsapp: number;
       eitaa: number;
     };
     alertDelivery: {
@@ -1345,8 +1345,8 @@ export default function AdminOverviewPanel({
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-[11px]">
             {[
               { label: "تلگرام", val: metrics.operations.messengerConnections.telegram },
+              { label: "واتساپ", val: metrics.operations.messengerConnections.whatsapp },
               { label: "بله", val: metrics.operations.messengerConnections.bale },
-              { label: "روبیکا", val: metrics.operations.messengerConnections.rubika },
               { label: "ایتا", val: metrics.operations.messengerConnections.eitaa }
             ].map((b) => (
               <div key={b.label} className="p-2.5 rounded-2xl bg-slate-950 border border-slate-800">

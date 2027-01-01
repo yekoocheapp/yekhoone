@@ -166,7 +166,9 @@ export default function ActiveAgentSearchPicker({
 
       {/* Live Autocomplete Dropdown (Facebook / Instagram Style) */}
       {dropdownOpen && query.trim().length >= 2 && (
-        <div className="absolute left-0 right-0 top-full mt-1.5 z-30 rounded-2xl bg-slate-950/95 backdrop-blur-xl border border-slate-700 shadow-2xl overflow-hidden max-h-72 overflow-y-auto">
+        <div className="absolute left-0 right-0 top-full mt-1.5 z-30 rounded-2xl bg-slate-950/95 backdrop-blur-xl border border-slate-700 shadow-2xl overflow-hidden">
+          <div className="max-h-72 overflow-y-auto yk-scroll-right">
+            <div dir="rtl">
           {loading && results.length === 0 ? (
             <div className="p-4 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
               <RefreshCw className="w-3.5 h-3.5 animate-spin text-sky-400" />
@@ -250,6 +252,8 @@ export default function ActiveAgentSearchPicker({
               })}
             </div>
           )}
+            </div>
+          </div>
         </div>
       )}
     </div>

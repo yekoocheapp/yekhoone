@@ -3,9 +3,10 @@ import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { sanitizeSafeMediaOrWebUrl } from "@/lib/urlSafety";
 import {
+  validateAgencyBusinessType,
   validateAgencyCoordinates,
   validateAgencyOfficeType,
-  validateIranLandlinePhone
+  validateIranLandlinePhones
 } from "@/lib/authValidation";
 
 export async function GET() {
@@ -270,6 +271,7 @@ export async function PUT(request: Request) {
       officePhone,
       address,
       logo,
+      agencyType,
       officeType,
       buildingUnit,
       lat,
@@ -289,14 +291,14 @@ export async function PUT(request: Request) {
       if (!trimmedPhone) {
         validatedOfficePhone = null;
       } else {
-        const landCheck = validateIranLandlinePhone(trimmedPhone, false);
+        const landCheck = validateIranLandlinePhones(trimmedPhone, false);
         if (!landCheck.valid) {
           return NextResponse.json(
             { error: landCheck.error || "شماره تلفن ثابت دفتر معتبر نیست." },
             { status: 400 }
           );
         }
-        validatedOfficePhone = landCheck.normalized;
+        validatedOfficePhone = landCheck.normalized || null;
       }
     }
 
@@ -315,6 +317,18 @@ export async function PUT(request: Request) {
         }
         validatedLogo = safeLogo;
       }
+    }
+
+    let safeAgencyType: "agency" | "department" | undefined = undefined;
+    if (agencyType !== undefined) {
+      const parsed = validateAgencyBusinessType(agencyType);
+      if (!parsed) {
+        return NextResponse.json(
+          { error: "نوع مجموعه املاک باید آژانس املاک یا دپارتمان املاک باشد." },
+          { status: 400 }
+        );
+      }
+      safeAgencyType = parsed;
     }
 
     const safeOfficeType =
@@ -361,6 +375,7 @@ export async function PUT(request: Request) {
           phone: phone ? String(phone).trim() : user.contact,
           officePhone: validatedOfficePhone ?? null,
           logo: validatedLogo !== undefined ? validatedLogo : undefined,
+          agencyType: safeAgencyType ?? "agency",
           licenseNumber: licenseNumber ? String(licenseNumber).trim() : null,
           supervisorName: supervisorName ? String(supervisorName).trim() : null,
           address: address ? String(address).trim() : null,
@@ -391,6 +406,7 @@ export async function PUT(request: Request) {
           phone: phone !== undefined ? String(phone).trim() : undefined,
           officePhone: validatedOfficePhone,
           logo: validatedLogo !== undefined ? validatedLogo : undefined,
+          agencyType: safeAgencyType,
           address: address !== undefined ? (address ? String(address).trim() : null) : undefined,
           description: description !== undefined ? (description ? String(description).trim() : null) : undefined,
           districtsCovered: districtsCovered !== undefined

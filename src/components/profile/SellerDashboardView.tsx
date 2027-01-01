@@ -7,14 +7,19 @@ import TehranDistrictSelect from "@/components/TehranDistrictSelect";
 import PropertyMediaUpload from "@/components/PropertyMediaUpload";
 import PersianPriceInput from "@/components/PersianPriceInput";
 import PropertyAddressMapSection from "@/components/PropertyAddressMapSection";
-import PropertySubmissionForm from "@/components/PropertySubmissionForm";
 import { TEHRAN_DISTRICT_CENTERS } from "@/components/LocationMapPicker";
 import BookmarkedPropertiesPanel from "@/components/profile/BookmarkedPropertiesPanel";
 import ViewsAnalyticsPanel from "@/components/profile/ViewsAnalyticsPanel";
 import ChatInboxPanel from "@/components/profile/ChatInboxPanel";
 import MessengerAlertsPanel from "@/components/MessengerAlertsPanel";
+import UserReportsAndAppealsPanel from "@/components/profile/UserReportsAndAppealsPanel";
+import ProfileNeshasstPanel from "@/components/profile/ProfileNeshasstPanel";
 import DashboardSidebarShell, { type DashboardNavGroup } from "@/components/profile/DashboardSidebarShell";
+import AccountManagementSections from "@/components/profile/AccountManagementSections";
+import VerifiedBadge from "@/components/VerifiedBadge";
 import { useModules } from "@/context/ModulesContext";
+import { useUser } from "@/context/UserContext";
+import { useDialog } from "@/context/DialogContext";
 import { UndoDeleteToast, type PendingUndoItem } from "@/components/UndoDeleteToast";
 import PropertyShareModal, { type ShareableProperty } from "@/components/PropertyShareModal";
 import PropertySoldToggleButton from "@/components/profile/PropertySoldToggleButton";
@@ -47,7 +52,9 @@ import {
   Clock,
   MapPin,
   Settings,
-  Share2
+  Share2,
+  Video,
+  LifeBuoy
 } from "lucide-react";
 import { formatPersianNumber } from "@/data/properties";
 
@@ -156,7 +163,7 @@ const PROPERTY_TYPE_OPTIONS = [
   "مغازه و تجاری"
 ];
 
-export type SellerTab = "properties" | "chat" | "alerts" | "analytics" | "favorites" | "proposals" | "neshasst" | "resume" | "settings";
+export type SellerTab = "properties" | "chat" | "alerts" | "analytics" | "favorites" | "proposals" | "neshasst" | "resume" | "settings" | "support";
 
 interface SellerDashboardViewProps {
   initialTab?: SellerTab;
@@ -169,6 +176,8 @@ export default function SellerDashboardView({
   standaloneMode = false,
   onOpenSettings
 }: SellerDashboardViewProps = {}) {
+  const { buyerProfile, baseUser, activeCity } = useUser();
+  const { confirm } = useDialog();
   const { isModuleEnabled } = useModules();
   const neshasstEnabled = isModuleEnabled("neshasst");
   const liveChatEnabled = isModuleEnabled("liveChat");
@@ -224,7 +233,6 @@ export default function SellerDashboardView({
 
   // Property Actions State
   const [deletingPropertyId, setDeletingPropertyId] = useState<number | null>(null);
-  const [confirmDeleteProperty, setConfirmDeleteProperty] = useState<SellerProperty | null>(null);
   const [pendingUndoDelete, setPendingUndoDelete] = useState<PendingUndoItem | null>(null);
   const [shareProperty, setShareProperty] = useState<ShareableProperty | null>(null);
 
@@ -674,7 +682,18 @@ export default function SellerDashboardView({
   };
 
   // Delete Builder Project
-  const handleDeleteProject = (projId: string) => {
+  const handleDeleteProject = async (projId: string) => {
+    const target = builderProjects.find(p => p.id === projId);
+    const ok = await confirm({
+      title: "حذف نمونه‌کار ساختمانی",
+      message: target
+        ? `آیا از حذف پروژه «${target.title}» از رزومه ساخت خود اطمینان دارید؟`
+        : "آیا از حذف این پروژه از رزومه ساخت خود اطمینان دارید؟",
+      confirmLabel: "بله، حذف شود",
+      cancelLabel: "انصراف",
+      tone: "danger",
+    });
+    if (!ok) return;
     const updated = builderProjects.filter(p => p.id !== projId);
     setBuilderProjects(updated);
     fetch("/api/profile/seller", {
@@ -697,12 +716,23 @@ export default function SellerDashboardView({
     setTimeout(() => setActionToast(null), 5000);
   };
 
-  // Delete Property Action with 5-second Undo countdown
+  // Delete Property Action with branded confirm + 5-second Undo countdown
+  const handleRequestDeleteProperty = async (prop: SellerProperty) => {
+    const ok = await confirm({
+      title: "حذف قطعی فایل ملکی",
+      message: `آیا از حذف فایل ملکی «${prop.title}» اطمینان دارید؟\nدر صورت وجود جلسات قرارداد رسمی فعال متصل به این ملک، سامانه به دلایل حقوقی مانع از حذف خواهد شد.`,
+      confirmLabel: "تأیید و حذف فایل",
+      cancelLabel: "انصراف",
+      tone: "danger",
+    });
+    if (!ok) return;
+    handleDeleteProperty(prop.id);
+  };
+
   const handleDeleteProperty = (propId: number) => {
     const target = ownedProperties.find((p) => p.id === propId);
     if (!target) return;
     setErrorMessage(null);
-    setConfirmDeleteProperty(null);
     setOwnedProperties((prev) => prev.filter((p) => p.id !== propId));
 
     setPendingUndoDelete({
@@ -800,27 +830,62 @@ export default function SellerDashboardView({
         groups={(
           [
             {
-              id: "properties",
-              title: "املاک و پیشخوان",
+              id: "workspace",
+              title: "میز کار مالک",
               items: [
                 { id: "properties", label: "پیشخوان و خلاصه", icon: Sparkles },
+                ...(favoritesEnabled
+                  ? [
+                      {
+                        id: "favorites",
+                        label: "نشان‌شده‌ها",
+                        icon: Bookmark,
+                        badge: buyerProfile.favoritePropertyIds.length,
+                        iconClassName: "text-amber-400",
+                      },
+                    ]
+                  : []),
                 { id: "analytics", label: "آمار بازدید", icon: BarChart3 },
-                ...(favoritesEnabled ? [{ id: "favorites", label: "نشان‌شده‌ها", icon: Bookmark }] : []),
               ],
             },
             {
               id: "comms",
-              title: "ارتباطات",
+              title: "ارتباطات و نشست",
               items: [
                 ...(liveChatEnabled ? [{ id: "chat", label: "گفتگوها و چت", icon: MessageSquare }] : []),
-                ...(botsEnabled ? [{ id: "alerts", label: "ربات‌ها و گوش‌به‌زنگ", icon: Radio }] : []),
+                ...(neshasstEnabled
+                  ? [
+                      {
+                        id: "neshasst",
+                        label: "اتاق نشست",
+                        icon: Video,
+                        iconClassName: "text-amber-400",
+                      },
+                    ]
+                  : []),
+                ...(botsEnabled
+                  ? [
+                      {
+                        id: "alerts",
+                        label: "ربات‌های پیام‌رسان",
+                        icon: Radio,
+                        iconClassName: "text-[#38bdf8]",
+                      },
+                    ]
+                  : []),
               ],
             },
             {
-              id: "identity",
-              title: "احراز و اسناد",
+              id: "account",
+              title: "حساب کاربری و پشتیبانی",
               items: [
-                { id: "settings", label: "احراز هویت و اسناد مالکیت", icon: ShieldCheck },
+                { id: "settings", label: "تنظیمات و هویت", icon: Settings },
+                {
+                  id: "support",
+                  label: "پشتیبانی و رسیدگی به شکایات",
+                  icon: LifeBuoy,
+                  iconClassName: "text-[#38bdf8]",
+                },
               ],
             },
           ] as DashboardNavGroup[]
@@ -828,7 +893,6 @@ export default function SellerDashboardView({
         activeId={effectiveTab}
         onSelect={(id) => setActiveTab(id as SellerTab)}
         accent="amber"
-        onOpenSettings={onOpenSettings}
         hideSidebar={standaloneMode}
       >
 
@@ -844,15 +908,19 @@ export default function SellerDashboardView({
       {/* TAB: Bookmarked Properties */}
       {activeTab === "favorites" && <BookmarkedPropertiesPanel />}
 
+      {/* TAB: Support & Appeals */}
+      {activeTab === "support" && <UserReportsAndAppealsPanel />}
+
       {/* TAB 1: Overview & Owned Properties */}
       {activeTab === "properties" && (
         <div className="space-y-6 animate-fadeIn">
           {/* KPI Counters Grid (matching Buyer & Agent 4-card layout) */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
             {/* KPI 1: Inbound Proposals */}
-            <Link
-              href="/profile/seller/proposals"
-              className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-amber-500/40 cursor-pointer transition-all group block"
+            <button
+              type="button"
+              onClick={() => setActiveTab("proposals")}
+              className="w-full text-right p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-amber-500/40 cursor-pointer transition-all group block"
             >
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-semibold text-slate-400">صندوق پیشنهادات</span>
@@ -864,13 +932,14 @@ export default function SellerDashboardView({
                 {formatPersianNumber(inboundProposals.length)}
               </div>
               <span className="text-[11px] text-slate-500 mt-1 block">پیشنهادات خرید، رهن و تهاتر</span>
-            </Link>
+            </button>
 
             {/* KPI 2: Neshasst Sessions */}
             {neshasstEnabled && (
-              <Link
-                href="/profile/seller/neshasst"
-                className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-amber-500/40 cursor-pointer transition-all group block"
+              <button
+                type="button"
+                onClick={() => setActiveTab("neshasst")}
+                className="w-full text-right p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-amber-500/40 cursor-pointer transition-all group block"
               >
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-xs font-semibold text-slate-400">جلسات نشست و قرارداد</span>
@@ -882,14 +951,15 @@ export default function SellerDashboardView({
                   {formatPersianNumber(neshasstSessions.length)}
                 </div>
                 <span className="text-[11px] text-slate-500 mt-1 block">نشست‌های هماهنگ‌شده با دفاتر</span>
-              </Link>
+              </button>
             )}
 
             {/* KPI 3: Builder Resume OR Properties Breakdown */}
             {sellerType === "builder" ? (
-              <Link
-                href="/profile/seller/resume"
-                className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-blue-500/40 cursor-pointer transition-all group block"
+              <button
+                type="button"
+                onClick={() => setActiveTab("resume")}
+                className="w-full text-right p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-blue-500/40 cursor-pointer transition-all group block"
               >
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-xs font-semibold text-slate-400">رزومه و پروژه‌های سازنده</span>
@@ -901,11 +971,12 @@ export default function SellerDashboardView({
                   {formatPersianNumber(builderProjects.length)}
                 </div>
                 <span className="text-[11px] text-slate-500 mt-1 block">پروژه‌های اجراشده و در حال ساخت</span>
-              </Link>
+              </button>
             ) : (
-              <Link
-                href="/profile/seller/proposals"
-                className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-blue-500/40 cursor-pointer transition-all group block"
+              <button
+                type="button"
+                onClick={() => setActiveTab("proposals")}
+                className="w-full text-right p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-blue-500/40 cursor-pointer transition-all group block"
               >
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-xs font-semibold text-slate-400">تهاتر و مشارکت</span>
@@ -919,25 +990,33 @@ export default function SellerDashboardView({
                 <span className="text-[11px] text-slate-500 mt-1 block">
                   از مجموع {formatPersianNumber(ownedProperties.length)} فایل ثبت‌شده
                 </span>
-              </Link>
+              </button>
             )}
 
-            {/* KPI 4: Verification & Ownership */}
-            <Link
-              href="/profile/seller/settings"
-              className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-emerald-500/40 cursor-pointer transition-all group block"
+            {/* KPI 4: Verification & Settings */}
+            <button
+              type="button"
+              onClick={() => setActiveTab("settings")}
+              className="w-full text-right p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-emerald-500/40 cursor-pointer transition-all group block"
             >
               <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold text-slate-400">احراز هویت و اسناد</span>
+                <span className="text-xs font-semibold text-slate-400">تنظیمات و هویت</span>
                 <div className="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center group-hover:scale-105 transition-transform">
                   <ShieldCheck className="w-4 h-4" />
                 </div>
               </div>
-              <div className="text-lg sm:text-xl font-black text-emerald-400 py-1">
-                {nationalIdVerified ? "تأیید شده" : "در انتظار تکمیل"}
-              </div>
+              {baseUser?.isVerified ? (
+                <div className="text-lg sm:text-xl font-black text-sky-300 py-1 inline-flex items-center gap-1.5">
+                  <VerifiedBadge size="xs" />
+                  <span>تأییدشده رسمی</span>
+                </div>
+              ) : (
+                <div className="text-lg sm:text-xl font-black text-amber-400 py-1">
+                  در انتظار بررسی
+                </div>
+              )}
               <span className="text-[11px] text-slate-500 mt-1 block">مدارک مالکیت و تنظیمات حساب</span>
-            </Link>
+            </button>
           </div>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
@@ -946,18 +1025,17 @@ export default function SellerDashboardView({
                 <span>املاک و فایل‌های فعال شما</span>
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                مدیریت جامع فایل‌های ثبت‌شده و کنترل قیمت‌گذاری در بازار مسکن تهران.
+                مدیریت جامع فایل‌های ثبت‌شده و کنترل قیمت‌گذاری در بازار مسکن {activeCity || "ایران"}.
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={handleOpenCreateModal}
+            <Link
+              href="/submit-property?kind=property_listing"
               className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-l from-amber-500 to-amber-600 hover:from-amber-400 text-slate-950 font-bold text-xs shadow-md shadow-amber-500/20 transition-all shrink-0"
             >
               <Plus className="w-4 h-4" />
               <span>ثبت ملک یا پروژه جدید</span>
-            </button>
+            </Link>
           </div>
 
           {/* Search and Deal Type Filter Controls */}
@@ -1042,14 +1120,13 @@ export default function SellerDashboardView({
                 با ثبت فایل ملکی خود، آگهی شما در سامانه یه خونه منتشر شده و در دسترس هزاران خریدار و متقاضی تهاتر قرار می‌گیرد.
               </p>
               <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={handleOpenCreateModal}
+                <Link
+                  href="/submit-property?kind=property_listing"
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-l from-amber-500 to-amber-600 hover:from-amber-400 text-slate-950 font-bold text-xs shadow-md shadow-amber-500/20 transition-all"
                 >
                   <Plus className="w-4 h-4" />
                   <span>ثبت اولین ملک یا پروژه</span>
-                </button>
+                </Link>
               </div>
             </div>
           ) : filteredProperties.length === 0 ? (
@@ -1229,8 +1306,9 @@ export default function SellerDashboardView({
 
                           <button
                             type="button"
-                            onClick={() => setConfirmDeleteProperty(prop)}
-                            className="py-1.5 px-3 rounded-xl bg-slate-950 hover:bg-rose-950/40 text-slate-400 hover:text-rose-400 border border-slate-800 text-xs font-medium flex items-center justify-center gap-1 transition-all"
+                            disabled={deletingPropertyId === prop.id}
+                            onClick={() => void handleRequestDeleteProperty(prop)}
+                            className="py-1.5 px-3 rounded-xl bg-slate-950 hover:bg-rose-950/40 text-slate-400 hover:text-rose-400 border border-slate-800 text-xs font-medium flex items-center justify-center gap-1 transition-all cursor-pointer disabled:opacity-50"
                             title="حذف فایل ملکی"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -1245,120 +1323,6 @@ export default function SellerDashboardView({
             </div>
           )}
 
-          {/* Delete Confirmation Modal */}
-          {confirmDeleteProperty && (
-            <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-              <div className="w-full max-w-md rounded-3xl bg-slate-900 border border-rose-500/40 p-6 space-y-4 shadow-2xl animate-in zoom-in-95">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl bg-rose-500/20 text-rose-400 flex items-center justify-center shrink-0">
-                    <AlertTriangle className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-white">حذف قطعی فایل ملکی</h3>
-                    <p className="text-xs text-slate-400">این عملیات غیرقابل بازگشت است.</p>
-                  </div>
-                </div>
-
-                <p className="text-xs text-slate-300 leading-relaxed">
-                  آیا از حذف فایل ملکی «<strong>{confirmDeleteProperty.title}</strong>» اطمینان دارید؟ در صورت وجود جلسات قرارداد رسمی فعال متصل به این ملک، سامانه به دلایل حقوقی مانع از حذف خواهد شد.
-                </p>
-
-                <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-800">
-                  <button
-                    type="button"
-                    disabled={deletingPropertyId === confirmDeleteProperty.id}
-                    onClick={() => setConfirmDeleteProperty(null)}
-                    className="px-4 py-2 rounded-xl bg-slate-800 text-xs text-slate-300 hover:bg-slate-700 transition-all"
-                  >
-                    انصراف
-                  </button>
-                  <button
-                    type="button"
-                    disabled={deletingPropertyId === confirmDeleteProperty.id}
-                    onClick={() => handleDeleteProperty(confirmDeleteProperty.id)}
-                    className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs shadow-md shadow-rose-600/20 transition-all flex items-center gap-1.5"
-                  >
-                    {deletingPropertyId === confirmDeleteProperty.id ? (
-                      <>
-                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                        <span>در حال حذف...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>تأیید و حذف فایل</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Create & Edit Listing Modal — Unified 100% with Full-Page PropertySubmissionForm */}
-          {isCreateOrEditOpen && (
-            <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-hidden">
-              <div className="w-full max-w-4xl rounded-3xl bg-slate-950 border border-emerald-500/40 p-5 sm:p-7 shadow-2xl animate-in zoom-in-95 max-h-[92vh] flex flex-col">
-                {/* Modal Header */}
-                <div className="flex items-center justify-between pb-4 border-b border-slate-800 shrink-0">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-2xl bg-gradient-to-l from-emerald-500 to-teal-600 text-slate-950 flex items-center justify-center font-bold shadow-md shadow-emerald-500/20">
-                      {editingProperty ? <Edit3 className="w-5 h-5" /> : <Plus className="w-5 h-5" />}
-                    </div>
-                    <div>
-                      <h3 className="text-sm sm:text-base font-black text-white">
-                        {editingProperty ? `ویرایش مشخصات فایل ملکی: ${editingProperty.title}` : "ثبت فایل ملکی جدید در سامانه یه خونه"}
-                      </h3>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
-                        تمامی مشخصات فنی، امکانات سازه، نقشه و ساعات پاسخگویی دقیقاً منطبق با صفحه کامل آگهی ثبت می‌شوند.
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsCreateOrEditOpen(false);
-                      setEditingProperty(null);
-                    }}
-                    className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-all"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
-                </div>
-
-                {/* Unified Full PropertySubmissionForm */}
-                <div className="flex-1 overflow-y-auto pt-4 pr-1 pl-1">
-                  <PropertySubmissionForm
-                    key={editingProperty ? `edit-${editingProperty.id}` : "create-new"}
-                    isModal={true}
-                    forcePostKind="property_listing"
-                    initialProperty={editingProperty as unknown as Record<string, unknown> | null}
-                    onCancel={() => {
-                      setIsCreateOrEditOpen(false);
-                      setEditingProperty(null);
-                    }}
-                    onSuccess={(savedProp) => {
-                      const saved = savedProp as SellerProperty | undefined;
-                      if (saved) {
-                        if (editingProperty) {
-                          setOwnedProperties((prev) =>
-                            prev.map((p) => (p.id === editingProperty.id ? { ...p, ...saved } : p))
-                          );
-                          setActionToast(`مشخصات فایل ملکی «${saved.title || editingProperty.title}» با موفقیت به‌روزرسانی شد.`);
-                        } else {
-                          setOwnedProperties((prev) => [saved, ...prev]);
-                          setActionToast(`فایل ملکی جدید «${saved.title || "ملک جدید"}» با موفقیت در سامانه یه خونه ثبت شد.`);
-                        }
-                      }
-                      setIsCreateOrEditOpen(false);
-                      setEditingProperty(null);
-                      setTimeout(() => setActionToast(null), 5000);
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-          )}
         </div>
       )}
 
@@ -1446,109 +1410,7 @@ export default function SellerDashboardView({
       )}
 
       {/* TAB 3: Neshasst Sessions */}
-      {effectiveTab === "neshasst" && neshasstEnabled && (
-        <div className="space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
-                <Calendar className="w-5 h-5 text-blue-400" />
-                <span>اتاق جلسات نشست و قرارداد آنلاین</span>
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                برگزاری نشست مستقیم ۲ نفره با متقاضی یا شرکت در نشست‌های هماهنگ‌شده املاک.
-              </p>
-            </div>
-            <Link
-              href="/neshasst"
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/20 whitespace-nowrap shrink-0 self-start sm:self-auto"
-            >
-              <Plus className="w-4 h-4" />
-              <span>ورود / تنظیم اتاق نشست</span>
-            </Link>
-          </div>
-
-          {neshasstSessions.length === 0 ? (
-            <div className="text-center p-12 rounded-3xl bg-slate-900/40 border border-slate-800 max-w-md mx-auto space-y-4">
-              <Calendar className="w-12 h-12 text-slate-600 mx-auto" />
-              <h3 className="text-sm font-bold text-white">جلسه نشست فعالی ثبت نشده است</h3>
-              <p className="text-xs text-slate-400">می‌توانید برای فایل ملکی خود یک نشست آنلاین مستقیم با متقاضی تنظیم کنید.</p>
-              <Link
-                href="/neshasst"
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs"
-              >
-                <Plus className="w-4 h-4" />
-                <span>تنظیم اولین اتاق نشست</span>
-              </Link>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {neshasstSessions.map(session => (
-                <div
-                  key={session.id}
-                  className="p-5 sm:p-6 rounded-3xl bg-slate-900/60 border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-5 hover:border-blue-500/30 transition-all shadow-md"
-                >
-                  <div className="space-y-2.5 flex-1">
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold flex items-center gap-1.5 border ${
-                        session.status === "live"
-                          ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
-                          : session.status === "scheduled"
-                          ? "bg-blue-500/10 text-blue-400 border-blue-500/30"
-                          : "bg-slate-800 text-slate-400 border-slate-700"
-                      }`}>
-                        {session.status === "live" && <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />}
-                        <span>
-                          {session.status === "live"
-                            ? "در حال برگزاری (اتاق آنلاین فعال)"
-                            : session.status === "scheduled"
-                            ? "جلسه هماهنگ‌شده رسمی"
-                            : session.status === "concluded"
-                            ? "خاتمه یافته / منعقد شده"
-                            : "لغو شده"}
-                        </span>
-                      </span>
-                      <h4 className="text-sm sm:text-base font-bold text-white">{session.title}</h4>
-                      <span className="text-[11px] text-slate-500 font-mono">شناسه: #{session.id}</span>
-                    </div>
-
-                    <p className="text-xs text-slate-300 font-medium flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                      <span>{session.propertyAddress}</span>
-                    </p>
-
-                    <div className="flex flex-wrap items-center gap-y-1 gap-x-4 text-xs text-slate-400 pt-1">
-                      <span className="flex items-center gap-1 text-slate-300">
-                        <Clock className="w-3.5 h-3.5 text-blue-400" />
-                        <span>زمان جلسه: {session.scheduledDate} ساعت {session.scheduledTime}</span>
-                      </span>
-                      <span>خریدار / طرف دوم: <strong className="text-white">{session.buyerName || "متقاضی محترم"}</strong></span>
-                      {session.buyerPhone && (
-                        <span>همراه خریدار: <strong className="text-emerald-400 font-mono" dir="ltr">{session.buyerPhone}</strong></span>
-                      )}
-                      <span>دپارتمان ناظر: <strong className="text-slate-300">{session.hostAgencyName}</strong></span>
-                    </div>
-
-                    {session.contractDraft && (
-                      <div className="text-[11px] text-amber-400/90 bg-amber-500/5 border border-amber-500/20 px-3 py-1.5 rounded-xl inline-flex items-center gap-1.5">
-                        <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                        <span>پیش‌نویس قرارداد الکترونیک آماده بررسی و امضا می‌باشد.</span>
-                      </div>
-                    )}
-                  </div>
-
-                  <Link
-                    href={`/neshasst?session=${session.id}`}
-                    className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-l from-emerald-500 to-teal-600 hover:from-emerald-400 text-slate-950 font-bold text-xs shrink-0 shadow-md shadow-emerald-500/20 transition-all hover:scale-105"
-                  >
-                    <ExternalLink className="w-4 h-4" />
-                    <span>ورود به اتاق مذاکره و امضای قرارداد</span>
-                  </Link>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+      {effectiveTab === "neshasst" && neshasstEnabled && <ProfileNeshasstPanel />}
 
       {/* TAB 4: Builder Resume & Projects (Visible for Builder persona) */}
       {activeTab === "resume" && sellerType === "builder" && (
@@ -1709,9 +1571,34 @@ export default function SellerDashboardView({
         </div>
       )}
 
-      {/* TAB 5: Settings & Deed Verification */}
+      {/* TAB 5: Settings, Deed Verification & Inline Account Management */}
       {activeTab === "settings" && (
         <div className="max-w-3xl space-y-6">
+          {/* Official Blue Tick Status (Super-Admin-Only) */}
+          <div className="p-5 rounded-3xl bg-slate-900/60 border border-slate-800 flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1">
+              <span className="text-xs sm:text-sm font-black text-white block">
+                وضعیت تأیید رسمی و تیک آبی مالک
+              </span>
+              <span className="text-[11px] text-slate-400 block leading-relaxed">
+                {baseUser?.isVerified
+                  ? "حساب شما پس از ارزیابی توسط مدیریت ارشد سامانه یه خونه تأیید رسمی شده است."
+                  : "تیک آبی و تأیید رسمی منحصراً پس از بررسی و تأیید مدیریت ارشد سامانه اعطا می‌گردد."}
+              </span>
+            </div>
+            {baseUser?.isVerified ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black bg-[#1D9BF0]/15 text-sky-300 border border-[#1D9BF0]/35 shrink-0">
+                <VerifiedBadge size="xs" />
+                <span>تأییدشده رسمی</span>
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-amber-500/10 text-amber-400 border border-amber-500/25 shrink-0">
+                <Clock className="w-3.5 h-3.5" />
+                <span>در انتظار بررسی مدیریت</span>
+              </span>
+            )}
+          </div>
+
           {/* Verification Status Cards (Official Registry Data) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* 1. National ID Verification Status */}
@@ -1861,6 +1748,9 @@ export default function SellerDashboardView({
               </button>
             </div>
           </div>
+
+          {/* Inline Account Management (Role Switch, Password, Logout, Delete — zero modals) */}
+          <AccountManagementSections />
         </div>
       )}
       </DashboardSidebarShell>

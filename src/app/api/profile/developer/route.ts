@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { sanitizeSafeMediaOrWebUrl } from "@/lib/urlSafety";
+import { validateIranLandlinePhones } from "@/lib/authValidation";
 
 function sanitizeDeveloperWebsite(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
@@ -132,7 +133,7 @@ export async function GET() {
             ceoName: user.fullName,
             constructionLicense: "",
             grade: "پایه ۱ انبوه‌سازی",
-            officePhone: user.phone || "",
+            officePhone: "",
             officeAddress: "",
             website: "",
             activeDistricts: [],
@@ -201,8 +202,20 @@ export async function PUT(request: Request) {
         : null;
     const grade =
       body?.grade !== undefined ? String(body.grade).trim() || null : "پایه ۱ انبوه‌سازی";
-    const officePhone =
-      body?.officePhone !== undefined ? String(body.officePhone).trim() || null : null;
+    let officePhone: string | null = null;
+    if (body?.officePhone !== undefined) {
+      const rawOfficePhone = body.officePhone ? String(body.officePhone).trim() : "";
+      if (rawOfficePhone) {
+        const landCheck = validateIranLandlinePhones(rawOfficePhone, false);
+        if (!landCheck.valid) {
+          return NextResponse.json(
+            { error: landCheck.error || "شماره تلفن ثابت دفتر معتبر نیست." },
+            { status: 400 }
+          );
+        }
+        officePhone = landCheck.normalized || null;
+      }
+    }
     const officeAddress =
       body?.officeAddress !== undefined ? String(body.officeAddress).trim() || null : null;
     const website =

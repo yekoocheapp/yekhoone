@@ -11,6 +11,7 @@ import {
   toFaDigits,
 } from "@/lib/seo/seoConfig";
 import SeoPageShell from "@/components/seo/SeoPageShell";
+import { getAgencyTypeLabel } from "@/lib/authValidation";
 
 export const dynamic = "force-dynamic";
 
@@ -59,6 +60,7 @@ export default async function AgenciesDirectoryPage({
         select: {
           id: true,
           name: true,
+          agencyType: true,
           managerName: true,
           description: true,
           logo: true,
@@ -178,6 +180,9 @@ export default async function AgenciesDirectoryPage({
                         {agency.name}
                       </h2>
                       <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-purple-500/15 border border-purple-500/30 text-purple-200 font-bold text-[10px]">
+                          {getAgencyTypeLabel(agency.agencyType)}
+                        </span>
                         <span className="inline-flex items-center gap-1">
                           <MapPin className="w-3 h-3 text-amber-400" />
                           {agency.city}

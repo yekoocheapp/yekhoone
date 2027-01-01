@@ -16,6 +16,7 @@ import AdminOverviewPanel, {
 import AdminModulesPanel from "@/components/profile/AdminModulesPanel";
 import AdminSeoGuidesPanel from "@/components/profile/AdminSeoGuidesPanel";
 import AdminScaleMonitorPanel from "@/components/profile/AdminScaleMonitorPanel";
+import ProfileNeshasstPanel from "@/components/profile/ProfileNeshasstPanel";
 import DashboardSidebarShell, { type DashboardNavGroup } from "@/components/profile/DashboardSidebarShell";
 import { useUser } from "@/context/UserContext";
 import {
@@ -52,7 +53,8 @@ import {
   Trash2,
   Wallet,
   Globe,
-  Activity
+  Activity,
+  Video
 } from "lucide-react";
 import { formatPersianNumber } from "@/data/properties";
 
@@ -287,7 +289,8 @@ export type AdminDashboardTab =
   | "evidence"
   | "audit_logs"
   | "chat"
-  | "alerts";
+  | "alerts"
+  | "neshasst";
 
 export default function AdminDashboardView({
   initialTab = "overview",
@@ -1207,10 +1210,11 @@ export default function AdminDashboardView({
             },
             {
               id: "comms",
-              title: "ارتباطات",
+              title: "ارتباطات و نشست",
               items: [
                 { id: "chat", label: "گفتگوها و چت", icon: MessageSquare },
-                { id: "alerts", label: "ربات‌ها و گوش‌به‌زنگ", icon: Radio },
+                { id: "neshasst", label: "اتاق نشست", icon: Video, iconClassName: "text-amber-400" },
+                { id: "alerts", label: "ربات‌های پیام‌رسان", icon: Radio, iconClassName: "text-[#38bdf8]" },
               ],
             },
           ] as DashboardNavGroup[]
@@ -1237,6 +1241,9 @@ export default function AdminDashboardView({
       {activeTab === "modules" && hasAdminPermission(effectiveAdminRole, "modules:manage") && (
         <AdminModulesPanel showToast={(msg) => showToast(msg)} />
       )}
+
+      {/* TAB: NESHASST SESSIONS */}
+      {activeTab === "neshasst" && <ProfileNeshasstPanel />}
 
       {/* TAB: SYSTEM TELEMETRY & MICROSERVICE READINESS RADAR */}
       {activeTab === "scale_radar" &&
